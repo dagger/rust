@@ -25,7 +25,7 @@ type CargoFinished {
 
 type Rust {
   """Debian bookworm amd64 Rust image. The default is pinned by digest."""
-  pub image: String! = "rust@sha256:39f68a3e8e3ff425f8945ffa91128e60ff930d53e17fbb5214e95824bdd46f1b"
+  pub image: String! = "rust:1.99.1-bookworm@sha256:48b7f435b8fc6378ce43b44f15e3a47fd8919b2825f835c39bd4bd3da50af5b8"
   """Prefix of this project's cache volumes. Use a distinct value per project."""
   pub cacheKey: String! = "rust"
   """Pass --locked to Cargo and require an up-to-date Cargo.lock."""
@@ -124,7 +124,7 @@ type Rust {
     let prepared = if (config.entries.isEmpty) {
       configured
     } else {
-      configured.withExec(["rustup", "toolchain", "install", "--no-self-update"])
+      configured.withExec(["sh", "-c", "rustup show active-toolchain || rustup toolchain install --no-self-update"])
     }
     let equipped = if (components.isEmpty) {
       prepared
@@ -173,9 +173,11 @@ type Rust {
       .withMountedCache("/build", cacheVolume(cacheKey + "-" + lane + "-build"), sharing: CacheSharingMode.LOCKED)
     # Artifacts the generator publishes must reproduce byte-for-byte for
     # identical inputs; incremental rebuilds do not guarantee that. The check
-    # lanes keep incremental compilation, which is where edit latency comes from.
+    # lanes respect Cargo's profile; dev-build explicitly enables incremental state.
     let configured = if (lane == "build") {
       prepared.withEnvVariable("CARGO_INCREMENTAL", "0")
+    } else if (lane == "dev-build") {
+      prepared.withEnvVariable("CARGO_INCREMENTAL", "1")
     } else {
       prepared
     }
@@ -186,13 +188,13 @@ type Rust {
     action("check", source, ["cargo", "check"] + cargoFlags)
   }
 
-  let buildResult(source: Directory!): Container! {
+  let buildResult(source: Directory!, incremental: Boolean! = false): Container! {
     let script = if (locked) {
       "set -eu; cargo build --message-format=json-render-diagnostics \"$@\" > /meta/build.jsonl; cargo metadata --no-deps --format-version=1 --locked > /meta/workspace.json\n" + publishLegacyArtifacts
     } else {
       "set -eu; cargo build --message-format=json-render-diagnostics \"$@\" > /meta/build.jsonl; cargo metadata --no-deps --format-version=1 > /meta/workspace.json; cp -p Cargo.lock /meta/Cargo.lock\n" + publishLegacyArtifacts
     }
-    action("build", source, ["sh", "-c", script, "rust-build"] + cargoFlags)
+    action(if (incremental) { "dev-build" } else { "build" }, source, ["sh", "-c", script, "rust-build"] + cargoFlags)
   }
 
   # Cargo may mix arbitrary proc-macro stdout with JSON. Recover only while
@@ -201,8 +203,8 @@ type Rust {
     (JSON.decode(line) :: CargoEnvelope!) rescue null
   }
 
-  let selectedArtifacts(source: Directory!): Directory! {
-    let result = buildResult(source)
+  let selectedArtifacts(source: Directory!, incremental: Boolean! = false): Directory! {
+    let result = buildResult(source, incremental)
     let metadata: CargoWorkspace! = JSON.decode(result.file("/meta/workspace.json").contents)
     let lines = result.file("/meta/build.jsonl").contents.split("\n")
     let paths: [String!]! = []
@@ -305,6 +307,14 @@ type Rust {
       @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
   ): Directory! {
     selectedArtifacts(source)
+  }
+
+  """Build development binaries with rustc incremental state in a separate cache lane."""
+  pub devArtifacts(
+    source: Directory! @defaultPath(path: "/")
+      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
+  ): Directory! {
+    selectedArtifacts(source, true)
   }
 
   """
