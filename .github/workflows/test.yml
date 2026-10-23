@@ -1,0 +1,47 @@
+name: Cargo module
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dagger: [v1.0.0-beta.20, v1.0.0-beta.21]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Start official engine and obtain matching CLI
+        env:
+          DAGGER_VERSION: ${{ matrix.dagger }}
+        run: |
+          docker run --detach --privileged --name dagger-rust-ci \
+            --publish 127.0.0.1:1234:1234 \
+            registry.dagger.io/engine:${DAGGER_VERSION} --addr tcp://0.0.0.0:1234
+          docker cp dagger-rust-ci:/usr/local/bin/dagger /tmp/dagger
+          python3 - <<'PYREADY'
+          import socket, time
+          for attempt in range(100):
+              try:
+                  with socket.create_connection(("127.0.0.1", 1234), timeout=1):
+                      break
+              except OSError:
+                  time.sleep(0.2)
+          else:
+              raise SystemExit("Dagger engine did not become ready")
+          PYREADY
+      - name: Test installed module
+        run: python3 tests/smoke.py --cli /tmp/dagger --runner-host tcp://127.0.0.1:1234 --output /tmp/rust-smoke
+      - name: Show failed test logs
+        if: failure()
+        run: |
+          find /tmp/rust-smoke -maxdepth 1 -name '*.log' -exec tail -n 80 {} +
+          docker logs --tail 80 dagger-rust-ci
+      - name: Stop engine
+        if: always()
+        run: docker rm --force dagger-rust-ci
