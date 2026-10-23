@@ -1,63 +1,150 @@
-# Rust
+# Rust module for Dagger
 
-Cargo-compatible checks and build artifacts for a Cargo workspace, through
-ordinary Dagger commands.
+Build, check, lint, test, and export Cargo workspaces with Dagger.
+The module uses Cargo and ordinary Dagger caching. It requires no experimental
+engine extensions or Go compiler helper.
 
-## Usage
+## Install
 
-In the workspace root, `dagger.toml`:
+Use Dagger **v1.0.0-beta.20 or later**, with matching CLI and engine versions.
+The compatibility tests cover beta.20 and beta.21 on Linux/amd64.
+
+From your Cargo workspace root:
+
+```sh
+dagger module install --name rust https://github.com/grouville/dagger-rust
+```
+
+Set the following entries in `dagger.toml`. Keep your other modules:
 
 ```toml
 [modules.rust]
-source = "https://github.com/grouville/dagger/modules/rust@rust-module"
+source = "https://github.com/grouville/dagger-rust"
+legacy-default-path = true
 
 [modules.rust.settings]
 locked = true
 cacheKey = "my-project"
 ```
 
-Write the source with an explicit `https://`: a scheme-less ref makes the engine probe
-HTTPS and SSH with `git ls-remote` on every command (~400ms) before it reads the lock.
+`legacy-default-path` lets the module read the current workspace through its
+contextual Directory arguments on these betas. `locked` requires an existing,
+up-to-date `Cargo.lock`. Use a distinct `cacheKey` for each project. Commit
+`dagger.toml` and `dagger.lock`; Dagger's lockfile pins the resolved module
+revision. Use an explicit HTTPS URL to avoid extra Git transport discovery.
 
-```sh
-dagger check rust:check                 # cargo check
-dagger check rust:fmt rust:clippy rust:test
-dagger check                            # all of the above, plus generated-artifact drift
-dagger generate -y                      # cargo build; publish artifacts under target/dagger
-dagger call rust artifacts export --path ./dist
-```
+If your project has no `Cargo.lock` yet, omit `locked = true`, run
+`dagger generate --rust -y`, and commit the generated Cargo lockfile before
+enabling locked mode.
 
-Every entrypoint takes the project as a contextual input, so an unchanged tree
-is a cache hit on any command. Each action (check, clippy, test, build) owns a
-source mirror and an intermediate build directory in locked cache volumes, so
-`dagger check` runs them concurrently; final artifacts are immutable results.
-The generator owns `target/dagger` only. With `locked = false` it also
-publishes the `Cargo.lock` Cargo produced.
+## Commands
+
+Run these from the Cargo workspace root:
+
+| Command | What it does |
+|---|---|
+| `dagger check --rust --check=check` | Run `cargo check --workspace`. |
+| `dagger check --rust --check=fmt` | Run `cargo fmt --all -- --check`; report formatting changes without applying them. |
+| `dagger check --rust --check=clippy` | Run `cargo clippy --workspace` with the project's lint policy. |
+| `dagger check --rust --check=test` | Run `cargo test --workspace`. |
+| `dagger check --rust` | Run all checks and check whether generated build artifacts are current. |
+| `dagger generate --rust -y` | Build the workspace and replace `target/dagger` with the current final binaries and libraries. |
+| `dagger api call rust artifacts export --path ./dist` | Build and export regular artifacts to another directory. |
+| `dagger api call rust dev-artifacts export --path ./dist` | Build and export development artifacts with rustc incremental compilation enabled. |
+
+Checks fail when Cargo fails. Clippy warnings follow the project's own policy;
+the module does not automatically turn all warnings into errors.
+
+The generator owns only `target/dagger`. It removes obsolete files there,
+preserves other `target` contents, and rejects symlink outputs. In unlocked
+mode it also returns the `Cargo.lock` Cargo generated. API calls return
+immutable artifacts; exporting writes them to the requested host directory.
+
+## How caching works
+
+An unchanged source tree reuses Dagger's immutable result. An edit runs Cargo
+again, using persistent cache volumes for the registry, Git dependencies,
+source mirror, and intermediate compiler outputs.
+
+The source mirror reconciles files by checksum. Unchanged files keep their
+mtimes, allowing Cargo's normal freshness checks to reuse their compiled
+outputs. Each action has a separate locked source/build lane, so checks,
+Clippy, tests, and builds can run concurrently without sharing Cargo's build
+lock. Registry and Git download caches are shared between lanes.
+
+`artifacts` and the generator set `CARGO_INCREMENTAL=0` for repeatable regular
+outputs. `dev-artifacts` sets `CARGO_INCREMENTAL=1` and keeps its compiler state
+in a separate development lane. This speeds edited development builds at the
+cost of additional cache storage. It does not change the regular artifact lane.
+The project still controls other Cargo profile settings.
+
+Cache volumes belong to the engine. A fresh engine or a pruned volume must
+rebuild its compiler state. `.git`, `target`, `dagger.toml`, and `dagger.lock`
+are excluded from Cargo's source input. Rust's `Cargo.lock`, Cargo configuration,
+build scripts, procedural macros, and project sources remain inputs.
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `image` | pinned `rust` Debian bookworm amd64 image | toolchain image; any bookworm/amd64 Rust image works, the pinned packages below assume bookworm |
-| `cacheKey` | `rust` | prefix of the project's cache volumes; use one per project |
-| `locked` | `false` | pass `--locked` and require an up-to-date `Cargo.lock` |
-| `extraPackages` | `[]` | extra Debian packages for build scripts (`cmake`, `pkg-config`, `libssl-dev`, ...); gcc and make are always present |
-| `cargoProfile`, `target`, `features`, `allFeatures`, `noDefaultFeatures` | unset | forwarded to every Cargo invocation |
+| `image` | pinned Rust 1.99.1 bookworm/amd64 image | Container toolchain. The module's pinned Debian packages require bookworm/amd64. |
+| `cacheKey` | `rust` | Project cache namespace; use a distinct value per project. |
+| `locked` | `false` | Pass `--locked` to Cargo. |
+| `extraPackages` | `[]` | Additional Debian packages, such as `cmake`, `pkg-config`, or `libssl-dev`. GCC and make are already available. |
+| `cargoProfile` | unset | Pass `--profile`; otherwise Cargo uses the action's normal profile. |
+| `target` | unset | Pass `--target`; the image must provide that target and its linker. |
+| `features` | `[]` | Cargo features to enable. |
+| `allFeatures` | `false` | Pass `--all-features`. |
+| `noDefaultFeatures` | `false` | Pass `--no-default-features`. |
 
-A root `rust-toolchain` / `rust-toolchain.toml` is honored: the selected
-toolchain and the components a check needs (clippy, rustfmt) are installed in
-a cached layer keyed by those files only.
+A root `rust-toolchain` or `rust-toolchain.toml` selects the project's toolchain.
+The module installs that toolchain when needed and installs Clippy/rustfmt for
+the checks that use them. Cargo >= 1.91 separates intermediate state from final
+outputs with `build.build-dir`; older toolchains use the legacy target layout.
+Artifacts target Linux/GNU on amd64.
 
-## Notes
+## Performance
 
-- Invoke from the workspace root.
-- Linux/amd64 only; artifacts are Linux/GNU outputs.
-- Cargo >= 1.91 keeps intermediate state and final outputs apart
-  (`build.build-dir`); older toolchains use one target directory per action.
-  The module never changes the project's toolchain.
-- `.git`, `target`, `dagger.toml` and `dagger.lock` are excluded from the
-  source Cargo sees. `Cargo.lock`, `.cargo/config.toml`, build scripts and
-  sources are inputs.
-- The generator rejects symlink artifacts and workspaces with no final
-  artifacts.
-- Disk: one intermediate build directory per action per project.
+Performance measurements cover the normal Cargo module, without collections.
+The benchmark records first build, internal crate edit, top-level binary edit,
+and unchanged build, following [dagger/go PR 74](https://github.com/dagger/go/pull/74).
+The final table and raw samples are recorded in `bench/results`.
+
+To reproduce against a pinned ripgrep checkout and an official engine image:
+
+```sh
+python3 bench/erik_builds.py --cli /path/to/dagger \
+  --source /path/to/ripgrep --output /tmp/rust-build-bench
+```
+
+This starts fresh Docker engines and volumes for Dagger and fresh containers for
+plain Cargo. Four rounds alternate the execution order. The toolchain image is
+prepared outside timing; compiler caches start empty and crate downloads are
+included in the first build. Rust's standard library is prebuilt in the image.
+The workload is a debug `cargo build --workspace --locked`.
+
+Dagger times include the full CLI command through materialization of the binary.
+Plain Cargo is timed inside the same Rust image, excluding Docker startup.
+Untimed exports and execution verify every binary's search results and both
+source edits. No-change builds must return the previous binary. Regular outputs
+must match plain Cargo byte for byte; development runs must retain rustc
+incremental state. Small samples on a shared host describe this environment,
+not a performance guarantee for other projects or machines.
+
+## Compatibility tests
+
+The beta compatibility workflow runs `tests/smoke.py` with official matching
+CLI/engine pairs. It installs the module into a temporary workspace containing
+a build script and a procedural macro, then verifies checks, generation,
+lockfiles, stale artifact removal, preservation of unrelated outputs, failure
+propagation, source repair, incremental edits and reversions, and symlink refusal.
+
+To run against an existing engine:
+
+```sh
+python3 tests/smoke.py --cli /path/to/dagger \
+  --runner-host tcp://127.0.0.1:1234 --output /tmp/rust-smoke
+```
+
+Package collections are developed on `experiment/cargo-collections`; this
+module keeps workspace-wide Cargo actions.
