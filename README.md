@@ -12,6 +12,7 @@ The compatibility tests cover beta.20 and beta.21 on Linux/amd64.
 From your Cargo workspace root:
 
 ```sh
+dagger init
 dagger module install --name rust https://github.com/grouville/dagger-rust
 ```
 
@@ -108,7 +109,28 @@ Artifacts target Linux/GNU on amd64.
 Performance measurements cover the normal Cargo module, without collections.
 The benchmark records first build, internal crate edit, top-level binary edit,
 and unchanged build, following [dagger/go PR 74](https://github.com/dagger/go/pull/74).
-The final table and raw samples are recorded in `bench/results`.
+
+Measured on ripgrep `6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30` with matching
+Dagger beta.21 CLI/engine and Rust 1.99.1. Times below are medians of four
+independent sequences, in seconds.
+
+| Mode | First build | Internal edit | Top-level edit | No changes |
+|---|---:|---:|---:|---:|
+| Dagger regular artifacts | 11.46 | 4.98 | 15.67 | 0.30 |
+| Plain Cargo, incremental off | 9.84 | 2.69 | 1.83 | 0.04 |
+| Dagger development artifacts | 14.32 | 2.12 | 2.12 | 0.28 |
+| Plain Cargo, incremental on | 10.84 | 1.13 | 0.62 | 0.05 |
+
+The host experienced substantial I/O contention during several samples. For
+example, regular Dagger top-level edits ranged from 2.76 to 21.08 seconds,
+and plain Cargo no-change builds ranged from 0.04 to 3.00 seconds. These
+measurements retain every sample and establish correctness under edits; the
+variance limits conclusions about latency. See [all samples and metadata](bench/results/2026-10-23.json)
+and [raw observations](bench/results/2026-10-23-observations.json).
+Two separate follow-up regular rebuilds took 3.46 and 2.75 seconds, with Cargo
+reporting 2.42 and 1.82 seconds. The [execution profile](bench/results/2026-10-23-profile.json)
+records those observations separately; they do not replace the four-round data.
+
 
 To reproduce against a pinned ripgrep checkout and an official engine image:
 
@@ -131,6 +153,13 @@ must match plain Cargo byte for byte; development runs must retain rustc
 incremental state. Small samples on a shared host describe this environment,
 not a performance guarantee for other projects or machines.
 
+## Ripgrep walkthrough
+
+Follow the [ripgrep maintainer walkthrough](examples/ripgrep/README.md) to
+initialize a workspace, install the module, run checks, build and execute
+ripgrep, and show unchanged and edited development builds using direct Dagger
+commands.
+
 ## Compatibility tests
 
 The beta compatibility workflow runs `tests/smoke.py` with official matching
@@ -148,3 +177,7 @@ python3 tests/smoke.py --cli /path/to/dagger \
 
 Package collections are developed on `experiment/cargo-collections`; this
 module keeps workspace-wide Cargo actions.
+
+## License
+
+[Apache-2.0](LICENSE).
