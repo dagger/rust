@@ -97,7 +97,7 @@ to reuse the original result.
 For regular artifacts exported elsewhere:
 
 ```sh
-dagger api call rust artifacts export --path ./dist
+dagger api call rust artifacts export --path ./target/export
 ```
 
 Live export times include writing the binary to the host. The reproducible

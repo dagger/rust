@@ -50,8 +50,10 @@ Run these from the Cargo workspace root:
 | `dagger check --rust --check=test` | Run `cargo test --workspace`. |
 | `dagger check --rust` | Run all checks and check whether generated build artifacts are current. |
 | `dagger generate --rust -y` | Build the workspace and replace `target/dagger` with the current final binaries and libraries. |
-| `dagger api call rust artifacts export --path ./dist` | Build and export regular artifacts to another directory. |
-| `dagger api call rust dev-artifacts export --path ./dist` | Build and export development artifacts with rustc incremental compilation enabled. |
+| `dagger api call rust artifacts export --path ./target/export` | Build and export regular artifacts to another directory. |
+| `dagger api call rust dev-artifacts export --path ./target/export` | Build and export development artifacts with rustc incremental compilation enabled. |
+
+Exporting under `target` keeps the exported files out of the next source input.
 
 Checks fail when Cargo fails. Clippy warnings follow the project's own policy;
 the module does not automatically turn all warnings into errors.
@@ -102,7 +104,7 @@ A root `rust-toolchain` or `rust-toolchain.toml` selects the project's toolchain
 The module installs that toolchain when needed and installs Clippy/rustfmt for
 the checks that use them. Cargo >= 1.91 separates intermediate state from final
 outputs with `build.build-dir`; older toolchains use the legacy target layout.
-Artifacts target Linux/GNU on amd64.
+Default artifacts target Linux/GNU on amd64.
 
 ## Performance
 
