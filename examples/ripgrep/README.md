@@ -83,6 +83,12 @@ should show `CACHED`:
 dagger api call rust dev-artifacts sync
 ```
 
+Use a behavior change in code compiled into `rg`. Files under
+`crates/globset/benches` are separate benchmark targets and are not part of the
+normal binary build. Comment-only edits can leave the resulting executable
+byte-identical. The generator writes only changed artifacts, so an unchanged
+file modification time does not establish whether Cargo ran.
+
 Edit `crates/core/main.rs` in your editor. Add this helper above `main`:
 
 ```rust
