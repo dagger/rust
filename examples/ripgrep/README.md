@@ -63,36 +63,101 @@ After generating, run every check, including generated-artifact freshness:
 dagger check --rust
 ```
 
-## Show the cache
+## Edit, fail a lint, fix it, and see the cache
 
-Build a development binary, then run exactly the same command again:
+A misspelled word in a comment is valid Rust. It changes the build input, but
+Clippy does not check English spelling and tests should still pass.
+
+Start with a passing check and a development build:
 
 ```sh
-dagger api call rust dev-artifacts file --path debug/rg export --path target/demo/rg
-dagger api call rust dev-artifacts file --path debug/rg export --path target/demo/rg
+dagger check --rust --check=clippy
+dagger api call rust dev-artifacts sync
 ```
 
-The second call reuses the unchanged Dagger result. Development builds use a
-separate cache lane, so their first build populates that lane even if regular
-artifacts were built earlier.
+Use `sync` for these timings. It builds in the engine and finishes with a
+Dagger object ID. It does not download a binary. The unchanged second call
+should show `CACHED`:
 
-Now edit `crates/core/main.rs` in your editor. Add an observable line inside
-`fn main()`, for example:
+```sh
+dagger api call rust dev-artifacts sync
+```
+
+Edit `crates/core/main.rs` in your editor. Add this helper above `main`:
 
 ```rust
-eprintln!("Hello from the Dagger demo");
+#[deny(clippy::needless_return)]
+fn demo_message() -> &'static str {
+    return "Hello from the Dagger demo";
+}
 ```
 
-Rebuild with the same command and execute the result:
+Add these lines at the start of the existing `main` body, keeping its other
+code:
+
+```rust
+if std::env::var_os("DAGGER_RUST_DEMO").is_some() {
+    eprintln!("{}", demo_message());
+}
+```
+
+Now run Clippy again. It must fail with an unneeded `return` error. The local
+`deny` attribute makes this example an error without changing the project's
+other warning settings:
+
+```sh
+dagger check --rust --check=clippy
+```
+
+Fix the helper in your editor:
+
+```rust
+#[deny(clippy::needless_return)]
+fn demo_message() -> &'static str {
+    "Hello from the Dagger demo"
+}
+```
+
+Check the fix, rebuild, and repeat unchanged:
+
+```sh
+dagger check --rust --check=clippy
+dagger api call rust dev-artifacts sync
+dagger api call rust dev-artifacts sync
+```
+
+The edited build uses Cargo's warm compilation cache. The unchanged call reuses
+the complete Dagger result. Development builds have a separate cache lane from
+regular artifacts, so each lane's first build must populate its own state.
+
+Export once when you want to run the new binary locally:
 
 ```sh
 dagger api call rust dev-artifacts file --path debug/rg export --path target/demo/rg
-target/demo/rg --no-config --version
+DAGGER_RUST_DEMO=1 target/demo/rg --no-config --version
 ```
 
-The rebuild uses the warm Cargo and rustc incremental caches. Run it unchanged
-again to see the edited result reused. Restore your edit and repeat the build
-to reuse the original result.
+The binary must print `Hello from the Dagger demo`. Its normal behavior remains
+unchanged when the demo environment variable is absent. Exporting copies the
+binary from the engine to the host, which can take seconds even when the build
+shows `CACHED`. Build-cache timing and export timing are separate.
+
+## Understand test timings
+
+```sh
+dagger check --rust --check=test
+```
+
+This runs `cargo test --workspace --locked`, including all ten ripgrep workspace
+packages and their doctests. Plain `cargo test` selects only the `ripgrep`
+package in this repository. A `test result: ... finished in ...` line measures
+one test executable, after compilation; the command's elapsed time includes
+all phases.
+
+An unchanged source tree can reuse the complete successful check. Any source
+edit, including a comment, invalidates that result. Cargo then recompiles what
+it considers stale and reruns the selected tests and doctests; this module does
+not cache individual test results.
 
 For regular artifacts exported elsewhere:
 

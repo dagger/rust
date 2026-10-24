@@ -51,9 +51,13 @@ Run these from the Cargo workspace root:
 | `dagger check --rust` | Run all checks and check whether generated build artifacts are current. |
 | `dagger generate --rust -y` | Build the workspace and replace `target/dagger` with the current final binaries and libraries. |
 | `dagger api call rust artifacts export --path ./target/export` | Build and export regular artifacts to another directory. |
+| `dagger api call rust dev-artifacts sync` | Build development artifacts with rustc incremental compilation, retaining results in the engine. |
 | `dagger api call rust dev-artifacts export --path ./target/export` | Build and export development artifacts with rustc incremental compilation enabled. |
 
-Exporting under `target` keeps the exported files out of the next source input.
+Use `sync` to build or demonstrate cache reuse without downloading artifacts.
+`export` also copies the result to the host; that transfer can take time even
+when the build is cached. Exporting under `target` keeps the exported files out
+of the next source input.
 
 Checks fail when Cargo fails. Clippy warnings follow the project's own policy;
 the module does not automatically turn all warnings into errors.
@@ -154,6 +158,16 @@ source edits. No-change builds must return the previous binary. Regular outputs
 must match plain Cargo byte for byte; development runs must retain rustc
 incremental state. Small samples on a shared host describe this environment,
 not a performance guarantee for other projects or machines.
+
+The separate [test-run profile](bench/results/2026-10-23-tests.json) measured
+one warm comment-only edit in `globset`: 6.39 seconds overall, with Cargo
+reporting 1.41 seconds of compilation and about 4.59 seconds remaining in the
+container for tests, doctests, and Cargo bookkeeping. Dagger accounted for
+about 0.39 seconds; the unchanged rerun took 0.3 seconds. These are individual
+diagnostic samples, not benchmark medians. In ripgrep, plain `cargo test`
+selects only the root package; this module's test check selects all ten
+workspace packages. Compare full command times with matching selections,
+rather than one test executable's printed runtime.
 
 ## Ripgrep walkthrough
 
