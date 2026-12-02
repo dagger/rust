@@ -1,14 +1,15 @@
 # Try Dagger as a ripgrep maintainer
 
-This walkthrough uses direct Dagger commands. The normal module runs Cargo
-with Dagger cache volumes; `dev-artifacts` also enables rustc incremental
-compilation. It does not use the experimental per-crate compiler cache.
+This walkthrough uses direct Dagger commands. The module compiles each
+workspace crate in its own cached step and uses no cache volumes;
+`dev-artifacts` also compiles changed crates incrementally from the state of
+your `HEAD` commit.
 
-Use a matching Dagger beta.21 CLI and engine. For a local engine selected by
-the CLI, set:
+Use a matching Dagger beta.31 (or later) CLI and engine. For a local engine
+selected by the CLI, set:
 
 ```sh
-export DAGGER_ENGINE=image://registry.dagger.io/engine:v1.0.0-beta.21
+export DAGGER_ENGINE=image://registry.dagger.io/engine:v1.0.0-beta.31
 ```
 
 ## Initialize and install
@@ -27,16 +28,11 @@ checkout, use its absolute local path in the install command instead.
 Configure the installed module in `dagger.toml`:
 
 ```toml
-[modules.rust]
-source = "https://github.com/grouville/dagger-rust"
-legacy-default-path = true
-
 [modules.rust.settings]
 locked = true
-cacheKey = "ripgrep"
 ```
 
-Keep the local source path if you installed a local checkout. Commit
+Commit
 `dagger.toml` and `dagger.lock`. The module runs in the pinned Rust image;
 Rust does not need to be installed on the host.
 
@@ -47,17 +43,19 @@ dagger check --rust --check=check     # cargo check --workspace
 dagger check --rust --check=fmt       # cargo fmt --all -- --check
 dagger check --rust --check=clippy    # cargo clippy --workspace
 dagger check --rust --check=test      # cargo test --workspace
+dagger check --rust --check=build     # cargo build --workspace
 ```
 
-Build and write the final artifacts into the workspace:
+The build is a check: it proves the workspace builds and writes nothing. To
+get the binaries, export them:
 
 ```sh
-dagger generate --rust -y
+dagger api call rust artifacts export --path target/dagger
 target/dagger/debug/rg --no-config --version
 target/dagger/debug/rg --no-config -n 'ripgrep' README.md
 ```
 
-After generating, run every check, including generated-artifact freshness:
+Run every check at once, including that `Cargo.lock` is current:
 
 ```sh
 dagger check --rust
@@ -85,9 +83,7 @@ dagger api call rust dev-artifacts sync
 
 Use a behavior change in code compiled into `rg`. Files under
 `crates/globset/benches` are separate benchmark targets and are not part of the
-normal binary build. Comment-only edits can leave the resulting executable
-byte-identical. The generator writes only changed artifacts, so an unchanged
-file modification time does not establish whether Cargo ran.
+normal binary build.
 
 Edit `crates/core/main.rs` in your editor. Add this helper above `main`:
 
@@ -132,9 +128,10 @@ dagger api call rust dev-artifacts sync
 dagger api call rust dev-artifacts sync
 ```
 
-The edited build uses Cargo's warm compilation cache. The unchanged call reuses
-the complete Dagger result. Development builds have a separate cache lane from
-regular artifacts, so each lane's first build must populate its own state.
+The edited build recompiles only the `rg` crate: its edit reaches no other
+crate, and third-party crates are untouched. It starts from the incremental
+state of `HEAD`'s build of that crate. The unchanged call reuses the complete
+Dagger result.
 
 Export once when you want to run the new binary locally:
 
@@ -160,10 +157,10 @@ package in this repository. A `test result: ... finished in ...` line measures
 one test executable, after compilation; the command's elapsed time includes
 all phases.
 
-An unchanged source tree can reuse the complete successful check. Any source
-edit, including a comment, invalidates that result. Cargo then recompiles what
-it considers stale and reruns the selected tests and doctests; this module does
-not cache individual test results.
+An unchanged source tree reuses the complete successful check. After an edit,
+each test binary and each crate's doctests are their own steps: only the crates
+the edit reaches are recompiled, and only their tests run again. Tests of the
+other crates are cache hits.
 
 For regular artifacts exported elsewhere:
 

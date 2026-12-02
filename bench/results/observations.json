@@ -1,0 +1,2714 @@
+[
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 10.639293091837317,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 8.030938814,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 8.469917588,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.6660256450995803,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.050618487,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.226767410989851,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 2.168720453977585,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.168366932310164,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 1.587296989,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.463877607,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.0210803002119064,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.6685007871128619,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 2.207921654,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.753186414,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.7679870426654816,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.449055416,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 4.023263358976692,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 16.8036154829897,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 11.292375843,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.0682081347331405,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 4.113886791,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 3.472089213784784,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 4.64417046,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 3.0254591978155077,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "ripgrep",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 1.484653684,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 50.93653434608132,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 48.848956958,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 49.054746709,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.7706810547970235,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.055300211,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9690019059926271,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 1.4683460961095989,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.219417663756758,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 1.004527938,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.426594831,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.4201387376524508,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.057793624,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9189172419719398,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 7.984846834093332,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 5.795129216,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 0.666947151068598,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 0.794286855,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 2.27163038123399,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 1.211426822,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 2.122978082858026,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "fd",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 1.220638872,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 34.96011899691075,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 28.098802944,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 27.565085456,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.5653102877549827,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.241572512,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.024765389971435,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.322117109782994,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9705051500350237,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.983368168,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 1.480121466,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 10.251837977208197,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 25.247937361244112,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 2.284086441,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 1.030772758,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.0779323456808925,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.149366594,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.026595449075103,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 35.0991126713343,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 23.602494065,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.0674531874246895,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 7.839967831,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 12.549957823008299,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 8.498891893,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 12.502066666260362,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "bat",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 8.535283942,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 6.528750053141266,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 4.031573999,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 4.052590309,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.6666967798955739,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.026791747,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 3.322138775140047,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 0.9666735539212823,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 0.8181346380151808,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.351347993,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.150602284,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 2.32219084398821,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.3185485936701298,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 1.64550865,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.540448776,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.217349136248231,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.027205181,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.8700624839402735,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 18.868699687998742,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 13.240224713,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.0683948169462383,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 1.67947647,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 5.881268917582929,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 4.285012387,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 1.16762316506356,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "serde",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 2.159318017,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 15.551517392043024,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 7.639303048,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 7.794900478,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.767586259637028,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.0876424,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 7.080736289266497,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 1.016378509812057,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 0.9678394380025566,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.264773893,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.154333232,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 4.975952396169305,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.7727419920265675,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 3.620294377,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 1.313055801,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.4671115381643176,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.078420621,
+  "ok": true
+ },
+ {
+  "round": 0,
+  "project": "tokio",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 6.678719826042652,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 11.448268429841846,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 7.848731421,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 8.45585063,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.7652712059207261,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.043724391,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.277053581085056,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 2.4205193272791803,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.4690549578517675,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 1.576708031,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.462330297,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.1725996271707118,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.170655870810151,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 2.222134757,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.752960724,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9241650649346411,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.454700163,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 4.223319172859192,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 17.161776408087462,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 11.312674127,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.1714757839217782,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 4.088398053,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 3.3719717040657997,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 4.668573229,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 3.1221605548635125,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "ripgrep",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 1.49855531,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 51.03299110708758,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 48.584820847,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 48.240399375,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.6652717581018806,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.056206556,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.3223929977975786,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 1.517517358995974,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.0175510523840785,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 1.001404526,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.427123154,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.4175613359548151,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.056461347,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9208372817374766,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 7.78591660503298,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 5.898284578,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 0.7663651057519019,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 0.790873596,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 2.1201350251212716,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 1.22685915,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 2.2222663080319762,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "fd",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 1.234052379,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 37.32863442180678,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 36.31037895,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 27.760529048,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.7674187612719834,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.243334447,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.028034703806043,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.3218617038801312,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9206043598242104,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.961807046,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.633281133,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.3225355399772525,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9726252290420234,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 2.341435477,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.986363655,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 4.725352482870221,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.149975654,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.0762345138937235,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 35.35721888905391,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 23.606529439,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 0.7664510328322649,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 7.838098615,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 12.393310158979148,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 8.546922126,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 13.246017283760011,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "bat",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 8.702655596,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 6.680489963851869,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 3.990599887,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 4.199198728,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.8166747018694878,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.028164742,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 3.524306640960276,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 1.168567223008722,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 0.7659654659219086,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.355231448,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.145897528,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 2.5203725919127464,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.318349712062627,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 1.687403183,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.539596169,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.218269175849855,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.027131229,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 3.0213587349280715,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 19.970349743962288,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 13.240792811,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.1704218448139727,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 1.657722686,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 5.734966583084315,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 4.365130516,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 1.168157886248082,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "serde",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 2.165954428,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 15.355231958907098,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 8.33636927,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 7.76917175,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.7688357178121805,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.081810081,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 7.180451340973377,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 0.96613232139498,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 0.9664907320402563,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.26808339,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.154077923,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 4.925962165929377,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.4694605278782547,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 3.594485202,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 1.308306959,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.6175287123769522,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.07997959,
+  "ok": true
+ },
+ {
+  "round": 1,
+  "project": "tokio",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 6.729176634922624,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 10.741550996899605,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 7.876656649,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 8.41812899,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.6663216580636799,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.501583883,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 10.095949076116085,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 9.054761417210102,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 7.698889378923923,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 3.238170244,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.471730644,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.0709497248753905,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.6697503975592554,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 2.208864883,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.752572429,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.81906719179824,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.449721536,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 3.973212705925107,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 16.915821227245033,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 11.439635935,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.1187738911248744,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 4.060639273,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 3.2258759401738644,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 4.665094775,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 2.9229883709922433,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "ripgrep",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 1.510294674,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 51.13814425468445,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 49.288021098,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 48.261624162,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.617029455024749,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.056819344,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.918754493817687,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 1.5181879387237132,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.0190142327919602,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.974245917,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.428730106,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.3680578512139618,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.054799752,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9189866622909904,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 7.887988037895411,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 5.888140378,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 0.868590516038239,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 0.793134499,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 2.220794718246907,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 1.216447788,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 2.2250469881109893,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "fd",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 1.243938525,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 34.65982354618609,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 28.083895233,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 27.548180771,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.7159682773053646,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.150512016,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 5.025243756826967,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.271683811210096,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9195703682489693,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.967327226,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.635988929,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 3.1212834999896586,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.9701954191550612,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 2.290545001,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.981679311,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 4.727079317905009,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.148755859,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 4.925173365045339,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 35.652461253106594,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 23.616075956,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 0.8664741828106344,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 7.879393972,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 12.191434328909963,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 8.467385948,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 12.203891715966165,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "bat",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 8.514437379,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 7.036371493246406,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 3.978272496,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 4.061250209,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.6662008529528975,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.031947187,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 3.3209960693493485,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 0.9673002711497247,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.0169822750613093,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.351393445,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.147153439,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 2.3716910229995847,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.5188923799432814,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 1.62077346,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 0.540340517,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.3178713568486273,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.028920205,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.870266558136791,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: first run",
+  "tool": "dagger check test",
+  "seconds": 19.7674368978478,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: first run",
+  "tool": "cargo incremental",
+  "seconds": 13.341138165,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: no change",
+  "tool": "dagger check test",
+  "seconds": 1.269814564846456,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: no change",
+  "tool": "cargo incremental",
+  "seconds": 1.670911343,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: after top edit",
+  "tool": "dagger check test",
+  "seconds": 27.47010820917785,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: after top edit",
+  "tool": "cargo incremental",
+  "seconds": 7.467790452,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: one package",
+  "tool": "dagger check test",
+  "seconds": 1.1667775930836797,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "serde",
+  "scenario": "tests: one package",
+  "tool": "cargo incremental",
+  "seconds": 2.158351555,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "dagger artifacts",
+  "seconds": 14.95816457690671,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "cargo",
+  "seconds": 8.606245124,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "first build",
+  "tool": "cargo incremental",
+  "seconds": 7.753213364,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "no change",
+  "tool": "dagger artifacts",
+  "seconds": 0.7186278379522264,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "no change",
+  "tool": "cargo",
+  "seconds": 0.079981291,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "first build at HEAD",
+  "tool": "dagger dev-artifacts",
+  "seconds": 7.0806570034474134,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "dagger artifacts",
+  "seconds": 0.9669175883755088,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.0176906017586589,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "cargo",
+  "seconds": 0.263243592,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: top crate",
+  "tool": "cargo incremental",
+  "seconds": 0.155219715,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "dagger artifacts",
+  "seconds": 4.825053259264678,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "dagger dev-artifacts",
+  "seconds": 2.623225742019713,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "cargo",
+  "seconds": 3.590984047,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: internal crate",
+  "tool": "cargo incremental",
+  "seconds": 1.308674983,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: README",
+  "tool": "dagger dev-artifacts",
+  "seconds": 1.4675556388683617,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "edit: README",
+  "tool": "cargo incremental",
+  "seconds": 0.082465784,
+  "ok": true
+ },
+ {
+  "round": 2,
+  "project": "tokio",
+  "scenario": "after a commit",
+  "tool": "dagger dev-artifacts",
+  "seconds": 6.5797309638001025,
+  "ok": true
+ }
+]
