@@ -1,0 +1,4 @@
+# Workspace for developing this repository. `dagger check` runs the module's
+# end-to-end tests; Dagger Cloud Checks runs the same command on every push.
+[modules.tests]
+source = "tests"

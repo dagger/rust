@@ -1,0 +1,1160 @@
+{
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 3,
+  "projects": {
+    "ripgrep": {
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
+    },
+    "fd": {
+      "repository": "https://github.com/sharkdp/fd",
+      "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d"
+    },
+    "bat": {
+      "repository": "https://github.com/sharkdp/bat",
+      "revision": "c22f6855ecefee7608427ac4d387de20c175a23c"
+    },
+    "serde": {
+      "repository": "https://github.com/serde-rs/serde",
+      "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e"
+    },
+    "tokio": {
+      "repository": "https://github.com/tokio-rs/tokio",
+      "revision": "bc38d827d2c0745120683e5e6a4e7fa2c4d32f98"
+    }
+  },
+  "dagger_timing": "Complete CLI command",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "results": {
+    "ripgrep": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            10.639293091837317,
+            11.448268429841846,
+            10.741550996899605
+          ],
+          "failures": 0,
+          "median": 10.741550996899605
+        },
+        "cargo": {
+          "samples": [
+            8.030938814,
+            7.848731421,
+            7.876656649
+          ],
+          "failures": 0,
+          "median": 7.876656649
+        },
+        "cargo incremental": {
+          "samples": [
+            8.469917588,
+            8.45585063,
+            8.41812899
+          ],
+          "failures": 0,
+          "median": 8.45585063
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.6660256450995803,
+            0.7652712059207261,
+            0.6663216580636799
+          ],
+          "failures": 0,
+          "median": 0.6663216580636799
+        },
+        "cargo": {
+          "samples": [
+            0.050618487,
+            0.043724391,
+            0.501583883
+          ],
+          "failures": 0,
+          "median": 0.050618487
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            5.226767410989851,
+            5.277053581085056,
+            10.095949076116085
+          ],
+          "failures": 0,
+          "median": 5.277053581085056
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            2.168720453977585,
+            2.4205193272791803,
+            9.054761417210102
+          ],
+          "failures": 0,
+          "median": 2.4205193272791803
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            1.168366932310164,
+            1.4690549578517675,
+            7.698889378923923
+          ],
+          "failures": 0,
+          "median": 1.4690549578517675
+        },
+        "cargo": {
+          "samples": [
+            1.587296989,
+            1.576708031,
+            3.238170244
+          ],
+          "failures": 0,
+          "median": 1.587296989
+        },
+        "cargo incremental": {
+          "samples": [
+            0.463877607,
+            0.462330297,
+            0.471730644
+          ],
+          "failures": 0,
+          "median": 0.463877607
+        }
+      },
+      "edit: internal crate": {
+        "dagger artifacts": {
+          "samples": [
+            3.0210803002119064,
+            3.1725996271707118,
+            3.0709497248753905
+          ],
+          "failures": 0,
+          "median": 3.0709497248753905
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            1.6685007871128619,
+            2.170655870810151,
+            1.6697503975592554
+          ],
+          "failures": 0,
+          "median": 1.6697503975592554
+        },
+        "cargo": {
+          "samples": [
+            2.207921654,
+            2.222134757,
+            2.208864883
+          ],
+          "failures": 0,
+          "median": 2.208864883
+        },
+        "cargo incremental": {
+          "samples": [
+            0.753186414,
+            0.752960724,
+            0.752572429
+          ],
+          "failures": 0,
+          "median": 0.752960724
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.7679870426654816,
+            1.9241650649346411,
+            1.81906719179824
+          ],
+          "failures": 0,
+          "median": 1.81906719179824
+        },
+        "cargo incremental": {
+          "samples": [
+            0.449055416,
+            0.454700163,
+            0.449721536
+          ],
+          "failures": 0,
+          "median": 0.449721536
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            4.023263358976692,
+            4.223319172859192,
+            3.973212705925107
+          ],
+          "failures": 0,
+          "median": 4.023263358976692
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            16.8036154829897,
+            17.161776408087462,
+            16.915821227245033
+          ],
+          "failures": 0,
+          "median": 16.915821227245033
+        },
+        "cargo incremental": {
+          "samples": [
+            11.292375843,
+            11.312674127,
+            11.439635935
+          ],
+          "failures": 0,
+          "median": 11.312674127
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            1.0682081347331405,
+            1.1714757839217782,
+            1.1187738911248744
+          ],
+          "failures": 0,
+          "median": 1.1187738911248744
+        },
+        "cargo incremental": {
+          "samples": [
+            4.113886791,
+            4.088398053,
+            4.060639273
+          ],
+          "failures": 0,
+          "median": 4.088398053
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            3.472089213784784,
+            3.3719717040657997,
+            3.2258759401738644
+          ],
+          "failures": 0,
+          "median": 3.3719717040657997
+        },
+        "cargo incremental": {
+          "samples": [
+            4.64417046,
+            4.668573229,
+            4.665094775
+          ],
+          "failures": 0,
+          "median": 4.665094775
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            3.0254591978155077,
+            3.1221605548635125,
+            2.9229883709922433
+          ],
+          "failures": 0,
+          "median": 3.0254591978155077
+        },
+        "cargo incremental": {
+          "samples": [
+            1.484653684,
+            1.49855531,
+            1.510294674
+          ],
+          "failures": 0,
+          "median": 1.49855531
+        }
+      }
+    },
+    "fd": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            50.93653434608132,
+            51.03299110708758,
+            51.13814425468445
+          ],
+          "failures": 0,
+          "median": 51.03299110708758
+        },
+        "cargo": {
+          "samples": [
+            48.848956958,
+            48.584820847,
+            49.288021098
+          ],
+          "failures": 0,
+          "median": 48.848956958
+        },
+        "cargo incremental": {
+          "samples": [
+            49.054746709,
+            48.240399375,
+            48.261624162
+          ],
+          "failures": 0,
+          "median": 48.261624162
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.7706810547970235,
+            0.6652717581018806,
+            0.617029455024749
+          ],
+          "failures": 0,
+          "median": 0.6652717581018806
+        },
+        "cargo": {
+          "samples": [
+            0.055300211,
+            0.056206556,
+            0.056819344
+          ],
+          "failures": 0,
+          "median": 0.056206556
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.9690019059926271,
+            2.3223929977975786,
+            1.918754493817687
+          ],
+          "failures": 0,
+          "median": 1.9690019059926271
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            1.4683460961095989,
+            1.517517358995974,
+            1.5181879387237132
+          ],
+          "failures": 0,
+          "median": 1.517517358995974
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            1.219417663756758,
+            1.0175510523840785,
+            1.0190142327919602
+          ],
+          "failures": 0,
+          "median": 1.0190142327919602
+        },
+        "cargo": {
+          "samples": [
+            1.004527938,
+            1.001404526,
+            0.974245917
+          ],
+          "failures": 0,
+          "median": 1.001404526
+        },
+        "cargo incremental": {
+          "samples": [
+            0.426594831,
+            0.427123154,
+            0.428730106
+          ],
+          "failures": 0,
+          "median": 0.427123154
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.4201387376524508,
+            1.4175613359548151,
+            1.3680578512139618
+          ],
+          "failures": 0,
+          "median": 1.4175613359548151
+        },
+        "cargo incremental": {
+          "samples": [
+            0.057793624,
+            0.056461347,
+            0.054799752
+          ],
+          "failures": 0,
+          "median": 0.056461347
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.9189172419719398,
+            1.9208372817374766,
+            1.9189866622909904
+          ],
+          "failures": 0,
+          "median": 1.9189866622909904
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            7.984846834093332,
+            7.78591660503298,
+            7.887988037895411
+          ],
+          "failures": 0,
+          "median": 7.887988037895411
+        },
+        "cargo incremental": {
+          "samples": [
+            5.795129216,
+            5.898284578,
+            5.888140378
+          ],
+          "failures": 0,
+          "median": 5.888140378
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            0.666947151068598,
+            0.7663651057519019,
+            0.868590516038239
+          ],
+          "failures": 0,
+          "median": 0.7663651057519019
+        },
+        "cargo incremental": {
+          "samples": [
+            0.794286855,
+            0.790873596,
+            0.793134499
+          ],
+          "failures": 0,
+          "median": 0.793134499
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            2.27163038123399,
+            2.1201350251212716,
+            2.220794718246907
+          ],
+          "failures": 0,
+          "median": 2.220794718246907
+        },
+        "cargo incremental": {
+          "samples": [
+            1.211426822,
+            1.22685915,
+            1.216447788
+          ],
+          "failures": 0,
+          "median": 1.216447788
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            2.122978082858026,
+            2.2222663080319762,
+            2.2250469881109893
+          ],
+          "failures": 0,
+          "median": 2.2222663080319762
+        },
+        "cargo incremental": {
+          "samples": [
+            1.220638872,
+            1.234052379,
+            1.243938525
+          ],
+          "failures": 0,
+          "median": 1.234052379
+        }
+      }
+    },
+    "bat": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            34.96011899691075,
+            37.32863442180678,
+            34.65982354618609
+          ],
+          "failures": 0,
+          "median": 34.96011899691075
+        },
+        "cargo": {
+          "samples": [
+            28.098802944,
+            36.31037895,
+            28.083895233
+          ],
+          "failures": 0,
+          "median": 28.098802944
+        },
+        "cargo incremental": {
+          "samples": [
+            27.565085456,
+            27.760529048,
+            27.548180771
+          ],
+          "failures": 0,
+          "median": 27.565085456
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.5653102877549827,
+            0.7674187612719834,
+            0.7159682773053646
+          ],
+          "failures": 0,
+          "median": 0.7159682773053646
+        },
+        "cargo": {
+          "samples": [
+            0.241572512,
+            0.243334447,
+            0.150512016
+          ],
+          "failures": 0,
+          "median": 0.241572512
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            5.024765389971435,
+            5.028034703806043,
+            5.025243756826967
+          ],
+          "failures": 0,
+          "median": 5.025243756826967
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            3.322117109782994,
+            3.3218617038801312,
+            3.271683811210096
+          ],
+          "failures": 0,
+          "median": 3.3218617038801312
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            1.9705051500350237,
+            1.9206043598242104,
+            1.9195703682489693
+          ],
+          "failures": 0,
+          "median": 1.9206043598242104
+        },
+        "cargo": {
+          "samples": [
+            0.983368168,
+            0.961807046,
+            0.967327226
+          ],
+          "failures": 0,
+          "median": 0.967327226
+        },
+        "cargo incremental": {
+          "samples": [
+            1.480121466,
+            0.633281133,
+            0.635988929
+          ],
+          "failures": 0,
+          "median": 0.635988929
+        }
+      },
+      "edit: internal crate": {
+        "dagger artifacts": {
+          "samples": [
+            10.251837977208197,
+            3.3225355399772525,
+            3.1212834999896586
+          ],
+          "failures": 0,
+          "median": 3.3225355399772525
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            25.247937361244112,
+            1.9726252290420234,
+            1.9701954191550612
+          ],
+          "failures": 0,
+          "median": 1.9726252290420234
+        },
+        "cargo": {
+          "samples": [
+            2.284086441,
+            2.341435477,
+            2.290545001
+          ],
+          "failures": 0,
+          "median": 2.290545001
+        },
+        "cargo incremental": {
+          "samples": [
+            1.030772758,
+            0.986363655,
+            0.981679311
+          ],
+          "failures": 0,
+          "median": 0.986363655
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            5.0779323456808925,
+            4.725352482870221,
+            4.727079317905009
+          ],
+          "failures": 0,
+          "median": 4.727079317905009
+        },
+        "cargo incremental": {
+          "samples": [
+            0.149366594,
+            0.149975654,
+            0.148755859
+          ],
+          "failures": 0,
+          "median": 0.149366594
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            5.026595449075103,
+            5.0762345138937235,
+            4.925173365045339
+          ],
+          "failures": 0,
+          "median": 5.026595449075103
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            35.0991126713343,
+            35.35721888905391,
+            35.652461253106594
+          ],
+          "failures": 0,
+          "median": 35.35721888905391
+        },
+        "cargo incremental": {
+          "samples": [
+            23.602494065,
+            23.606529439,
+            23.616075956
+          ],
+          "failures": 0,
+          "median": 23.606529439
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            1.0674531874246895,
+            0.7664510328322649,
+            0.8664741828106344
+          ],
+          "failures": 0,
+          "median": 0.8664741828106344
+        },
+        "cargo incremental": {
+          "samples": [
+            7.839967831,
+            7.838098615,
+            7.879393972
+          ],
+          "failures": 0,
+          "median": 7.839967831
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            12.549957823008299,
+            12.393310158979148,
+            12.191434328909963
+          ],
+          "failures": 0,
+          "median": 12.393310158979148
+        },
+        "cargo incremental": {
+          "samples": [
+            8.498891893,
+            8.546922126,
+            8.467385948
+          ],
+          "failures": 0,
+          "median": 8.498891893
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            12.502066666260362,
+            13.246017283760011,
+            12.203891715966165
+          ],
+          "failures": 0,
+          "median": 12.502066666260362
+        },
+        "cargo incremental": {
+          "samples": [
+            8.535283942,
+            8.702655596,
+            8.514437379
+          ],
+          "failures": 0,
+          "median": 8.535283942
+        }
+      }
+    },
+    "serde": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            6.528750053141266,
+            6.680489963851869,
+            7.036371493246406
+          ],
+          "failures": 0,
+          "median": 6.680489963851869
+        },
+        "cargo": {
+          "samples": [
+            4.031573999,
+            3.990599887,
+            3.978272496
+          ],
+          "failures": 0,
+          "median": 3.990599887
+        },
+        "cargo incremental": {
+          "samples": [
+            4.052590309,
+            4.199198728,
+            4.061250209
+          ],
+          "failures": 0,
+          "median": 4.061250209
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.6666967798955739,
+            0.8166747018694878,
+            0.6662008529528975
+          ],
+          "failures": 0,
+          "median": 0.6666967798955739
+        },
+        "cargo": {
+          "samples": [
+            0.026791747,
+            0.028164742,
+            0.031947187
+          ],
+          "failures": 0,
+          "median": 0.028164742
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            3.322138775140047,
+            3.524306640960276,
+            3.3209960693493485
+          ],
+          "failures": 0,
+          "median": 3.322138775140047
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            0.9666735539212823,
+            1.168567223008722,
+            0.9673002711497247
+          ],
+          "failures": 0,
+          "median": 0.9673002711497247
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.8181346380151808,
+            0.7659654659219086,
+            1.0169822750613093
+          ],
+          "failures": 0,
+          "median": 0.8181346380151808
+        },
+        "cargo": {
+          "samples": [
+            0.351347993,
+            0.355231448,
+            0.351393445
+          ],
+          "failures": 0,
+          "median": 0.351393445
+        },
+        "cargo incremental": {
+          "samples": [
+            0.150602284,
+            0.145897528,
+            0.147153439
+          ],
+          "failures": 0,
+          "median": 0.147153439
+        }
+      },
+      "edit: internal crate": {
+        "dagger artifacts": {
+          "samples": [
+            2.32219084398821,
+            2.5203725919127464,
+            2.3716910229995847
+          ],
+          "failures": 0,
+          "median": 2.3716910229995847
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            1.3185485936701298,
+            1.318349712062627,
+            1.5188923799432814
+          ],
+          "failures": 0,
+          "median": 1.3185485936701298
+        },
+        "cargo": {
+          "samples": [
+            1.64550865,
+            1.687403183,
+            1.62077346
+          ],
+          "failures": 0,
+          "median": 1.64550865
+        },
+        "cargo incremental": {
+          "samples": [
+            0.540448776,
+            0.539596169,
+            0.540340517
+          ],
+          "failures": 0,
+          "median": 0.540340517
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.217349136248231,
+            1.218269175849855,
+            1.3178713568486273
+          ],
+          "failures": 0,
+          "median": 1.218269175849855
+        },
+        "cargo incremental": {
+          "samples": [
+            0.027205181,
+            0.027131229,
+            0.028920205
+          ],
+          "failures": 0,
+          "median": 0.027205181
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            2.8700624839402735,
+            3.0213587349280715,
+            2.870266558136791
+          ],
+          "failures": 0,
+          "median": 2.870266558136791
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            18.868699687998742,
+            19.970349743962288,
+            19.7674368978478
+          ],
+          "failures": 0,
+          "median": 19.7674368978478
+        },
+        "cargo incremental": {
+          "samples": [
+            13.240224713,
+            13.240792811,
+            13.341138165
+          ],
+          "failures": 0,
+          "median": 13.240792811
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            1.0683948169462383,
+            1.1704218448139727,
+            1.269814564846456
+          ],
+          "failures": 0,
+          "median": 1.1704218448139727
+        },
+        "cargo incremental": {
+          "samples": [
+            1.67947647,
+            1.657722686,
+            1.670911343
+          ],
+          "failures": 0,
+          "median": 1.670911343
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            5.881268917582929,
+            5.734966583084315,
+            27.47010820917785
+          ],
+          "failures": 0,
+          "median": 5.881268917582929
+        },
+        "cargo incremental": {
+          "samples": [
+            4.285012387,
+            4.365130516,
+            7.467790452
+          ],
+          "failures": 0,
+          "median": 4.365130516
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            1.16762316506356,
+            1.168157886248082,
+            1.1667775930836797
+          ],
+          "failures": 0,
+          "median": 1.16762316506356
+        },
+        "cargo incremental": {
+          "samples": [
+            2.159318017,
+            2.165954428,
+            2.158351555
+          ],
+          "failures": 0,
+          "median": 2.159318017
+        }
+      }
+    },
+    "tokio": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            15.551517392043024,
+            15.355231958907098,
+            14.95816457690671
+          ],
+          "failures": 0,
+          "median": 15.355231958907098
+        },
+        "cargo": {
+          "samples": [
+            7.639303048,
+            8.33636927,
+            8.606245124
+          ],
+          "failures": 0,
+          "median": 8.33636927
+        },
+        "cargo incremental": {
+          "samples": [
+            7.794900478,
+            7.76917175,
+            7.753213364
+          ],
+          "failures": 0,
+          "median": 7.76917175
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.767586259637028,
+            0.7688357178121805,
+            0.7186278379522264
+          ],
+          "failures": 0,
+          "median": 0.767586259637028
+        },
+        "cargo": {
+          "samples": [
+            0.0876424,
+            0.081810081,
+            0.079981291
+          ],
+          "failures": 0,
+          "median": 0.081810081
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            7.080736289266497,
+            7.180451340973377,
+            7.0806570034474134
+          ],
+          "failures": 0,
+          "median": 7.080736289266497
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            1.016378509812057,
+            0.96613232139498,
+            0.9669175883755088
+          ],
+          "failures": 0,
+          "median": 0.9669175883755088
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.9678394380025566,
+            0.9664907320402563,
+            1.0176906017586589
+          ],
+          "failures": 0,
+          "median": 0.9678394380025566
+        },
+        "cargo": {
+          "samples": [
+            0.264773893,
+            0.26808339,
+            0.263243592
+          ],
+          "failures": 0,
+          "median": 0.264773893
+        },
+        "cargo incremental": {
+          "samples": [
+            0.154333232,
+            0.154077923,
+            0.155219715
+          ],
+          "failures": 0,
+          "median": 0.154333232
+        }
+      },
+      "edit: internal crate": {
+        "dagger artifacts": {
+          "samples": [
+            4.975952396169305,
+            4.925962165929377,
+            4.825053259264678
+          ],
+          "failures": 0,
+          "median": 4.925962165929377
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            2.7727419920265675,
+            2.4694605278782547,
+            2.623225742019713
+          ],
+          "failures": 0,
+          "median": 2.623225742019713
+        },
+        "cargo": {
+          "samples": [
+            3.620294377,
+            3.594485202,
+            3.590984047
+          ],
+          "failures": 0,
+          "median": 3.594485202
+        },
+        "cargo incremental": {
+          "samples": [
+            1.313055801,
+            1.308306959,
+            1.308674983
+          ],
+          "failures": 0,
+          "median": 1.308674983
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.4671115381643176,
+            1.6175287123769522,
+            1.4675556388683617
+          ],
+          "failures": 0,
+          "median": 1.4675556388683617
+        },
+        "cargo incremental": {
+          "samples": [
+            0.078420621,
+            0.07997959,
+            0.082465784
+          ],
+          "failures": 0,
+          "median": 0.07997959
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            6.678719826042652,
+            6.729176634922624,
+            6.5797309638001025
+          ],
+          "failures": 0,
+          "median": 6.678719826042652
+        }
+      }
+    }
+  },
+  "date": "2026-12-01",
+  "machine": "Linux/amd64, 8-core Intel i5-9300H laptop"
+}

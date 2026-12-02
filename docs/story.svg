@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Animation: the contents of Cargo's target directory become separate keyed steps on the Dagger graph, one per ripgrep crate; after an edit to globset, globset and the four crates that depend on it run again and every other step is a cache hit">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b9c4cd"/></marker>
+<style>@keyframes scene { 0% { opacity: 0 } 2%, 96% { opacity: 1 } 100% { opacity: 0 } }
+.scene { animation: scene 24s linear infinite }
+@keyframes appear { 0%, 31% { opacity: 0 } 36%, 100% { opacity: 1 } }
+.graph { animation: appear 24s linear infinite }
+@keyframes edit { 0%, 54% { opacity: 0 } 56%, 64% { opacity: 1 } 68%, 100% { opacity: 0 } }
+.edit { animation: edit 24s linear infinite }
+@keyframes cap0 { 0%, 0% { opacity: 1 } 1%, 17% { opacity: 1 } 18%, 100% { opacity: 0 } }
+.cap0 { opacity: 0; animation: cap0 24s linear infinite }
+@keyframes cap1 { 0%, 18% { opacity: 0 } 20%, 36% { opacity: 1 } 37%, 100% { opacity: 0 } }
+.cap1 { opacity: 0; animation: cap1 24s linear infinite }
+@keyframes cap2 { 0%, 37% { opacity: 0 } 39%, 53% { opacity: 1 } 54%, 100% { opacity: 0 } }
+.cap2 { opacity: 0; animation: cap2 24s linear infinite }
+@keyframes cap3 { 0%, 54% { opacity: 0 } 56%, 76% { opacity: 1 } 77%, 100% { opacity: 0 } }
+.cap3 { opacity: 0; animation: cap3 24s linear infinite }
+@keyframes cap4 { 0%, 77% { opacity: 0 } 79%, 95% { opacity: 1 } 96%, 100% { opacity: 0 } }
+.cap4 { opacity: 1; animation: cap4 24s linear infinite }
+@keyframes move-deps { 0%, 19.0% { transform: translate(66px, 146px) } 28.0%, 100% { transform: translate(458px, 118px) } }
+.move-deps { transform: translate(458px, 118px); animation: move-deps 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-deps { 0%, 39% { fill: #f1f4f6; stroke: #b9c4cd } 40% { fill: #fde6d8; stroke: #c2410c } 42% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-deps { fill: #dff3e6; stroke: #1f8f4d; animation: paint-deps 24s linear infinite }
+@keyframes move-plan { 0%, 19.8% { transform: translate(66px, 184px) } 28.8%, 100% { transform: translate(616px, 118px) } }
+.move-plan { transform: translate(616px, 118px); animation: move-plan 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-plan { 0%, 41% { fill: #f1f4f6; stroke: #b9c4cd } 42% { fill: #fde6d8; stroke: #c2410c } 44% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-plan { fill: #dff3e6; stroke: #1f8f4d; animation: paint-plan 24s linear infinite }
+@keyframes move-matcher { 0%, 20.6% { transform: translate(66px, 222px) } 29.6%, 100% { transform: translate(300px, 249px) } }
+.move-matcher { transform: translate(300px, 249px); animation: move-matcher 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-matcher { 0%, 43% { fill: #f1f4f6; stroke: #b9c4cd } 44% { fill: #fde6d8; stroke: #c2410c } 46% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-matcher { fill: #dff3e6; stroke: #1f8f4d; animation: paint-matcher 24s linear infinite }
+@keyframes move-globset { 0%, 21.4% { transform: translate(66px, 260px) } 30.4%, 100% { transform: translate(300px, 387px) } }
+.move-globset { transform: translate(300px, 387px); animation: move-globset 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes mark-globset { 0%, 62% { opacity: 0 } 64%, 100% { opacity: 1 } }
+.mark-globset { animation: mark-globset 24s linear infinite }
+@keyframes paint-globset { 0%, 43% { fill: #f1f4f6; stroke: #b9c4cd } 44% { fill: #fde6d8; stroke: #c2410c } 46% { fill: #dff3e6; stroke: #1f8f4d } 55% { fill: #dff3e6; stroke: #1f8f4d } 56%, 62% { fill: #fde6d8; stroke: #c2410c } 64%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-globset { fill: #dff3e6; stroke: #1f8f4d; animation: paint-globset 24s linear infinite }
+@keyframes move-regex { 0%, 22.2% { transform: translate(66px, 298px) } 31.2%, 100% { transform: translate(458px, 226px) } }
+.move-regex { transform: translate(458px, 226px); animation: move-regex 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-regex { 0%, 45% { fill: #f1f4f6; stroke: #b9c4cd } 46% { fill: #fde6d8; stroke: #c2410c } 48% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-regex { fill: #dff3e6; stroke: #1f8f4d; animation: paint-regex 24s linear infinite }
+@keyframes move-searcher { 0%, 23.0% { transform: translate(66px, 336px) } 32.0%, 100% { transform: translate(458px, 272px) } }
+.move-searcher { transform: translate(458px, 272px); animation: move-searcher 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-searcher { 0%, 45% { fill: #f1f4f6; stroke: #b9c4cd } 46% { fill: #fde6d8; stroke: #c2410c } 48% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-searcher { fill: #dff3e6; stroke: #1f8f4d; animation: paint-searcher 24s linear infinite }
+@keyframes move-pcre2 { 0%, 23.8% { transform: translate(66px, 374px) } 32.8%, 100% { transform: translate(458px, 318px) } }
+.move-pcre2 { transform: translate(458px, 318px); animation: move-pcre2 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-pcre2 { 0%, 45% { fill: #f1f4f6; stroke: #b9c4cd } 46% { fill: #fde6d8; stroke: #c2410c } 48% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-pcre2 { fill: #dff3e6; stroke: #1f8f4d; animation: paint-pcre2 24s linear infinite }
+@keyframes move-cli { 0%, 24.6% { transform: translate(66px, 412px) } 33.6%, 100% { transform: translate(458px, 364px) } }
+.move-cli { transform: translate(458px, 364px); animation: move-cli 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes mark-cli { 0%, 66% { opacity: 0 } 68%, 100% { opacity: 1 } }
+.mark-cli { animation: mark-cli 24s linear infinite }
+@keyframes paint-cli { 0%, 45% { fill: #f1f4f6; stroke: #b9c4cd } 46% { fill: #fde6d8; stroke: #c2410c } 48% { fill: #dff3e6; stroke: #1f8f4d } 59% { fill: #dff3e6; stroke: #1f8f4d } 60%, 66% { fill: #fde6d8; stroke: #c2410c } 68%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-cli { fill: #dff3e6; stroke: #1f8f4d; animation: paint-cli 24s linear infinite }
+@keyframes move-ignore { 0%, 25.4% { transform: translate(66px, 450px) } 34.4%, 100% { transform: translate(458px, 410px) } }
+.move-ignore { transform: translate(458px, 410px); animation: move-ignore 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes mark-ignore { 0%, 66% { opacity: 0 } 68%, 100% { opacity: 1 } }
+.mark-ignore { animation: mark-ignore 24s linear infinite }
+@keyframes paint-ignore { 0%, 45% { fill: #f1f4f6; stroke: #b9c4cd } 46% { fill: #fde6d8; stroke: #c2410c } 48% { fill: #dff3e6; stroke: #1f8f4d } 59% { fill: #dff3e6; stroke: #1f8f4d } 60%, 66% { fill: #fde6d8; stroke: #c2410c } 68%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-ignore { fill: #dff3e6; stroke: #1f8f4d; animation: paint-ignore 24s linear infinite }
+@keyframes move-printer { 0%, 26.2% { transform: translate(66px, 488px) } 35.2%, 100% { transform: translate(616px, 272px) } }
+.move-printer { transform: translate(616px, 272px); animation: move-printer 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes paint-printer { 0%, 47% { fill: #f1f4f6; stroke: #b9c4cd } 48% { fill: #fde6d8; stroke: #c2410c } 50% { fill: #dff3e6; stroke: #1f8f4d } 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-printer { fill: #dff3e6; stroke: #1f8f4d; animation: paint-printer 24s linear infinite }
+@keyframes move-grep { 0%, 27.0% { transform: translate(66px, 526px) } 36.0%, 100% { transform: translate(774px, 295px) } }
+.move-grep { transform: translate(774px, 295px); animation: move-grep 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes mark-grep { 0%, 70% { opacity: 0 } 72%, 100% { opacity: 1 } }
+.mark-grep { animation: mark-grep 24s linear infinite }
+@keyframes paint-grep { 0%, 49% { fill: #f1f4f6; stroke: #b9c4cd } 50% { fill: #fde6d8; stroke: #c2410c } 52% { fill: #dff3e6; stroke: #1f8f4d } 63% { fill: #dff3e6; stroke: #1f8f4d } 64%, 70% { fill: #fde6d8; stroke: #c2410c } 72%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-grep { fill: #dff3e6; stroke: #1f8f4d; animation: paint-grep 24s linear infinite }
+@keyframes move-rg { 0%, 27.8% { transform: translate(66px, 564px) } 36.8%, 100% { transform: translate(932px, 352px) } }
+.move-rg { transform: translate(932px, 352px); animation: move-rg 24s cubic-bezier(.6, 0, .3, 1) infinite }
+@keyframes mark-rg { 0%, 74% { opacity: 0 } 76%, 100% { opacity: 1 } }
+.mark-rg { animation: mark-rg 24s linear infinite }
+@keyframes paint-rg { 0%, 51% { fill: #f1f4f6; stroke: #b9c4cd } 52% { fill: #fde6d8; stroke: #c2410c } 54% { fill: #dff3e6; stroke: #1f8f4d } 67% { fill: #dff3e6; stroke: #1f8f4d } 68%, 74% { fill: #fde6d8; stroke: #c2410c } 76%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.paint-rg { fill: #dff3e6; stroke: #1f8f4d; animation: paint-rg 24s linear infinite }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important } }</style></defs>
+<rect width="1100" height="640" fill="#ffffff"/>
+<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">With the module: Cargo's cache, moved onto the graph</text>
+<text class="cap0" x="32" y="74" font-size="15" fill="#14212b">Cargo keeps everything it has built in one directory, on one machine.</text>
+<text class="cap1" x="32" y="74" font-size="15" fill="#14212b">The module gives each piece a step of its own on Dagger's graph. These are ripgrep's ten crates.</text>
+<text class="cap2" x="32" y="74" font-size="15" fill="#14212b">First build: each step runs once. Its result is stored under a key made of what it read.</text>
+<text class="cap3" x="32" y="74" font-size="15" fill="#14212b">Edit globset: its key changes, and so do the keys of the four crates that depend on it. Those five run again.</text>
+<text class="cap4" x="32" y="74" font-size="15" fill="#14212b">The other five crates, the third-party crates and the plan keep their keys: answered from the cache.</text>
+<g class="scene">
+<rect x="32" y="104" width="200" height="512" rx="8" fill="none" stroke="#b9c4cd" stroke-width="1.400" stroke-dasharray="6 5"/>
+<text x="48" y="130" font-size="13.500" font-weight="600" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">target/</text>
+<text class="graph" x="132" y="360" font-size="13" text-anchor="middle" fill="#5b6b78">no cache volume</text>
+<text x="300" y="106" font-size="12" font-weight="600" fill="#5b6b78" class="graph">DAGGER GRAPH</text>
+<g class="graph"><rect x="300" y="118" width="132" height="34" rx="6" fill="#dff3e6" stroke="#1f8f4d" stroke-width="1.400"/><text x="366.0" y="139.500" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b">toolchain image</text><line x1="432" y1="135" x2="456" y2="135" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="590" y1="135" x2="614" y2="135" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><path d="M682.0 152 V190 H300" fill="none" stroke="#b9c4cd" stroke-width="1.500" stroke-dasharray="4 4"/><text x="696.0" y="182" font-size="12" fill="#5b6b78">Cargo's own compiler commands, replayed one step per crate</text><line x1="432" y1="266.0" x2="456" y2="243.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="432" y1="266.0" x2="456" y2="289.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="432" y1="266.0" x2="456" y2="335.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="432" y1="404.0" x2="456" y2="381.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="432" y1="404.0" x2="456" y2="427.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="590" y1="289.0" x2="614" y2="289.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="590" y1="243.0" x2="772" y2="312.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="748" y1="289.0" x2="772" y2="312.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="590" y1="381.0" x2="772" y2="312.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="906" y1="312.0" x2="930" y2="369.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><line x1="590" y1="427.0" x2="930" y2="369.0" stroke="#b9c4cd" stroke-width="1.500" marker-end="url(#a)"/><rect x="300" y="492" width="14" height="14" rx="3" fill="#dff3e6" stroke="#1f8f4d"/><text x="322" y="503.5" font-size="12.500" fill="#5b6b78">result stored under its key</text><rect x="500" y="492" width="14" height="14" rx="3" fill="#fde6d8" stroke="#c2410c"/><text x="522" y="503.5" font-size="12.500" fill="#5b6b78">running</text><circle cx="607" cy="499" r="5.500" fill="#c2410c"/><text x="620" y="503.5" font-size="12.500" fill="#5b6b78">ran again after the edit</text><text x="300" y="538" font-size="12.500" fill="#5b6b78">A crate's key is its package directory and the outputs of the crates it depends on. Edges implied by a longer path are not drawn.</text><text x="300" y="558" font-size="12.500" fill="#5b6b78">Nothing is kept in a volume: every result, incremental state included, is an immutable value on the graph.</text></g>
+<text class="edit" x="366.0" y="378" font-size="12" font-weight="700" text-anchor="middle" fill="#c2410c">edited</text>
+<g class="move-deps"><rect class="paint-deps" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b">third-party crates</text></g>
+<g class="move-plan"><rect class="paint-plan" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b">build plan</text></g>
+<g class="move-matcher"><rect class="paint-matcher" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-matcher</text></g>
+<g class="move-globset"><rect class="paint-globset" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">globset</text><circle class="mark-globset" cx="129" cy="3" r="5.500" fill="#c2410c" stroke="#ffffff" stroke-width="1.500"/></g>
+<g class="move-regex"><rect class="paint-regex" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-regex</text></g>
+<g class="move-searcher"><rect class="paint-searcher" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-searcher</text></g>
+<g class="move-pcre2"><rect class="paint-pcre2" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-pcre2</text></g>
+<g class="move-cli"><rect class="paint-cli" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-cli</text><circle class="mark-cli" cx="129" cy="3" r="5.500" fill="#c2410c" stroke="#ffffff" stroke-width="1.500"/></g>
+<g class="move-ignore"><rect class="paint-ignore" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">ignore</text><circle class="mark-ignore" cx="129" cy="3" r="5.500" fill="#c2410c" stroke="#ffffff" stroke-width="1.500"/></g>
+<g class="move-printer"><rect class="paint-printer" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-printer</text></g>
+<g class="move-grep"><rect class="paint-grep" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep</text><circle class="mark-grep" cx="129" cy="3" r="5.500" fill="#c2410c" stroke="#ffffff" stroke-width="1.500"/></g>
+<g class="move-rg"><rect class="paint-rg" width="132" height="34" rx="6" stroke-width="1.400"/><text x="66.0" y="21.5" font-size="12.500" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">ripgrep</text><circle class="mark-rg" cx="129" cy="3" r="5.500" fill="#c2410c" stroke="#ffffff" stroke-width="1.500"/></g>
+</g>
+</svg>
