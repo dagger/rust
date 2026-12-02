@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 430" width="1100" height="430" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Animation: crates that do not depend on each other are compiled at the same time by three engines, wave after wave, and each result is stored once for all of them">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b9c4cd"/></marker>
+<style>@keyframes whole { 0% { opacity: 0 } 3%, 95% { opacity: 1 } 100% { opacity: 0 } }
+.whole { animation: whole 14s linear infinite }
+@keyframes run0 { 0%, 9% { fill: #f1f4f6; stroke: #b9c4cd } 10%, 22% { fill: #dbe9f9; stroke: #0550ae } 25%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run0 { fill: #dff3e6; stroke: #1f8f4d; animation: run0 14s linear infinite }
+@keyframes by0 { 0%, 9% { opacity: 0 } 10%, 22% { opacity: 1 } 25%, 100% { opacity: 0 } }
+.by0 { opacity: 0; animation: by0 14s linear infinite }
+@keyframes run1 { 0%, 9% { fill: #f1f4f6; stroke: #b9c4cd } 10%, 22% { fill: #ecdcfb; stroke: #8250df } 25%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run1 { fill: #dff3e6; stroke: #1f8f4d; animation: run1 14s linear infinite }
+@keyframes by1 { 0%, 9% { opacity: 0 } 10%, 22% { opacity: 1 } 25%, 100% { opacity: 0 } }
+.by1 { opacity: 0; animation: by1 14s linear infinite }
+@keyframes run2 { 0%, 27% { fill: #f1f4f6; stroke: #b9c4cd } 28%, 40% { fill: #dbe9f9; stroke: #0550ae } 43%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run2 { fill: #dff3e6; stroke: #1f8f4d; animation: run2 14s linear infinite }
+@keyframes by2 { 0%, 27% { opacity: 0 } 28%, 40% { opacity: 1 } 43%, 100% { opacity: 0 } }
+.by2 { opacity: 0; animation: by2 14s linear infinite }
+@keyframes run3 { 0%, 27% { fill: #f1f4f6; stroke: #b9c4cd } 28%, 40% { fill: #f6e7b5; stroke: #9a6700 } 43%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run3 { fill: #dff3e6; stroke: #1f8f4d; animation: run3 14s linear infinite }
+@keyframes by3 { 0%, 27% { opacity: 0 } 28%, 40% { opacity: 1 } 43%, 100% { opacity: 0 } }
+.by3 { opacity: 0; animation: by3 14s linear infinite }
+@keyframes run4 { 0%, 27% { fill: #f1f4f6; stroke: #b9c4cd } 28%, 40% { fill: #ecdcfb; stroke: #8250df } 43%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run4 { fill: #dff3e6; stroke: #1f8f4d; animation: run4 14s linear infinite }
+@keyframes by4 { 0%, 27% { opacity: 0 } 28%, 40% { opacity: 1 } 43%, 100% { opacity: 0 } }
+.by4 { opacity: 0; animation: by4 14s linear infinite }
+@keyframes run5 { 0%, 45% { fill: #f1f4f6; stroke: #b9c4cd } 46%, 58% { fill: #dbe9f9; stroke: #0550ae } 61%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run5 { fill: #dff3e6; stroke: #1f8f4d; animation: run5 14s linear infinite }
+@keyframes by5 { 0%, 45% { opacity: 0 } 46%, 58% { opacity: 1 } 61%, 100% { opacity: 0 } }
+.by5 { opacity: 0; animation: by5 14s linear infinite }
+@keyframes run6 { 0%, 63% { fill: #f1f4f6; stroke: #b9c4cd } 64%, 76% { fill: #dbe9f9; stroke: #0550ae } 79%, 100% { fill: #dff3e6; stroke: #1f8f4d } }
+.run6 { fill: #dff3e6; stroke: #1f8f4d; animation: run6 14s linear infinite }
+@keyframes by6 { 0%, 63% { opacity: 0 } 64%, 76% { opacity: 1 } 79%, 100% { opacity: 0 } }
+.by6 { opacity: 0; animation: by6 14s linear infinite }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important } }</style></defs>
+<rect width="1100" height="430" fill="#ffffff"/>
+<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">What it makes possible: a build spread over engines</text>
+<text x="32" y="72" font-size="14" fill="#5b6b78">A step needs its inputs and nothing else: no directory to mount, no lock to hold. Any engine can run it; all of them can reuse it.</text>
+<rect x="32" y="130" width="230" height="206" rx="8" fill="none" stroke="#b9c4cd" stroke-width="1.300" stroke-dasharray="6 5"/>
+<text x="48" y="158" font-size="13.500" font-weight="600" fill="#14212b">Shared cache</text>
+<text x="48" y="182" font-size="12.500" fill="#5b6b78">toolchain image</text>
+<text x="48" y="202" font-size="12.500" fill="#5b6b78">third-party crates</text>
+<text x="48" y="222" font-size="12.500" fill="#5b6b78">build plan</text>
+<text x="48" y="256" font-size="12.500" fill="#5b6b78">+ every crate, once built,</text>
+<text x="48" y="274" font-size="12.500" fill="#5b6b78">under the key of its inputs</text>
+<g class="whole">
+<line x1="450" y1="170.0" x2="498" y2="128.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<line x1="450" y1="170.0" x2="498" y2="213.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<line x1="450" y1="298.0" x2="498" y2="298.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<line x1="650" y1="128.0" x2="698" y2="170.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<line x1="650" y1="213.0" x2="698" y2="170.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<line x1="850" y1="170.0" x2="898" y2="234.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<line x1="650" y1="298.0" x2="898" y2="234.0" stroke="#b9c4cd" stroke-width="1.5" marker-end="url(#a)"/>
+<rect class="run0" x="300" y="152" width="150" height="36" rx="6" stroke-width="1.400"/><text x="375.0" y="174.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-matcher</text><text class="by0" x="375.0" y="145" font-size="11.500" font-weight="700" text-anchor="middle" fill="#0550ae">engine 1</text>
+<rect class="run1" x="300" y="280" width="150" height="36" rx="6" stroke-width="1.400"/><text x="375.0" y="302.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">globset</text><text class="by1" x="375.0" y="273" font-size="11.500" font-weight="700" text-anchor="middle" fill="#8250df">engine 2</text>
+<rect class="run2" x="500" y="110" width="150" height="36" rx="6" stroke-width="1.400"/><text x="575.0" y="132.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-regex</text><text class="by2" x="575.0" y="103" font-size="11.500" font-weight="700" text-anchor="middle" fill="#0550ae">engine 1</text>
+<rect class="run3" x="500" y="195" width="150" height="36" rx="6" stroke-width="1.400"/><text x="575.0" y="217.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep-searcher</text><text class="by3" x="575.0" y="188" font-size="11.500" font-weight="700" text-anchor="middle" fill="#9a6700">engine 3</text>
+<rect class="run4" x="500" y="280" width="150" height="36" rx="6" stroke-width="1.400"/><text x="575.0" y="302.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">ignore</text><text class="by4" x="575.0" y="273" font-size="11.500" font-weight="700" text-anchor="middle" fill="#8250df">engine 2</text>
+<rect class="run5" x="700" y="152" width="150" height="36" rx="6" stroke-width="1.400"/><text x="775.0" y="174.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">grep</text><text class="by5" x="775.0" y="145" font-size="11.500" font-weight="700" text-anchor="middle" fill="#0550ae">engine 1</text>
+<rect class="run6" x="900" y="216" width="150" height="36" rx="6" stroke-width="1.400"/><text x="975.0" y="238.5" font-size="13" font-weight="600" text-anchor="middle" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">rg</text><text class="by6" x="975.0" y="209" font-size="11.500" font-weight="700" text-anchor="middle" fill="#0550ae">engine 1</text>
+</g>
+<text x="32" y="384" font-size="12.500" fill="#5b6b78">Crates in the same column do not depend on each other, so nothing forces them onto one machine. With a target directory, they would share its lock.</text>
+<text x="32" y="404" font-size="12.500" font-weight="600" fill="#14212b">This is what the design allows. Reuse and scheduling across several engines have not been measured yet.</text>
+</svg>

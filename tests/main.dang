@@ -1,0 +1,80 @@
+pub description = "End-to-end tests for the Rust module, run with `dagger check`"
+
+type Tests {
+  """
+  Engine release the tests install and drive the module with. The CLI comes
+  from the same image, so the pair always matches.
+  """
+  pub engineVersion: String! = "v1.0.0-beta.31"
+
+  # A fresh Dagger engine, run as a Dagger service. Its state lives in a cache
+  # volume per release and test: the inner engine stays fast (no
+  # overlay-on-overlay) and each test isolates its own projects.
+  # A distinct network keeps the inner engine's container DNS from colliding
+  # with the outer engine's default 10.87.0.0/16 network.
+  let engine(name: String!): Service! {
+    container.from("registry.dagger.io/engine:" + engineVersion)
+      .withMountedCache("/var/lib/dagger", cacheVolume("dagger-rust-tests-" + name + "-" + engineVersion), sharing: CacheSharingMode.LOCKED)
+      .withExposedPort(1234)
+      .asService(args: ["--addr", "tcp://0.0.0.0:1234", "--network-name", "dgrust", "--network-cidr", "10.88.0.0/16"], useEntrypoint: true, insecureRootCapabilities: true)
+  }
+
+  # A client of that engine holding the module and its tests. The tests run
+  # the binaries they build, so the client shares the Rust image's Debian
+  # release.
+  let client(repo: Directory!, name: String!): Container! {
+    container.from("python:3.13-slim-bookworm")
+      .withExec(["sh", "-c", "apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null"])
+      .withFile("/usr/local/bin/dagger", container.from("registry.dagger.io/engine:" + engineVersion).file("/usr/local/bin/dagger"))
+      .withDirectory("/module", repo)
+      .withServiceBinding("engine", engine(name))
+  }
+
+  """
+  Install the module into a fresh Cargo workspace and drive it the way a user
+  would: every check passing and failing, lockfiles, features, profiles,
+  targets, target kinds, builds before and after commits, an old-Cargo
+  toolchain (tests/smoke.py).
+
+  Only the module's own files are inputs, so documentation edits are cache hits.
+  """
+  pub smoke(
+    repo: Directory! @defaultPath(path: "/")
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/smoke.py"]),
+  ): Void @check {
+    client(repo, "smoke")
+      .withExec(["sh", "-c", "exec python3 /module/tests/smoke.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/smoke 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Look for stale cache results: after each of a random sequence of edits,
+  commits and reversions to a generated workspace, a build on the warm engine
+  must be what a clean build would give (tests/soundness.py).
+  """
+  pub soundness(
+    repo: Directory! @defaultPath(path: "/")
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/soundness.py"]),
+  ): Void @check {
+    client(repo, "soundness")
+      .withExec(["sh", "-c", "exec python3 /module/tests/soundness.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/soundness --steps 25 2>&1"])
+      .sync
+    null
+  }
+
+  """
+  Check what each kind of change costs: after an edit to code, a README, a
+  build script or a manifest, the steps that run again must be the ones that
+  change reaches, and no others (tests/impact.py).
+  """
+  pub impact(
+    repo: Directory! @defaultPath(path: "/")
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/impact.py"]),
+  ): Void @check {
+    client(repo, "impact")
+      .withExec(["sh", "-c", "exec python3 /module/tests/impact.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/impact 2>&1"])
+      .sync
+    null
+  }
+}

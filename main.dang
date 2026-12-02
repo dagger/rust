@@ -1,33 +1,77 @@
-pub description = "Cargo-compatible checks and build artifacts for a Cargo workspace"
+pub description = "Cargo checks, tests and builds for a Cargo workspace, cached per crate on the Dagger DAG"
 
-type CargoEnvelope {
-  reason: String
+# How a build is cut into cached steps
+#
+#   toolchain          the Rust image, make, the project's toolchain
+#   dependency layer   one Cargo command over stub sources: third-party crates
+#   plan layer         the same command, recorded: Cargo's own rustc commands
+#   one step per unit  a recorded command replayed on the real sources
+#   one step per run   a package's test binaries and doctests
+#
+# A unit is one compiler invocation Cargo issued for a workspace crate (or for
+# a registry crate that depends on one). Each step is keyed by what it reads:
+# the dependency layer by manifests and file names, the plan layer also by
+# build scripts and non-Rust files, a unit by its package and the outputs of
+# the units it depends on. There is no cache volume.
+#
+# Units changed since the HEAD commit are compiled incrementally, starting
+# from the state rustc left when it compiled HEAD's version. That state is the
+# immutable result of a step, like everything else.
+#
+# The graph is described here. What has to happen inside a container, between
+# Cargo and the compiler, is in scripts/:
+#   record.sh  RUSTC_WRAPPER and RUSTDOC: write each command down
+#   stub.sh    put a stub at each Rust file's place
+#   plan.sh    record the workspace's commands and index them as a plan
+#   unit.sh    replay one unit             run.sh     run a package's tests and doctests
+#   pack.sh    archive the base tree       report.sh  print every unit's diagnostics
+
+# One recorded compiler invocation, as scripts/plan.sh indexes it.
+type RustUnit {
+  """Crate name as rustc sees it."""
+  name: String!
+  """Name of the Cargo package the unit belongs to."""
+  package: String!
+  """Path of the recorded command in the plan."""
+  script: String!
+  """Package directory (CARGO_MANIFEST_DIR)."""
+  dir: String!
+  """Output directory of the unit; empty for doctests."""
+  out: String!
+  """lib (any crate that is not a test), test or doctest."""
+  kind: String!
+  """Output directories of the units this one reads."""
+  deps: [String!]!
+  """[published path, file name in out] pairs for the artifacts Cargo publishes."""
+  finals: [[String!]!]!
+  """
+  A registry crate that depends on a workspace crate: compiled like one, in
+  its own step, from its source in the dependency layer.
+  """
+  external: Boolean!
 }
 
-type CargoWorkspace {
-  workspaceMembers: [String!]! @JSON.field(name: "workspace_members")
+# What the module reads of `cargo metadata`.
+type CargoPackage {
+  name: String!
 }
 
-type CargoTarget {
-  kind: [String!]!
+type CargoMetadata {
+  packages: [CargoPackage!]!
 }
 
-type CargoArtifact {
-  packageID: String! @JSON.field(name: "package_id")
-  target: CargoTarget!
-  filenames: [String!]!
-  fresh: Boolean!
-}
-
-type CargoFinished {
-  success: Boolean!
+type RustPlan {
+  """False when the toolchain gives units no output directory of their own."""
+  supported: Boolean!
+  """The units, each after the units it depends on."""
+  units: [RustUnit!]!
 }
 
 type Rust {
+  # ---------------------------------------------------------------- Settings
+
   """Debian bookworm amd64 Rust image. The default is pinned by digest."""
-  pub image: String! = "rust:1.99.1-bookworm@sha256:48b7f435b8fc6378ce43b44f15e3a47fd8919b2825f835c39bd4bd3da50af5b8"
-  """Prefix of this project's cache volumes. Use a distinct value per project."""
-  pub cacheKey: String! = "rust"
+  pub image: String! = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
   """Pass --locked to Cargo and require an up-to-date Cargo.lock."""
   pub locked: Boolean! = false
   """
@@ -35,6 +79,12 @@ type Rust {
   (cmake, pkg-config, libssl-dev, ...). Installed once per package set.
   """
   pub extraPackages: [String!]! = []
+  """
+  Build each workspace crate in its own cached step. Turn this off to run one
+  Cargo command per action instead, for projects the per-crate plan cannot
+  express.
+  """
+  pub perCrate: Boolean! = true
 
   # Forwarded to every Cargo invocation. Unset values leave the project's own
   # Cargo configuration authoritative.
@@ -44,97 +94,13 @@ type Rust {
   pub allFeatures: Boolean! = false
   pub noDefaultFeatures: Boolean! = false
 
-  # Runs once in the cached toolchain layer and records whether Cargo supports
-  # build.build-dir (>= 1.91). Newer toolchains keep the mutable intermediate
-  # state (/build) apart from the final outputs (/out); older ones use a single
-  # target directory per action and the build lane publishes its final
-  # artifacts into /out itself.
-  let cargoLayoutProbe: String! = """
-    set -eu
-    cargo_version=$(cargo --version)
-    printf '%s\n' "$cargo_version" >&2
-    if printf '%s\n' "$cargo_version" | awk '
-      $1 == "cargo" && $2 !~ /-/ {
-        split($2, v, ".")
-        if (v[1] > 1 || (v[1] == 1 && v[2] >= 91)) ok = 1
-      }
-      END { exit !ok }
-    '; then
-      echo build_dir=1 > /etc/dagger-rust-cargo
-    else
-      echo build_dir=0 > /etc/dagger-rust-cargo
-    fi
   """
-
-  # Selects the target layout recorded by cargoLayoutProbe; one file read.
-  let layoutSelect: String! = "if ! grep -qs build_dir=1 /etc/dagger-rust-cargo; then unset CARGO_BUILD_BUILD_DIR; export CARGO_TARGET_DIR=/build; fi"
-
-  # Without build.build-dir, Cargo writes final artifacts next to its
-  # intermediate state under /build. Copy the final ones (anything not under
-  # deps/, build/, incremental/ or .fingerprint/) into /out and point
-  # build.jsonl at them, so selectedArtifacts sees the same shape either way.
-  let publishLegacyArtifacts: String! = """
-    if ! grep -qs build_dir=1 /etc/dagger-rust-cargo; then
-      for f in $(grep -o '"/build/[^"]*"' /meta/build.jsonl | tr -d '"' | sort -u); do
-        rel=${f#/build/}
-        case "$rel" in */deps/*|*/build/*|*/incremental/*|*/.fingerprint/*) continue;; esac
-        [ -f "$f" ] || continue
-        mkdir -p "/out/$(dirname "$rel")"
-        cp -p "$f" "/out/$rel"
-        sed -i "s#\"$f\"#\"/out/$rel\"#g" /meta/build.jsonl
-      done
-    fi
+  Fail check, clippy, build and tests when the compiler or Clippy warns about
+  the project's own code. A passing check's output is not shown, so without
+  this a warning is easy to miss. Every crate's warnings are reported, cached
+  or not. Changing this recompiles nothing.
   """
-
-  # The image plus what Cargo build scripts commonly need beyond it: rsync for
-  # source reconciliation (see action), make for autotools-driven C builds,
-  # and whatever extraPackages names. Packages the module itself relies on are
-  # pinned by checksum so the layer is reproducible.
-  let toolchain: Container! {
-    let base = if (extraPackages.isEmpty) {
-      container.from(image)
-    } else {
-      container.from(image)
-        .withExec(["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + extraPackages.join(" ")])
-    }
-    base
-      .withMountedFile("/tmp/libpopt0.deb", http(
-        "https://deb.debian.org/debian/pool/main/p/popt/libpopt0_1.19%2Bdfsg-1_amd64.deb",
-        checksum: "sha256:6f94b488255acd996254f775c77ff3956557c61f860a3c9caeaf65457554194f",
-      ))
-      .withMountedFile("/tmp/rsync.deb", http(
-        "https://deb.debian.org/debian/pool/main/r/rsync/rsync_3.2.7-1%2Bdeb12u6_amd64.deb",
-        checksum: "sha256:ce99de6b36cbb62dc614a73463e467f2c1ef509545a9a2b33cab19b50530b672",
-      ))
-      .withMountedFile("/tmp/make.deb", http(
-        "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
-        checksum: "sha256:a1a83af8cbd854af887b72ad196b1f4af58387815e21ced1000253a116a46e2a",
-      ))
-      .withExec(["sh", "-c", "test \"$(dpkg --print-architecture)\" = amd64 && dpkg -i /tmp/libpopt0.deb /tmp/rsync.deb /tmp/make.deb"])
-  }
-
-  # Keyed by the project's root toolchain files and the requested components
-  # only, so source edits never rebuild it. rustup honors rust-toolchain(.toml)
-  # while it is mounted, then the mount is dropped.
-  let projectToolchain(source: Directory!, components: [String!]! = []): Container! {
-    let config = source.filter(include: ["rust-toolchain", "rust-toolchain.toml"])
-    let configured = toolchain
-      .withWorkdir("/src")
-      .withMountedDirectory("/src", config)
-    let prepared = if (config.entries.isEmpty) {
-      configured
-    } else {
-      configured.withExec(["sh", "-c", "rustup show active-toolchain || rustup toolchain install --no-self-update"])
-    }
-    let equipped = if (components.isEmpty) {
-      prepared
-    } else {
-      # Keep the project config mounted here so rustup installs into the
-      # selected toolchain, not the image's possibly different default.
-      prepared.withExec(["rustup", "component", "add"] + components)
-    }
-    equipped.withExec(["sh", "-c", cargoLayoutProbe]).withoutMount("/src")
-  }
+  pub denyWarnings: Boolean! = false
 
   let cargoFlags: [String!]! {
     let flags: [String!]! = ["--workspace"]
@@ -147,227 +113,700 @@ type Rust {
     flags
   }
 
-  # Each action kind (check, clippy, test, build) owns its source mirror and
-  # intermediate build directory. Sharing them would serialize the actions on
-  # their locks even though Dagger runs the checks concurrently; Cargo's
-  # registry and git caches use Cargo's own file locking and stay shared.
-  # The source is reconciled into the lane's mutable mirror with rsync by
-  # checksum rather than mounted directly: Cargo's freshness checks use mtimes,
-  # and a mirror keeps them stable for unchanged files across commands.
-  # Deleted files are removed from the mirror, except paths the project's own
-  # .gitignore files ignore: build scripts that write into the tree (helix's
-  # tree-sitter grammars, for example) keep their outputs between runs, as
-  # they would natively.
-  let action(lane: String!, source: Directory!, command: [String!]!, components: [String!]! = []): Container! {
-    let script = "set -eu; " + layoutSelect + "; rsync -rclp --delete --filter=':- .gitignore' /input/ /src/; mkdir -p /out /meta; exec \"$@\""
-    let prepared = projectToolchain(source, components)
-      .withWorkdir("/src")
-      .withMountedDirectory("/input", source)
-      .withMountedCache("/src", cacheVolume(cacheKey + "-" + lane + "-source"), sharing: CacheSharingMode.LOCKED)
-      .withMountedCache("/usr/local/cargo/registry", cacheVolume(cacheKey + "-registry"))
-      .withMountedCache("/usr/local/cargo/git", cacheVolume(cacheKey + "-git"))
-      # /build is Cargo's mutable intermediate state; /out is container state,
-      # so final outputs are part of the immutable result.
-      .withEnvVariable("CARGO_BUILD_BUILD_DIR", "/build")
-      .withEnvVariable("CARGO_TARGET_DIR", "/out")
-      .withMountedCache("/build", cacheVolume(cacheKey + "-" + lane + "-build"), sharing: CacheSharingMode.LOCKED)
-    # Artifacts the generator publishes must reproduce byte-for-byte for
-    # identical inputs; incremental rebuilds do not guarantee that. The check
-    # lanes respect Cargo's profile; dev-build explicitly enables incremental state.
-    let configured = if (lane == "build") {
-      prepared.withEnvVariable("CARGO_INCREMENTAL", "0")
-    } else if (lane == "dev-build") {
-      prepared.withEnvVariable("CARGO_INCREMENTAL", "1")
+  # The Cargo command of a kind of action: build, check, clippy, or test
+  # (which compiles here and runs in steps of its own).
+  let cargoCommand(kind: String!): [String!]! {
+    if (kind == "test") { ["test", "--no-run"] + cargoFlags } else { [kind] + cargoFlags }
+  }
+
+  # --------------------------------------------------------------- Toolchain
+
+  # Run a command as the command alone. No step here calls Dagger or needs an
+  # init process, and a build of many steps would pay for both in each one.
+  let exec(from: Container!, command: [String!]!, expect: ReturnType! = ReturnType.SUCCESS): Container! {
+    from.withExec(command, disableDaggerInDagger: true, noInit: true, expect: expect)
+  }
+
+  # The image plus what Cargo build scripts commonly need beyond it: make for
+  # autotools-driven C builds and whatever extraPackages names. make is pinned
+  # by checksum so the layer is reproducible.
+  let toolchain: Container! {
+    let base = if (extraPackages.isEmpty) {
+      container.from(image)
     } else {
-      prepared
+      exec(container.from(image), ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + extraPackages.join(" ")])
     }
-    configured.withExec(["sh", "-c", script, "rust-action"] + command)
+    let make = http(
+      "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
+      checksum: "sha256:a1a83af8cbd854af887b72ad196b1f4af58387815e21ced1000253a116a46e2a",
+    )
+    exec(base.withMountedFile("/tmp/make.deb", make), ["sh", "-c", "test \"$(dpkg --print-architecture)\" = amd64 && dpkg -i /tmp/make.deb"])
+      .withDirectory("/w", currentModule.source.directory("scripts"))
+      .withEnvVariable("CARGO_TARGET_DIR", "/t")
+      .withEnvVariable("CARGO_INCREMENTAL", "0")
   }
 
-  let checkResult(source: Directory!): Container! {
-    action("check", source, ["cargo", "check"] + cargoFlags)
-  }
-
-  let buildResult(source: Directory!, incremental: Boolean! = false): Container! {
-    let script = if (locked) {
-      "set -eu; cargo build --message-format=json-render-diagnostics \"$@\" > /meta/build.jsonl; cargo metadata --no-deps --format-version=1 --locked > /meta/workspace.json\n" + publishLegacyArtifacts
+  # The toolchain a project selects with rust-toolchain(.toml), and the rustup
+  # components an action needs. Keyed by those files only, so source edits
+  # never rebuild it. rustup honors the files while they are mounted.
+  let projectToolchain(source: Directory!, components: [String!]! = []): Container! {
+    let config = source.filter(include: ["rust-toolchain", "rust-toolchain.toml"])
+    let configured = toolchain.withWorkdir("/src").withMountedDirectory("/src", config)
+    let selected = if (config.entries.isEmpty) {
+      configured
     } else {
-      "set -eu; cargo build --message-format=json-render-diagnostics \"$@\" > /meta/build.jsonl; cargo metadata --no-deps --format-version=1 > /meta/workspace.json; cp -p Cargo.lock /meta/Cargo.lock\n" + publishLegacyArtifacts
+      exec(configured, ["sh", "-c", "rustup show active-toolchain || rustup toolchain install --no-self-update"])
     }
-    action(if (incremental) { "dev-build" } else { "build" }, source, ["sh", "-c", script, "rust-build"] + cargoFlags)
+    let equipped = if (components.isEmpty) { selected } else { exec(selected, ["rustup", "component", "add"] + components) }
+    equipped.withoutMount("/src")
   }
 
-  # Cargo may mix arbitrary proc-macro stdout with JSON. Recover only while
-  # recognizing the envelope; recognized artifact/success records are strict.
-  let envelope(line: String!): CargoEnvelope {
-    (JSON.decode(line) :: CargoEnvelope!) rescue null
+  # ---------------------------------------------------------- Project inputs
+
+  # The project as Cargo should see it: the workspace without Git metadata,
+  # build output and Dagger's own files, and without what .gitignore names,
+  # so that it is HEAD plus the uncommitted changes Git itself would report.
+  # Cargo.lock is kept even where a project ignores it.
+  let projectSource(ws: Workspace!): Directory! {
+    ws.directory("/", exclude: [".git", "target", "dagger.toml", "dagger.lock"], gitignore: true)
+      .withDirectory("/", ws.directory("/", include: ["Cargo.lock"]))
   }
 
-  let selectedArtifacts(source: Directory!, incremental: Boolean! = false): Directory! {
-    let result = buildResult(source, incremental)
-    let metadata: CargoWorkspace! = JSON.decode(result.file("/meta/workspace.json").contents)
-    let lines = result.file("/meta/build.jsonl").contents.split("\n")
-    let paths: [String!]! = []
-    let finished: Boolean! = false
-    lines.each { line =>
-      let header = envelope(line)
-      if (header != null) {
-        if (header.reason == "build-finished") {
-          let status: CargoFinished! = JSON.decode(line)
-          assert("Cargo did not report a successful build") { status.success }
-          finished = true
+  # The HEAD commit's tree, filtered like the working tree: checked out from
+  # the project's .git directory by git itself, inside a step. Nothing is
+  # fetched, so it works on a shallow clone, and submodules stay the empty
+  # directories they are in a plain clone. The step runs again only when .git
+  # changes. Null when the project has no commit yet or no .git directory.
+  let baseTree(ws: Workspace!): Directory {
+    let checkout = "mkdir -p /in && GIT_INDEX_FILE=/tmp/index git -c safe.directory=* --git-dir=/git/.git --work-tree=/in checkout -f HEAD -- . && rm -rf /in/target /in/dagger.toml /in/dagger.lock"
+    let git = ws.directory("/.git", exclude: ["index", "logs", "hooks", "*_HEAD", "COMMIT_EDITMSG"])
+    (exec(toolchain.withMountedDirectory("/git/.git", git), ["sh", "-c", checkout]).directory("/in").sync) rescue null
+  }
+
+  # Paths that differ between the working tree and the base tree.
+  let changedPaths(source: Directory!, base: Directory!): [String!]! {
+    let delta = source.changes(base)
+    delta.addedPaths + delta.modifiedPaths + delta.removedPaths
+  }
+
+  # What decides the third-party crates: Cargo manifests, the lockfile, and
+  # Cargo and toolchain configuration.
+  let manifests(source: Directory!): Directory! {
+    source.filter(include: ["**/Cargo.toml", "Cargo.lock", "**/rust-toolchain", "**/rust-toolchain.toml", "**/.cargo/**"])
+  }
+
+  # The names of the Rust files, one per line. scripts/stub.sh puts a stub at
+  # each, so that Cargo can plan without the code being an input of the plan.
+  let rustFileNames(source: Directory!): String! {
+    source.glob("**/*.rs").join("\n") + "\n"
+  }
+
+  # ------------------------------------------------------------------ Layers
+
+  # The dependency layer of a kind of action: one Cargo command over stub
+  # sources compiles every third-party crate that does not depend on workspace
+  # code. Its inputs are the manifests and the names of the Rust files; no
+  # edit to a file's contents, Rust or not, runs it again.
+  #
+  # The layers stack as Cargo's own reuse does in one target directory:
+  #
+  #   build  <-  test      tests add only dev-dependencies
+  #   build  <-  check  <-  clippy
+  #
+  # Build scripts and proc macros are compiled once, in the build layer, and
+  # serve every kind: a C library a build script compiles (jemalloc, say) is
+  # not compiled again to type-check. Checking then adds only the metadata of
+  # the third-party crates, and Clippy reuses that.
+  let dependencyLayer(source: Directory!, kind: String!): Container! {
+    let below = if (kind == "test" or kind == "check") {
+      dependencyLayer(source, "build")
+    } else if (kind == "clippy") {
+      dependencyLayer(source, "check")
+    } else {
+      projectToolchain(source, ["clippy"])
+        .withWorkdir("/src")
+        .withNewFile("/view/rust-files", rustFileNames(source))
+    }
+    # Every command is recorded: a registry crate that depends on a workspace
+    # crate becomes a step of its own (plan.sh picks those out). Each kind
+    # records into its own directory: kinds share a dependency layer, not a
+    # plan. A failure here is not final: the plan layer runs the same command
+    # and reports it.
+    let stubbed = exec(below.withDirectory("/src", manifests(source)), ["sh", "/w/stub.sh"])
+    exec(stubbed.withEnvVariable("RUSTC_WRAPPER", "/w/record.sh").withEnvVariable("REC", "/rec/" + kind), ["cargo"] + cargoCommand(kind), ReturnType.ANY)
+      .withoutEnvVariable("RUSTC_WRAPPER")
+      .withoutEnvVariable("REC")
+  }
+
+  # The plan layer: the same Cargo command, recorded, over the stubs plus
+  # every file that is not Rust source, and build scripts (build.rs, and by
+  # convention the files of a build/ directory). An edit inside any other Rust
+  # file leaves it cached. What it adds to the dependency layer is /plan.tar.
+  let planLayer(source: Directory!, kind: String!): Container! {
+    let files = source.filter(exclude: ["**/*.rs", "!**/build.rs", "!**/build/**/*.rs"])
+    exec(dependencyLayer(source, kind).withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind] + cargoCommand(kind))
+  }
+
+  let planOf(source: Directory!, kind: String!): RustPlan! {
+    JSON.decode(planLayer(source, kind).file("/rec/" + kind + "/plan.json").contents)
+  }
+
+  # Where units are compiled: the dependency layer plus the plan's archive,
+  # keyed by content. A non-Rust edit runs the plan again, but if it yields
+  # the same archive (same commands, same build-script output) this container
+  # is the same and every unit stays cached. The stubs are gone from it: a
+  # unit sees its own package and nothing else of the workspace.
+  let unitBase(source: Directory!, kind: String!): Container! {
+    let archive = planLayer(source, kind).file("/plan.tar").sync(keyByContent: true)
+    exec(dependencyLayer(source, kind).withMountedFile("/view/plan.tar", archive), ["sh", "-c", "tar -xf /view/plan.tar -C / && find /src -type f -name '*.rs' -delete"])
+      .withoutMount("/view/plan.tar")
+  }
+
+  # Whether an action is built per unit: the setting, a toolchain whose target
+  # layout gives every unit its own output directory (Cargo 1.91+), and a
+  # workspace Cargo can plan over stub sources. It cannot when a build script
+  # needs real workspace code. Such a project gets one Cargo command per
+  # action, which also reports the error if planning failed for a reason of
+  # the project's own.
+  let plansPerCrate(source: Directory!, kind: String!): Boolean! {
+    perCrate and ((planOf(source, kind).supported) rescue false)
+  }
+
+  # ------------------------------------------------------- A unit's packages
+
+  # A unit's package directory, relative to the workspace root; empty for the
+  # root package.
+  let packageDir(u: RustUnit!): String! {
+    u.dir.trimPrefix("/src").trimPrefix("/")
+  }
+
+  # Package directories of the workspace members other than the root package.
+  let memberDirs(plan: RustPlan!): [String!]! {
+    let dirs: [String!]! = []
+    plan.units.each { u =>
+      let dir = packageDir(u)
+      if (!u.external and dir != "" and !dirs.contains(dir)) { dirs += [dir] }
+    }
+    dirs
+  }
+
+  # The root package's files: the workspace without the other members, so
+  # that their edits leave the root package's units cached.
+  let rootPackage(tree: Directory!, members: [String!]!): Directory! {
+    members.reduce(tree) { rest, member => rest.withoutDirectory(member) }
+  }
+
+  # The package that owns a workspace path: the deepest member directory
+  # holding it, or "." for the root package.
+  let owner(path: String!, members: [String!]!): String! {
+    members.reduce(".") { best, member =>
+      if (path.hasPrefix(member + "/") and (best == "." or member.length > best.length)) { member } else { best }
+    }
+  }
+
+  # Whether a changed path is among the files a unit is given: anything under
+  # its package directory or, for the root package, outside every member.
+  let unitChanged(u: RustUnit!, members: [String!]!, changed: [String!]!): Boolean! {
+    let dir = packageDir(u)
+    let hit: Boolean! = false
+    changed.each { path =>
+      if (if (dir == "") { owner(path, members) == "." } else { path.hasPrefix(dir + "/") }) { hit = true }
+    }
+    hit
+  }
+
+  # Mount packages a unit reads from besides its own (extras), from a tree.
+  # The root package goes first so that the others sit on top of it.
+  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!): Container! {
+    let rooted = if (extras.contains(".")) { from.withMountedDirectory("/src", rootPackage(tree, members)) } else { from }
+    extras.reduce(rooted) { mounted, dir =>
+      if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir)) }
+    }
+  }
+
+  # Mount the outputs of the units a unit depends on.
+  let withOutputs(from: Container!, u: RustUnit!, outs: Map[Directory!]!): Container! {
+    u.deps.reduce(from) { mounted, dep => mounted.withMountedDirectory(dep, outs.get(dep) ?? directory) }
+  }
+
+  # Where a unit is compiled or run from the working tree: its extras, its
+  # own package, and its dependencies' outputs. A registry crate's source is
+  # already in the dependency layer.
+  let unitContainer(built: Container!, u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!, outs: Map[Directory!]!): Container! {
+    let widened = withExtras(built, source, members, extras)
+    let own = if (packageDir(u) == "") { rootPackage(source, members) } else { source.directory(packageDir(u)) }
+    withOutputs(if (u.external) { widened } else { widened.withMountedDirectory(u.dir, own) }, u, outs)
+  }
+
+  # A unit's file name without its extension: what names its marks.
+  let unitID(u: RustUnit!): String! {
+    let segments = u.script.trimSuffix(".sh").split("/")
+    segments[segments.length - 1]!
+  }
+
+  # ---------------------------------------------------------- Building units
+
+  # Build the units of a plan. Each unit's output directory stays its own
+  # result (outs, by output path); nothing is merged, so a large binary is
+  # never copied to assemble a build. Also returned:
+  #   marks  one empty file per unit, test binary and doctest that succeeded,
+  #          and an outside-<unit> file for each read outside a package;
+  #          syncing it runs everything, in parallel where the graph allows;
+  #   report the diagnostics and exit status of each unit asked for, kept
+  #          with its result: a cached unit's warnings are not lost.
+  #
+  # With a base tree (the project's HEAD commit), a unit whose package and
+  # dependencies are unchanged is the base tree's own build of it. A changed
+  # unit is compiled from the working tree, starting from the incremental
+  # state rustc left when it compiled the base tree's version. Without a base
+  # tree, every unit is compiled from the working tree, from scratch.
+  #
+  # With packages selected (only), nothing but their units, and the units
+  # those depend on, is asked for: a failure elsewhere in the workspace is not
+  # theirs.
+  let buildUnits(
+    built: Container!,
+    plan: RustPlan!,
+    source: Directory!,
+    base: Directory,
+    changed: [String!]!,
+    run: Boolean!,
+    extras: Map[[String!]!]!,
+    tolerate: Boolean!,
+    only: [String!]!,
+  ): {{outs: Map[Directory!]!, marks: Directory!, report: Directory!, reported: Boolean!}}! {
+    let members = memberDirs(plan)
+    let noExtras: [String!]! = []
+    let lenient = if (tolerate) { "1" } else { "0" }
+
+    # The units asked for. Walking the plan backwards visits dependents first.
+    let noUnits: [RustUnit!]! = []
+    let wanted: [String!]! = []
+    let wantedOuts: [String!]! = []
+    plan.units.reduce(noUnits) { reversed, u => [u] + reversed }.each { u =>
+      if (only.contains(u.package) or wantedOuts.contains(u.out)) {
+        wanted += [u.script]
+        u.deps.each { dep => if (!wantedOuts.contains(dep)) { wantedOuts += [dep] } }
+      }
+    }
+
+    # One archive per package of the base tree, keyed by content: the same
+    # package in two commits is the same input.
+    let noPacks: Map[File!]! = [:]
+    let packs: Map[File!]! = if (base == null) {
+      noPacks
+    } else {
+      let made = exec(toolchain.withMountedDirectory("/in", base), ["sh", "/w/pack.sh"] + members).directory("/packs")
+      members.reduce(noPacks.with("", made.file("pack.tar").sync(keyByContent: true))) { all, member =>
+        all.with(member, made.file(member + "/pack.tar").sync(keyByContent: true))
+      }
+    }
+
+    let none: Map[Directory!]! = [:]
+    let outs: Map[Directory!]! = none
+    let baseOuts: Map[Directory!]! = none
+    let dirty: [String!]! = []
+    let marks: Directory! = directory
+    let report: Directory! = directory
+    let reported: Boolean! = false
+    # Per package with tests to run: where they run, and what to run there.
+    let noRunners: Map[Container!]! = [:]
+    let noRuns: [String!]! = []
+    let noRunLists: Map[[String!]!]! = [:]
+    let runners: Map[Container!]! = noRunners
+    let runs: Map[[String!]!]! = noRunLists
+    plan.units.each { u =>
+      let id = unitID(u)
+      # The packages this unit reads from besides its own.
+      let reads = extras.get(packageDir(u)) ?? noExtras
+      # Whether this unit's own success is asked for, and whether it is run.
+      let asked = only.length == 0 or wanted.contains(u.script)
+      let selected = only.length == 0 or only.contains(u.package)
+
+      if (u.kind == "doctest") {
+        if (run and selected) {
+          runners = runners.with(u.package, withOutputs(runners.get(u.package) ?? unitContainer(built, u, source, members, reads, outs), u, outs))
+          runs = runs.with(u.package, (runs.get(u.package) ?? noRuns) + ["--", "doctest", u.script, ""] + u.deps)
         }
-        if (header.reason == "compiler-artifact") {
-          let artifact: CargoArtifact! = JSON.decode(line)
-          if (metadata.workspaceMembers.contains(artifact.packageID) and !artifact.target.kind.contains("custom-build")) {
-            # Deliberately include fresh=true. Ignoring fresh artifacts would
-            # delete unchanged outputs from the generated workspace subtree.
-            artifact.filenames.each { filename =>
-              assert("Cargo artifact path must belong to the managed output or intermediate directory") {
-                filename.hasPrefix("/out/") or filename.hasPrefix("/build/")
+      } else {
+        # Changed: one of its own files, any file when it reads from other
+        # packages, or a unit it depends on.
+        let isDirty: Boolean! = base == null or (!u.external and (unitChanged(u, members, changed) or (reads.length > 0 and changed.length > 0)))
+        u.deps.each { dep => if (dirty.contains(dep)) { isDirty = true } }
+        if (isDirty) { dirty += [u.out] }
+
+        # A registry crate that depends on workspace crates is built like one
+        # of them, but never incrementally: its source does not change.
+        let incremental = if (base == null or u.external) { "0" } else { "1" }
+
+        # The base tree's build of the unit, against the base tree's builds of
+        # what it depends on. Its package comes from that package's archive,
+        # which unit.sh unpacks. It always succeeds; report.sh reports it.
+        let seed: Container = if (base == null) {
+          null
+        } else if (u.external) {
+          exec(withOutputs(built, u, baseOuts), ["bash", "/w/unit.sh", u.script, "tolerant", incremental, lenient, "", u.dir] + u.deps)
+        } else {
+          let sourced = withExtras(built, base, members, reads).withMountedFile("/view/base.tar", packs.get(packageDir(u))!)
+          exec(withOutputs(sourced, u, baseOuts), ["bash", "/w/unit.sh", u.script, "tolerant", incremental, lenient, u.dir, u.dir] + u.deps)
+        }
+        if (seed != null) { baseOuts = baseOuts.with(u.out, seed!.directory(u.out)) }
+
+        if (isDirty) {
+          # Compiled from the working tree, starting from the state rustc
+          # left when it compiled the base tree's version.
+          let sourced = unitContainer(built, u, source, members, reads, outs)
+          let seeded = if (seed != null and !u.external) { sourced.withMountedDirectory("/incr", seed!.directory("/incr")) } else { sourced }
+          let compiled = exec(seeded, ["bash", "/w/unit.sh", u.script, "strict", incremental, lenient, "", u.dir] + u.deps)
+          outs = outs.with(u.out, compiled.directory(u.out))
+          if (asked) {
+            marks = marks.withFile("unit-" + id, compiled.file("/res/done")).withDirectory(".", compiled.directory("/res/out"))
+            report = report.withDirectory(id, compiled.directory("/res"))
+            reported = true
+          }
+        } else {
+          # Unchanged since the base tree: its build there is the result.
+          outs = outs.with(u.out, seed!.directory(u.out))
+          if (asked) {
+            report = report.withDirectory(id, seed!.directory("/res"))
+            marks = marks.withDirectory(".", seed!.directory("/res/out"))
+            reported = true
+          }
+        }
+
+        if (run and selected and u.kind == "test") {
+          # The binaries a test starts are published where Cargo puts them.
+          let runner = withOutputs(runners.get(u.package) ?? unitContainer(built, u, source, members, reads, outs), u, outs)
+          let prepared = plan.units.reduce(runner.withMountedDirectory(u.out, outs.get(u.out) ?? directory)) { mounted, other =>
+            if (u.deps.contains(other.out)) {
+              other.finals.reduce(mounted) { published, pair =>
+                let dep = outs.get(other.out) ?? directory
+                # Nothing to publish from a dependency that was not compiled.
+                published.withMountedFile(pair[0]!, dep.file(pair[1]!) rescue dep.file(".outside"))
               }
-              if (filename.hasPrefix("/out/")) {
-                let relative = filename.trimPrefix("/out/")
-                let parts = relative.split("/")
-                assert("Cargo final artifact path must be a nonempty canonical relative path") {
-                  !parts.contains("") and !parts.contains(".") and !parts.contains("..")
-                }
-                if (!paths.contains(relative)) { paths += [relative] }
-              }
+            } else {
+              mounted
             }
+          }
+          runners = runners.with(u.package, prepared)
+          runs = runs.with(u.package, (runs.get(u.package) ?? noRuns) + ["--", "test", u.script, u.out] + u.deps)
+        }
+      }
+    }
+    # A package's test binaries and doctests run in one step. They read the
+    # same package and so go stale together: one step costs one container
+    # where a step each would cost one per binary, and caches no worse.
+    runs.keys.each { name =>
+      let ran = exec(runners.get(name)!, ["bash", "/w/run.sh", name] + runs.get(name)!)
+      marks = marks.withFile("run-" + name, ran.file("/res/ok"))
+    }
+    {{outs: outs, marks: marks, report: report, reported: reported}}
+  }
+
+  # ------------------------------------------- Reads outside a unit's package
+
+  # A unit is given its own package and nothing else of the workspace, so a
+  # read outside it (include!, #[path], a symlink) has to be declared. The
+  # packages a unit reads from are its extras, keyed by its package directory.
+
+  # A path with its "." and ".." segments resolved.
+  let normalized(segments: [String!]!): [String!]! {
+    let none: [String!]! = []
+    segments.reduce(none) { resolved, segment =>
+      if (segment == "" or segment == ".") {
+        resolved
+      } else if (segment == "..") {
+        if (resolved.length == 0) { resolved } else { resolved.takeFirst(resolved.length - 1) }
+      } else {
+        resolved + [segment]
+      }
+    }
+  }
+
+  # extras with package `from` added to what package `reader` reads from
+  # ("." names the root package).
+  let withExtra(extras: Map[[String!]!]!, reader: String!, from: String!): Map[[String!]!]! {
+    let none: [String!]! = []
+    let key = if (reader == ".") { "" } else { reader }
+    let have = extras.get(key) ?? none
+    if (from == reader or have.contains(from)) { extras } else { extras.with(key, have + [from]) }
+  }
+
+  # What is known before anything is compiled: where the workspace's symlinks
+  # lead (recorded by the plan layer), and one search of the Rust sources for
+  # include!, include_str!, include_bytes! and #[path], keeping the quoted
+  # paths that climb out of their directory. A path that starts with "/" is
+  # taken from the package directory, as in
+  # concat!(env!("CARGO_MANIFEST_DIR"), "/../README.md"); any other from the
+  # file's own directory. A path the text does not spell out is found when
+  # the unit is compiled (settledUnits).
+  let declaredExtras(source: Directory!, members: [String!]!, links: String!): Map[[String!]!]! {
+    let none: [String!]! = []
+    let empty: Map[[String!]!]! = [:]
+    let linked = links.split("\n").reduce(empty) { extras, line =>
+      let parts = line.split("\t")
+      if (parts.length == 2) { withExtra(extras, owner(parts[0]!, members), owner(parts[1]!, members)) } else { extras }
+    }
+    source.search(pattern: "include(_str|_bytes)?!|#\\[path", globs: ["*.rs"]).{{filePath, matchedLines}}.reduce(linked) { found, hit =>
+      let reader = owner(hit.filePath, members)
+      let fileSegments = hit.filePath.split("/")
+      let fileDir = fileSegments.takeFirst(fileSegments.length - 1)
+      let packageSegments = if (reader == ".") { none } else { reader.split("/") }
+      hit.matchedLines.split("\"").reduce(found) { extras, piece =>
+        if (piece.split("../").length > 1 and piece.split(" ").length == 1) {
+          let start = if (piece.hasPrefix("/")) { packageSegments } else { fileDir }
+          withExtra(extras, reader, owner(normalized(start + piece.split("/")).join("/"), members))
+        } else {
+          extras
+        }
+      }
+    }
+  }
+
+  # Build the units until none reads outside the inputs it was given. Each
+  # round builds everything it can; a unit that read a path outside its
+  # package and its extras fails by naming it (unit.sh records the path), and
+  # gets the owning package as an extra for the next round. A round that finds
+  # nothing new is final, and reports such a read as the compiler's own error:
+  # the file is missing from the project itself.
+  let settledUnits(
+    built: Container!,
+    plan: RustPlan!,
+    source: Directory!,
+    base: Directory,
+    changed: [String!]!,
+    run: Boolean!,
+    extras: Map[[String!]!]!,
+    tolerate: Boolean!,
+    only: [String!]!,
+  ): {{outs: Map[Directory!]!, marks: Directory!, report: Directory!, reported: Boolean!}}! {
+    let result = buildUnits(built, plan, source, base, changed, run, extras, tolerate, only)
+    let found = if (tolerate) { result.marks.glob("outside-*") } else { [] }
+    if (found.length == 0) {
+      result
+    } else {
+      let members = memberDirs(plan)
+      let none: [String!]! = []
+      let next: Map[[String!]!]! = extras
+      let grew: Boolean! = false
+      found.each { name =>
+        result.marks.file(name).contents.split("\n").each { line =>
+          let parts = line.split("\t")
+          if (parts.length == 2) {
+            let key = parts[0]!.trimPrefix("/")
+            let before = (next.get(key) ?? none).length
+            next = withExtra(next, if (key == "") { "." } else { key }, owner(parts[1]!, members))
+            if ((next.get(key) ?? none).length != before) { grew = true }
           }
         }
       }
-    }
-    assert("Missing successful Cargo build-finished record") { finished }
-    assert("Cargo reported no workspace final artifacts; refusing to replace generated outputs") {
-      !paths.isEmpty
-    }
-    let out = result.directory("/out")
-    paths.reduce(directory) { selected, relative =>
-      # Exact paths, not globs, avoid wildcard expansion and basename collisions.
-      let kind = out.stat(relative, doNotFollowSymlinks: true).fileType
-      if (kind == FileType.DIRECTORY) {
-        selected.withDirectory(relative, out.directory(relative))
-      } else {
-        assert("Expected a regular final artifact; symlink outputs are not supported") {
-          kind == FileType.REGULAR
-        }
-        selected.withFile(relative, out.file(relative))
-      }
+      settledUnits(built, plan, source, base, changed, run, next, grew, only)
     }
   }
 
-  # Every entrypoint takes the project as a contextual Directory: identical
-  # trees are cache hits across commands, which a session-bound Workspace
-  # argument would not allow.
-  """Type-check the workspace (`cargo check`)."""
-  pub check(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-  ): Void @check {
-    checkResult(source).sync
+  # ----------------------------------------------------------------- Actions
+
+  # An action built per unit: the plan, each unit's output, and the marks
+  # whose sync runs it all, including the report of every unit's diagnostics.
+  let unitsOf(
+    source: Directory!,
+    base: Directory,
+    kind: String!,
+    run: Boolean!,
+    only: [String!]! = [],
+  ): {{plan: RustPlan!, outs: Map[Directory!]!, marks: Directory!}}! {
+    let built = unitBase(source, kind)
+    let plan = planOf(source, kind)
+    let changed: [String!]! = if (base == null) { [] } else { changedPaths(source, base) }
+    let links = planLayer(source, kind).file("/rec/" + kind + "/links").contents
+    let result = settledUnits(built, plan, source, base, changed, run, declaredExtras(source, memberDirs(plan), links), true, only)
+    # One step prints what the compiler said about every unit, cached or
+    # not, and fails if one failed, or warned when warnings are denied.
+    let deny = if (denyWarnings) { "1" } else { "0" }
+    let marks = if (result.reported) {
+      result.marks.withFile("report", exec(built.withMountedDirectory("/report", result.report), ["sh", "/w/report.sh", deny]).file("/res/done"))
+    } else {
+      result.marks
+    }
+    {{plan: plan, outs: result.outs, marks: marks}}
+  }
+
+  # The artifacts Cargo publishes, gathered from the units that make them.
+  let artifactsOf(source: Directory!, base: Directory): Directory! {
+    let units = unitsOf(source, base, "build", false)
+    units.marks.sync
+    let finals: Directory! = directory
+    let found: Boolean! = false
+    units.plan.units.each { u =>
+      u.finals.each { pair =>
+        finals = finals.withFile(pair[0]!.trimPrefix("/t/"), (units.outs.get(u.out) ?? directory).file(pair[1]!))
+        found = true
+      }
+    }
+    assert("Cargo reported no workspace final artifacts") { found }
+    finals
+  }
+
+  # One Cargo command over the whole source tree: for perCrate = false, and
+  # for a project or a toolchain the plan cannot follow.
+  let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], workspace: Boolean! = true): Container! {
+    let flags = if (workspace) { cargoFlags } else { cargoFlags.filter { flag => flag != "--workspace" } }
+    let ran = exec(projectToolchain(source, components).withDirectory("/src", source).withWorkdir("/src"), ["cargo"] + command + flags)
+    if (denyWarnings) {
+      # Cargo ends a crate's warnings with "warning: `name` generated N warnings".
+      let output = ran.stderr
+      let warned = output.split("\n").filter { line => line.trimPrefix("warning: ") != line and line.contains(" generated ") and line.contains(" warning") }
+      assert(output + "\nerror: warnings are denied (denyWarnings)") { warned.length == 0 }
+    }
+    ran
+  }
+
+  # What that command publishes: the files at the top of each profile
+  # directory, without Cargo's working directories and bookkeeping.
+  let published(ran: Container!): Directory! {
+    ran.directory("/t").filter(exclude: ["**/build", "**/deps", "**/incremental", "**/examples", "**/.fingerprint", "**/*.d", "**/.cargo-lock", "CACHEDIR.TAG", ".rustc_info.json"])
+  }
+
+  # Run a kind of action over the workspace.
+  let action(ws: Workspace!, kind: String!): Void {
+    let source = projectSource(ws)
+    if (plansPerCrate(source, kind)) {
+      unitsOf(source, baseTree(ws), kind, false).marks.sync
+    } else {
+      oneCommand(source, [kind], if (kind == "clippy") { ["clippy"] } else { [] }).sync
+    }
     null
+  }
+
+  # The tests of the named packages, or of the whole workspace for none.
+  let testPackages(ws: Workspace!, packages: [String!]!): Void {
+    let source = projectSource(ws)
+    if (plansPerCrate(source, "test")) {
+      unitsOf(source, baseTree(ws), "test", true, packages).marks.sync
+    } else {
+      let selection = packages.reduce(["test"]) { command, name => command + ["--package", name] }
+      oneCommand(source, selection, [], packages.length == 0).sync
+    }
+    null
+  }
+
+  # Names of the workspace's packages, from Cargo itself. It reads manifests
+  # and file names only, so it stays cached through code edits.
+  let packageNames(source: Directory!): [String!]! {
+    let metadata: CargoMetadata! = JSON.decode(exec(stubbedManifests(source), ["cargo", "metadata", "--no-deps", "--format-version=1"]).stdout)
+    metadata.packages.map { package => package.name }
+  }
+
+  # The manifests with a stub at each Rust file's place: all Cargo needs to
+  # resolve the workspace.
+  let stubbedManifests(source: Directory!): Container! {
+    let staged = projectToolchain(source)
+      .withWorkdir("/src")
+      .withNewFile("/view/rust-files", rustFileNames(source))
+      .withDirectory("/src", manifests(source))
+    exec(staged, ["sh", "/w/stub.sh"])
+  }
+
+  # ------------------------------------------------------------ Entry points
+
+  """Type-check the workspace (`cargo check`)."""
+  pub check(ws: Workspace!): Void @check {
+    action(ws, "check")
   }
 
   """Lint with Clippy under the project's own lint policy; warnings are not promoted."""
-  pub clippy(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-  ): Void @check {
-    action("clippy", source, ["cargo", "clippy"] + cargoFlags, ["clippy"]).sync
-    null
+  pub clippy(ws: Workspace!): Void @check {
+    action(ws, "clippy")
   }
 
-  """Run the workspace tests (`cargo test`)."""
-  pub test(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-  ): Void @check {
-    action("test", source, ["cargo", "test"] + cargoFlags).sync
-    null
+  """Build the workspace (`cargo build`); nothing is written to the project."""
+  pub build(ws: Workspace!): Void @check {
+    action(ws, "build")
   }
 
   """Check formatting (`cargo fmt --check`)."""
-  pub fmt(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-  ): Void @check {
-    projectToolchain(source, ["rustfmt"])
-      .withWorkdir("/src")
-      .withMountedDirectory("/src", source)
-      .withExec(["cargo", "fmt", "--all", "--", "--check"])
-      .sync
+  pub fmt(ws: Workspace!): Void @check {
+    let source = projectSource(ws)
+    exec(projectToolchain(source, ["rustfmt"]).withWorkdir("/src").withMountedDirectory("/src", source), ["cargo", "fmt", "--all", "--", "--check"]).sync
     null
   }
 
-  """Build the workspace and return only its final artifacts (binaries, libraries)."""
-  pub artifacts(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-  ): Directory! {
-    selectedArtifacts(source)
-  }
-
-  """Build development binaries with rustc incremental state in a separate cache lane."""
-  pub devArtifacts(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-  ): Directory! {
-    selectedArtifacts(source, true)
+  """
+  Run every test and doctest of the workspace (`cargo test --workspace`).
+  Not a check itself: the checks are each package's own, under `crates`, so
+  that one package's tests can be run alone and nothing runs twice.
+  """
+  pub test(ws: Workspace!): Void {
+    testPackages(ws, [])
   }
 
   """
-  Build and replace the module-owned target/dagger subtree with current artifacts.
-  When unlocked, also return Cargo's generated or updated Cargo.lock, as a native
-  build would. Other target contents and project sources remain unchanged.
+  The workspace's packages, keyed by name. Each has its own `test` check:
+  `dagger check --rust --rust-crate=NAME` runs one package's tests, building
+  only what they need.
   """
-  pub build(
-    source: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: [".git", "target", "dagger.toml", "dagger.lock"]),
-    outputState: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!Cargo.lock", "!target", "target/**", "!target/dagger", "!target/dagger/**"]),
-  ): Changeset! @generate {
-    let observedPaths = if (locked) {
-      ["target/dagger", "target/dagger/**"]
-    } else {
-      ["Cargo.lock", "target/dagger", "target/dagger/**"]
-    }
-    # A missing managed child does not import its existing parent. Bring in
-    # that parent's metadata without reading unrelated Cargo target contents.
-    let parents = outputState.filter(include: ["target"], exclude: ["target/*"])
-    let observed = outputState.filter(include: observedPaths)
-    let current = directory.withDirectory("/", parents).withDirectory("/", observed)
-    if (!locked and current.exists("Cargo.lock", doNotFollowSymlinks: true)) {
-      assert("Unlocked generation requires Cargo.lock to be a regular file, not a symlink or directory") {
-        current.stat("Cargo.lock", doNotFollowSymlinks: true).fileType == FileType.REGULAR
-      }
-    }
-    if (current.exists("target", doNotFollowSymlinks: true)) {
-      assert("The generator requires target to be a real workspace directory, not a symlink") {
-        current.stat("target", doNotFollowSymlinks: true).fileType == FileType.DIRECTORY
-      }
-    }
-    if (current.exists("target/dagger", doNotFollowSymlinks: true)) {
-      assert("The generator owns a directory at target/dagger; refusing to replace another file type") {
-        current.stat("target/dagger", doNotFollowSymlinks: true).fileType == FileType.DIRECTORY
-      }
-    }
-    # Retain metadata on existing ancestors, notably the user's target mode.
-    # Only the module-owned child is replaced, including obsolete outputs.
-    let artifacts = current
-      .withoutDirectory("target/dagger")
-      .withDirectory("target/dagger", selectedArtifacts(source))
-    let desired = if (locked) {
-      artifacts
-    } else {
-      # Capture the actual lockfile inside the successful Cargo action. Do not
-      # retain an unkeyed lock only in a shared mutable source cache: the next
-      # reconciliation would delete it, changing dependency selection on an
-      # unrelated source edit. Applying this normal Changeset makes the lock
-      # an explicit input to subsequent checks/builds.
-      artifacts.withFile("Cargo.lock", buildResult(source).file("/meta/Cargo.lock"))
-    }
-    desired.changes(current)
+  pub crates(ws: Workspace!): RustCrates! {
+    RustCrates(names: packageNames(projectSource(ws)), tool: self)
+  }
+
+  """
+  Build the workspace and return its final artifacts (binaries, libraries).
+  Every crate is compiled from scratch without incremental state, so identical
+  sources give identical files.
+  """
+  pub artifacts(ws: Workspace!): Directory! {
+    let source = projectSource(ws)
+    if (plansPerCrate(source, "build")) { artifactsOf(source, null) } else { published(oneCommand(source, ["build"])) }
+  }
+
+  """
+  Build the workspace for development and return its final artifacts. Crates
+  changed since the HEAD commit are recompiled incrementally from the state of
+  HEAD's build.
+  """
+  pub devArtifacts(ws: Workspace!): Directory! {
+    let source = projectSource(ws)
+    if (plansPerCrate(source, "build")) { artifactsOf(source, baseTree(ws)) } else { published(oneCommand(source, ["build"])) }
+  }
+
+  """
+  Create or update Cargo.lock, the one file this module writes to a project.
+  Other dependencies keep their locked versions.
+  """
+  pub lockfile(ws: Workspace!): Changeset! @generate {
+    let source = projectSource(ws)
+    let resolved = exec(stubbedManifests(source), ["cargo", "metadata", "--format-version=1"]).file("/src/Cargo.lock")
+    let current = source.filter(include: ["Cargo.lock"])
+    current.withFile("Cargo.lock", resolved).changes(current)
+  }
+}
+
+"""
+The packages of a Cargo workspace, keyed by name.
+"""
+type RustCrates @collection {
+  """Package names."""
+  names: [String!]! @keys
+
+  let tool: Rust!
+
+  """The package with this name."""
+  crate(name: String!): RustCrate! @get {
+    RustCrate(name: name, tool: tool)
+  }
+}
+
+"""
+One package of a Cargo workspace.
+"""
+type RustCrate {
+  """Package name."""
+  name: String!
+
+  let tool: Rust!
+
+  """Run this package's tests and doctests (`cargo test --package`)."""
+  test(ws: Workspace!): Void @check {
+    tool.testPackages(ws, [name])
   }
 }
