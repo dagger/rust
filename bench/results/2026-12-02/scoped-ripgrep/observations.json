@@ -1,0 +1,488 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "first build",
+    "tool": "dagger artifacts",
+    "seconds": 39.299779309891164,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "first build",
+    "tool": "cargo",
+    "seconds": 17.738727164,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "first build",
+    "tool": "cargo incremental",
+    "seconds": 13.65029474,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "no change",
+    "tool": "dagger artifacts",
+    "seconds": 1.0723834848031402,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "no change",
+    "tool": "cargo",
+    "seconds": 0.074043852,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "first build at HEAD",
+    "tool": "dagger dev-artifacts",
+    "seconds": 11.149648332968354,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "no change",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.1197438091039658,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "no change",
+    "tool": "cargo incremental",
+    "seconds": 0.083595568,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: top crate",
+    "tool": "dagger artifacts",
+    "seconds": 6.335002830717713,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: top crate",
+    "tool": "dagger dev-artifacts",
+    "seconds": 2.5708419531583786,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: top crate",
+    "tool": "cargo",
+    "seconds": 4.485571779,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: top crate",
+    "tool": "cargo incremental",
+    "seconds": 1.162774979,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: internal crate",
+    "tool": "dagger artifacts",
+    "seconds": 9.738436521030962,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: internal crate",
+    "tool": "dagger dev-artifacts",
+    "seconds": 3.7833237326703966,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: internal crate",
+    "tool": "cargo",
+    "seconds": 3.623523339,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: internal crate",
+    "tool": "cargo incremental",
+    "seconds": 1.075782674,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: README",
+    "tool": "dagger dev-artifacts",
+    "seconds": 4.080190990585834,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "edit: README",
+    "tool": "cargo incremental",
+    "seconds": 1.833072761,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after a commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 10.202399319969118,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after a commit",
+    "tool": "cargo incremental",
+    "seconds": 0.071712011,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: first run",
+    "tool": "dagger check test",
+    "seconds": 49.14059482794255,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: first run",
+    "tool": "cargo incremental",
+    "seconds": 22.516000907,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: no change",
+    "tool": "dagger check test",
+    "seconds": 1.5702169691212475,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: no change",
+    "tool": "cargo incremental",
+    "seconds": 7.518472931,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: after top edit",
+    "tool": "dagger check test",
+    "seconds": 7.3355839513242245,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: after top edit",
+    "tool": "cargo incremental",
+    "seconds": 7.911822553,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "dagger check test",
+    "seconds": 46.55688818683848,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "cargo incremental",
+    "seconds": 2.751970137,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "feedback: failing test",
+    "tool": "dagger check test",
+    "seconds": 4.3316412712447345,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "feedback: failing test",
+    "tool": "cargo incremental",
+    "seconds": 1.702671176,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "feedback: repaired test",
+    "tool": "dagger check test",
+    "seconds": 7.38898605806753,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "feedback: repaired test",
+    "tool": "cargo incremental",
+    "seconds": 3.135422121,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "dagger check test",
+    "seconds": 7.446092551574111,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 18.971871564,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "dagger check test",
+    "seconds": 40.242942044045776,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 18.81236884,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "check: first run",
+    "tool": "dagger check check",
+    "seconds": 11.76240207022056,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "check: first run",
+    "tool": "cargo incremental",
+    "seconds": 5.64350244,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "check: no change",
+    "tool": "dagger check check",
+    "seconds": 0.6651200167834759,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "check: no change",
+    "tool": "cargo incremental",
+    "seconds": 0.05212309,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "clippy: first run",
+    "tool": "dagger check clippy",
+    "seconds": 4.324474070221186,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "clippy: first run",
+    "tool": "cargo incremental",
+    "seconds": 1.659275314,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "clippy: no change",
+    "tool": "dagger check clippy",
+    "seconds": 0.718892180826515,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "clippy: no change",
+    "tool": "cargo incremental",
+    "seconds": 0.093878793,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "fmt: first run",
+    "tool": "dagger check fmt",
+    "seconds": 1.4674594160169363,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "fmt: first run",
+    "tool": "cargo incremental",
+    "seconds": 0.503712938,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "fmt: no change",
+    "tool": "dagger check fmt",
+    "seconds": 0.6649911059066653,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "fmt: no change",
+    "tool": "cargo incremental",
+    "seconds": 0.44376826,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "check: after top edit",
+    "tool": "dagger check check",
+    "seconds": 1.5670148353092372,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "check: after top edit",
+    "tool": "cargo incremental",
+    "seconds": 0.225923516,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "clippy: after top edit",
+    "tool": "dagger check clippy",
+    "seconds": 1.5178462020121515,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "clippy: after top edit",
+    "tool": "cargo incremental",
+    "seconds": 0.344583809,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "fmt: after top edit",
+    "tool": "dagger check fmt",
+    "seconds": 0.9662971482612193,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "fmt: after top edit",
+    "tool": "cargo incremental",
+    "seconds": 0.377561501,
+    "exit_code": 0,
+    "ok": true
+  }
+]

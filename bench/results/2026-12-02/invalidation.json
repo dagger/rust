@@ -1,0 +1,914 @@
+[
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "baseline",
+    "path": null,
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 73.21,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "globset",
+        "grep",
+        "grep-cli",
+        "grep-matcher",
+        "grep-pcre2",
+        "grep-printer",
+        "grep-regex",
+        "grep-searcher",
+        "ignore",
+        "ripgrep"
+      ],
+      "plans": [
+        "build full",
+        "build partial",
+        "check full",
+        "check partial",
+        "clippy full",
+        "clippy partial",
+        "test full",
+        "test partial"
+      ],
+      "cargo": [
+        "build",
+        "check",
+        "clippy",
+        "test"
+      ],
+      "compile build": [
+        "globset",
+        "grep",
+        "grep_cli",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "ignore",
+        "rg"
+      ],
+      "compile test": [
+        "gitignore_matched_path_or_any_parents_tests",
+        "gitignore_skip_bom",
+        "globset",
+        "grep",
+        "grep_cli",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "ignore",
+        "integration",
+        "rg",
+        "search_stdin",
+        "simplegrep",
+        "walk"
+      ],
+      "compile clippy": [
+        "globset",
+        "grep",
+        "grep_cli",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "ignore",
+        "rg"
+      ],
+      "compile check": [
+        "globset",
+        "grep",
+        "grep_cli",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "ignore",
+        "rg"
+      ]
+    }
+  },
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "unchanged",
+    "path": null,
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 3.58,
+    "ran": {}
+  },
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "ignored",
+    "path": "target/dagger-probe.txt",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 8.74,
+    "ran": {}
+  },
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "readme",
+    "path": "README.md",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 18.7,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "ripgrep"
+      ],
+      "plans": [
+        "build full",
+        "build partial",
+        "check full",
+        "check partial",
+        "clippy full",
+        "clippy partial",
+        "test full",
+        "test partial"
+      ],
+      "compile check": [
+        "rg"
+      ],
+      "compile clippy": [
+        "rg"
+      ],
+      "compile test": [
+        "integration",
+        "rg"
+      ],
+      "compile build": [
+        "rg"
+      ]
+    }
+  },
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "unrelated",
+    "path": "release-notes-probe.txt",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 24.11,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "ripgrep"
+      ],
+      "plans": [
+        "build full",
+        "build partial",
+        "check full",
+        "check partial",
+        "clippy full",
+        "clippy partial",
+        "test full",
+        "test partial"
+      ],
+      "compile build": [
+        "rg"
+      ],
+      "compile clippy": [
+        "rg"
+      ],
+      "compile check": [
+        "rg"
+      ],
+      "compile test": [
+        "integration",
+        "rg"
+      ]
+    }
+  },
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "leaf",
+    "path": "crates/core/main.rs",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 11.74,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "ripgrep"
+      ],
+      "plans": [
+        "build full",
+        "check full",
+        "clippy full",
+        "test full"
+      ],
+      "compile clippy": [
+        "rg"
+      ],
+      "compile check": [
+        "rg"
+      ],
+      "compile build": [
+        "rg"
+      ],
+      "compile test": [
+        "integration",
+        "rg"
+      ]
+    }
+  },
+  {
+    "project": "ripgrep",
+    "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    "edit": "shared",
+    "path": "crates/matcher/src/lib.rs",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 14.76,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "grep",
+        "grep-matcher",
+        "grep-pcre2",
+        "grep-printer",
+        "grep-regex",
+        "grep-searcher",
+        "ripgrep"
+      ],
+      "plans": [
+        "build full",
+        "check full",
+        "clippy full",
+        "test full"
+      ],
+      "compile build": [
+        "grep",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "rg"
+      ],
+      "compile test": [
+        "grep",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "integration",
+        "rg",
+        "search_stdin",
+        "simplegrep"
+      ],
+      "compile clippy": [
+        "grep",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "rg"
+      ],
+      "compile check": [
+        "grep",
+        "grep_matcher",
+        "grep_pcre2",
+        "grep_printer",
+        "grep_regex",
+        "grep_searcher",
+        "rg"
+      ]
+    }
+  },
+  {
+    "project": "fd",
+    "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+    "edit": "baseline",
+    "path": null,
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 114.82,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "fd-find"
+      ],
+      "plans": [
+        "build partial",
+        "check partial",
+        "clippy partial",
+        "test partial"
+      ],
+      "cargo": [
+        "build",
+        "check",
+        "clippy",
+        "test"
+      ],
+      "compile build": [
+        "fd"
+      ],
+      "compile check": [
+        "fd"
+      ],
+      "compile clippy": [
+        "fd"
+      ],
+      "compile test": [
+        "fd",
+        "tests"
+      ]
+    }
+  },
+  {
+    "project": "fd",
+    "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+    "edit": "unchanged",
+    "path": null,
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 1.02,
+    "ran": {}
+  },
+  {
+    "project": "fd",
+    "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+    "edit": "ignored",
+    "path": "target/dagger-probe.txt",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 1.22,
+    "ran": {}
+  },
+  {
+    "project": "fd",
+    "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+    "edit": "readme",
+    "path": "README.md",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 4.14,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "fd-find"
+      ],
+      "plans": [
+        "build partial",
+        "check partial",
+        "clippy partial",
+        "test partial"
+      ],
+      "compile clippy": [
+        "fd"
+      ],
+      "compile test": [
+        "fd",
+        "tests"
+      ],
+      "compile check": [
+        "fd"
+      ],
+      "compile build": [
+        "fd"
+      ]
+    }
+  },
+  {
+    "project": "fd",
+    "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+    "edit": "unrelated",
+    "path": "release-notes-probe.txt",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 4.91,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "fd-find"
+      ],
+      "plans": [
+        "build partial",
+        "check partial",
+        "clippy partial",
+        "test partial"
+      ],
+      "compile check": [
+        "fd"
+      ],
+      "compile test": [
+        "fd",
+        "tests"
+      ],
+      "compile clippy": [
+        "fd"
+      ],
+      "compile build": [
+        "fd"
+      ]
+    }
+  },
+  {
+    "project": "fd",
+    "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+    "edit": "leaf",
+    "path": "src/main.rs",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 6.29,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "fd-find"
+      ],
+      "compile test": [
+        "fd",
+        "tests"
+      ],
+      "compile build": [
+        "fd"
+      ],
+      "compile clippy": [
+        "fd"
+      ],
+      "compile check": [
+        "fd"
+      ]
+    }
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "baseline",
+    "path": null,
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 67.26,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_test_suite"
+      ],
+      "plans": [
+        "build full",
+        "build partial",
+        "check full",
+        "check partial",
+        "clippy full",
+        "clippy partial",
+        "test full",
+        "test partial"
+      ],
+      "cargo": [
+        "build",
+        "check",
+        "clippy",
+        "test"
+      ],
+      "compile build": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile clippy": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile check": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile test": [
+        "compiletest",
+        "regression",
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_json",
+        "serde_spanned",
+        "serde_test",
+        "test_annotations",
+        "test_borrow",
+        "test_de",
+        "test_de_error",
+        "test_deprecated",
+        "test_enum_adjacently_tagged",
+        "test_enum_internally_tagged",
+        "test_enum_untagged",
+        "test_gen",
+        "test_identifier",
+        "test_ignored_any",
+        "test_macros",
+        "test_remote",
+        "test_roundtrip",
+        "test_self",
+        "test_ser",
+        "test_serde_path",
+        "test_unstable",
+        "test_value",
+        "toml",
+        "toml_datetime",
+        "trybuild"
+      ]
+    }
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "unchanged",
+    "path": null,
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 1.67,
+    "ran": {}
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "ignored",
+    "path": "target/dagger-probe.txt",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 1.88,
+    "ran": {}
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "readme",
+    "path": "README.md",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 19.6,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_test_suite"
+      ],
+      "plans": [
+        "build full",
+        "build partial",
+        "check full",
+        "check partial",
+        "clippy full",
+        "clippy partial",
+        "test full",
+        "test partial"
+      ],
+      "compile build": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile check": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile clippy": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile test": [
+        "compiletest",
+        "regression",
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_json",
+        "serde_spanned",
+        "serde_test",
+        "test_annotations",
+        "test_borrow",
+        "test_de",
+        "test_de_error",
+        "test_deprecated",
+        "test_enum_adjacently_tagged",
+        "test_enum_internally_tagged",
+        "test_enum_untagged",
+        "test_gen",
+        "test_identifier",
+        "test_ignored_any",
+        "test_macros",
+        "test_remote",
+        "test_roundtrip",
+        "test_self",
+        "test_ser",
+        "test_serde_path",
+        "test_unstable",
+        "test_value",
+        "toml",
+        "toml_datetime",
+        "trybuild"
+      ]
+    }
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "unrelated",
+    "path": "release-notes-probe.txt",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 24.73,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_test_suite"
+      ],
+      "plans": [
+        "build full",
+        "build partial",
+        "check full",
+        "check partial",
+        "clippy full",
+        "clippy partial",
+        "test full",
+        "test partial"
+      ],
+      "compile build": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile check": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile clippy": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile test": [
+        "compiletest",
+        "regression",
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_json",
+        "serde_spanned",
+        "serde_test",
+        "test_annotations",
+        "test_borrow",
+        "test_de",
+        "test_de_error",
+        "test_deprecated",
+        "test_enum_adjacently_tagged",
+        "test_enum_internally_tagged",
+        "test_enum_untagged",
+        "test_gen",
+        "test_identifier",
+        "test_ignored_any",
+        "test_macros",
+        "test_remote",
+        "test_roundtrip",
+        "test_self",
+        "test_ser",
+        "test_serde_path",
+        "test_unstable",
+        "test_value",
+        "toml",
+        "toml_datetime",
+        "trybuild"
+      ]
+    }
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "leaf",
+    "path": "serde/src/lib.rs",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 57.02,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_test_suite"
+      ],
+      "plans": [
+        "build full",
+        "check full",
+        "clippy full",
+        "test full"
+      ],
+      "compile clippy": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile build": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile check": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile test": [
+        "compiletest",
+        "regression",
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_json",
+        "serde_spanned",
+        "serde_test",
+        "test_annotations",
+        "test_borrow",
+        "test_de",
+        "test_de_error",
+        "test_deprecated",
+        "test_enum_adjacently_tagged",
+        "test_enum_internally_tagged",
+        "test_enum_untagged",
+        "test_gen",
+        "test_identifier",
+        "test_ignored_any",
+        "test_macros",
+        "test_remote",
+        "test_roundtrip",
+        "test_self",
+        "test_ser",
+        "test_serde_path",
+        "test_unstable",
+        "test_value",
+        "toml",
+        "toml_datetime",
+        "trybuild"
+      ]
+    }
+  },
+  {
+    "project": "serde",
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "edit": "shared",
+    "path": "serde_core/src/lib.rs",
+    "exit_code": 0,
+    "ok": true,
+    "failure": null,
+    "seconds": 22.59,
+    "ran": {
+      "fmt": [
+        "workspace"
+      ],
+      "test": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_test_suite"
+      ],
+      "plans": [
+        "build full",
+        "check full",
+        "clippy full",
+        "test full"
+      ],
+      "compile check": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile clippy": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile build": [
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals"
+      ],
+      "compile test": [
+        "compiletest",
+        "regression",
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_derive_internals",
+        "serde_json",
+        "serde_spanned",
+        "serde_test",
+        "test_annotations",
+        "test_borrow",
+        "test_de",
+        "test_de_error",
+        "test_deprecated",
+        "test_enum_adjacently_tagged",
+        "test_enum_internally_tagged",
+        "test_enum_untagged",
+        "test_gen",
+        "test_identifier",
+        "test_ignored_any",
+        "test_macros",
+        "test_remote",
+        "test_roundtrip",
+        "test_self",
+        "test_ser",
+        "test_serde_path",
+        "test_unstable",
+        "test_value",
+        "toml",
+        "toml_datetime",
+        "trybuild"
+      ]
+    }
+  }
+]

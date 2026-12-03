@@ -1,0 +1,218 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "dagger check globset",
+    "seconds": 14.959399422630668,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "comparison check globset",
+    "seconds": 22.12719761300832,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "cargo incremental",
+    "seconds": 17.178210961,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "comparison check globset",
+    "seconds": 19.826050565112382,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "dagger check globset",
+    "seconds": 5.531659824308008,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "cargo incremental",
+    "seconds": 1.960619314,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "dagger check globset",
+    "seconds": 2.9215646046213806,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "comparison check globset",
+    "seconds": 4.235941466875374,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "cargo incremental",
+    "seconds": 1.38173685,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: baseline",
+    "tool": "comparison check workspace tests",
+    "seconds": 15.66649918211624,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: baseline",
+    "tool": "dagger check workspace tests",
+    "seconds": 31.033524577971548,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: baseline",
+    "tool": "cargo incremental",
+    "seconds": 22.751680376,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: regression",
+    "tool": "dagger check workspace tests",
+    "seconds": 26.342197205871344,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: regression",
+    "tool": "comparison check workspace tests",
+    "seconds": 8.037528762128204,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: regression",
+    "tool": "cargo incremental",
+    "seconds": 2.372528899,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: repair",
+    "tool": "comparison check workspace tests",
+    "seconds": 7.391332542989403,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: repair",
+    "tool": "dagger check workspace tests",
+    "seconds": 7.187665016390383,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "workspace tests: repair",
+    "tool": "cargo incremental",
+    "seconds": 6.140334648,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "all checks: baseline",
+    "tool": "dagger check all checks",
+    "seconds": 15.414725492242724,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "all checks: baseline",
+    "tool": "comparison check all checks",
+    "seconds": 19.266469405032694,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "all checks: regression",
+    "tool": "comparison check all checks",
+    "seconds": 18.823824976105243,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "all checks: regression",
+    "tool": "dagger check all checks",
+    "seconds": 37.17705098725855,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "all checks: repair",
+    "tool": "dagger check all checks",
+    "seconds": 17.06481849309057,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "all checks: repair",
+    "tool": "comparison check all checks",
+    "seconds": 25.446667172014713,
+    "exit_code": 0,
+    "ok": true
+  }
+]

@@ -1,0 +1,238 @@
+{
+  "date": "2026-12-02",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 1,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "40ead8b644f192dc355722e847e504d9bdbefa0d6196ddd1b40ddc0789665633",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "4f336d111fba565c621d6decad4b4d14ec57ee9d1cd040e21a4ea5d651940b23",
+    "scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "scripts/plan.sh": "61a84b98f852d79dc97b4be059993b6b34463ce8986a8fc2e5eb4b73ad0e077c",
+    "scripts/record.sh": "126687309e66aac65ee9f4c94b013207dce1818f85c1a39dadbd27de9ac8588e",
+    "scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "scripts/run.sh": "6cb3a62caabb71071f9ea730be597dc9343ed29feff7db74f3403296416951f0",
+    "scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "scripts/unit.sh": "97ceef9a992cfe32e614bd96f4d1d588cd5f9f99405fef6e83838675529dca19"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "ripgrep": {
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
+    }
+  },
+  "dagger_timing": "Complete CLI command",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "results": {
+    "ripgrep": {
+      "globset: baseline": {
+        "dagger check globset": {
+          "samples": [
+            14.959399422630668
+          ],
+          "failures": 0,
+          "median": 14.959399422630668
+        },
+        "comparison check globset": {
+          "samples": [
+            22.12719761300832
+          ],
+          "failures": 0,
+          "median": 22.12719761300832
+        },
+        "cargo incremental": {
+          "samples": [
+            17.178210961
+          ],
+          "failures": 0,
+          "median": 17.178210961
+        }
+      },
+      "globset: regression": {
+        "comparison check globset": {
+          "samples": [
+            19.826050565112382
+          ],
+          "failures": 0,
+          "median": 19.826050565112382
+        },
+        "dagger check globset": {
+          "samples": [
+            5.531659824308008
+          ],
+          "failures": 0,
+          "median": 5.531659824308008
+        },
+        "cargo incremental": {
+          "samples": [
+            1.960619314
+          ],
+          "failures": 0,
+          "median": 1.960619314
+        }
+      },
+      "globset: repair": {
+        "dagger check globset": {
+          "samples": [
+            2.9215646046213806
+          ],
+          "failures": 0,
+          "median": 2.9215646046213806
+        },
+        "comparison check globset": {
+          "samples": [
+            4.235941466875374
+          ],
+          "failures": 0,
+          "median": 4.235941466875374
+        },
+        "cargo incremental": {
+          "samples": [
+            1.38173685
+          ],
+          "failures": 0,
+          "median": 1.38173685
+        }
+      },
+      "workspace tests: baseline": {
+        "comparison check workspace tests": {
+          "samples": [
+            15.66649918211624
+          ],
+          "failures": 0,
+          "median": 15.66649918211624
+        },
+        "dagger check workspace tests": {
+          "samples": [
+            31.033524577971548
+          ],
+          "failures": 0,
+          "median": 31.033524577971548
+        },
+        "cargo incremental": {
+          "samples": [
+            22.751680376
+          ],
+          "failures": 0,
+          "median": 22.751680376
+        }
+      },
+      "workspace tests: regression": {
+        "dagger check workspace tests": {
+          "samples": [
+            26.342197205871344
+          ],
+          "failures": 0,
+          "median": 26.342197205871344
+        },
+        "comparison check workspace tests": {
+          "samples": [
+            8.037528762128204
+          ],
+          "failures": 0,
+          "median": 8.037528762128204
+        },
+        "cargo incremental": {
+          "samples": [
+            2.372528899
+          ],
+          "failures": 0,
+          "median": 2.372528899
+        }
+      },
+      "workspace tests: repair": {
+        "comparison check workspace tests": {
+          "samples": [
+            7.391332542989403
+          ],
+          "failures": 0,
+          "median": 7.391332542989403
+        },
+        "dagger check workspace tests": {
+          "samples": [
+            7.187665016390383
+          ],
+          "failures": 0,
+          "median": 7.187665016390383
+        },
+        "cargo incremental": {
+          "samples": [
+            6.140334648
+          ],
+          "failures": 0,
+          "median": 6.140334648
+        }
+      },
+      "all checks: baseline": {
+        "dagger check all checks": {
+          "samples": [
+            15.414725492242724
+          ],
+          "failures": 0,
+          "median": 15.414725492242724
+        },
+        "comparison check all checks": {
+          "samples": [
+            19.266469405032694
+          ],
+          "failures": 0,
+          "median": 19.266469405032694
+        }
+      },
+      "all checks: regression": {
+        "comparison check all checks": {
+          "samples": [
+            18.823824976105243
+          ],
+          "failures": 0,
+          "median": 18.823824976105243
+        },
+        "dagger check all checks": {
+          "samples": [
+            37.17705098725855
+          ],
+          "failures": 0,
+          "median": 37.17705098725855
+        }
+      },
+      "all checks: repair": {
+        "dagger check all checks": {
+          "samples": [
+            17.06481849309057
+          ],
+          "failures": 0,
+          "median": 17.06481849309057
+        },
+        "comparison check all checks": {
+          "samples": [
+            25.446667172014713
+          ],
+          "failures": 0,
+          "median": 25.446667172014713
+        }
+      }
+    }
+  },
+  "comparison_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "40ead8b644f192dc355722e847e504d9bdbefa0d6196ddd1b40ddc0789665633",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "4deaf969aaa9988fa2ce18b0d42742062f6ed7a35f7402ec9d247c7c51570ccb",
+    "scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "scripts/plan.sh": "61a84b98f852d79dc97b4be059993b6b34463ce8986a8fc2e5eb4b73ad0e077c",
+    "scripts/record.sh": "126687309e66aac65ee9f4c94b013207dce1818f85c1a39dadbd27de9ac8588e",
+    "scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "scripts/run.sh": "6cb3a62caabb71071f9ea730be597dc9343ed29feff7db74f3403296416951f0",
+    "scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "scripts/unit.sh": "97ceef9a992cfe32e614bd96f4d1d588cd5f9f99405fef6e83838675529dca19"
+  }
+}

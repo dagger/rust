@@ -1,0 +1,164 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "dagger check globset",
+    "seconds": 33.89503686595708,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "comparison check globset",
+    "seconds": 31.619092671666294,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "cargo incremental",
+    "seconds": 8.928841876,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "comparison check globset",
+    "seconds": 5.183904852718115,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "dagger check globset",
+    "seconds": 3.5249173040501773,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "cargo incremental",
+    "seconds": 2.303677393,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "dagger check globset",
+    "seconds": 3.8230159669183195,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "comparison check globset",
+    "seconds": 4.875595127698034,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "cargo incremental",
+    "seconds": 1.876760944,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "comparison check globset",
+    "seconds": 53.996752007398754,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "dagger check globset",
+    "seconds": 20.83460067678243,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: baseline",
+    "tool": "cargo incremental",
+    "seconds": 10.063323038,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "dagger check globset",
+    "seconds": 3.9381316867657006,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "comparison check globset",
+    "seconds": 4.031434659380466,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: regression",
+    "tool": "cargo incremental",
+    "seconds": 1.394613597,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "comparison check globset",
+    "seconds": 3.6760554648935795,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "dagger check globset",
+    "seconds": 2.7197953453287482,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "globset: repair",
+    "tool": "cargo incremental",
+    "seconds": 0.729658185,
+    "exit_code": 0,
+    "ok": true
+  }
+]
