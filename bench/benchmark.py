@@ -64,12 +64,17 @@ PROJECTS = {
 # Real feature changes. Both tools see each revision as an edit against its
 # parent, then the benchmark commits that edit before advancing again.
 HISTORIES = {
-    "codex": ("https://github.com/openai/codex", "codex-rs", "codex-guardian-v3", [
+    "ripgrep": ("https://github.com/BurntSushi/ripgrep", "", [], [
+        "2d4fa85141d91c411352bae3c516608684aeeacc",
+        "1752fb78f1735e517f731944707a79eb064e8669",
+        "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+    ]),
+    "codex": ("https://github.com/openai/codex", "codex-rs", ["codex-guardian-v3"], [
         "40c425a380d5bf66808036a7c075934766c06dc2",
         "d374369121043fa3e15ff860fb7315b0b313c01c",
         "411e0f62356ab93ebf316431ef9e8967897c3ddb",
     ]),
-    "nushell": ("https://github.com/nushell/nushell", "", "nu-command", [
+    "nushell": ("https://github.com/nushell/nushell", "", ["nu-command"], [
         "269abfc8fa1e2f6d78d4df4bf1b1e46dc1f09cd5",
         "35d9ec179bb8dd8dbf7112fa7deab19c21d02fe8",
     ]),
@@ -283,6 +288,7 @@ for round_no in range(args.rounds):
         def dagger(scenario, tool, *command, formatting=False, failure=None, client=None):
             path = work / f"{len(rows):03}.log"
             trace_flags = ["--progress=plain", "-vvv"] if args.trace_dagger else []
+            wall_start = time.time()
             started = time.monotonic()
             with path.open("w") as log:
                 try:
@@ -292,6 +298,10 @@ for round_no in range(args.rounds):
                     print(f"Benchmark timeout after {args.timeout} s", file=log)
                     code = 124
             elapsed = time.monotonic() - started
+            if args.trace_dagger:
+                with (work / "windows.jsonl").open("a") as windows:
+                    print(json.dumps({"log": path.name, "scenario": scenario, "tool": tool,
+                                      "start": wall_start, "end": time.time()}), file=windows)
             record(round_no, name, scenario, tool, elapsed, code, completed(code, path, formatting, failure, 1))
 
         def native(scenario, tool, incremental, command, selection=None, formatting=False, failure=None):
@@ -365,9 +375,9 @@ for round_no in range(args.rounds):
                     raise RuntimeError(f"{tag}: could not prime the Rust image on the engine")
 
             if args.history:
-                _, _, package, revisions = HISTORIES[name]
+                _, _, defaults, revisions = HISTORIES[name]
                 actions = list(args.actions or ["fmt", "test"])
-                packages = args.test_packages or [package]
+                packages = args.test_packages or defaults
                 for index, revision in enumerate(revisions):
                     if index:
                         patch = subprocess.check_output(["git", "-C", str(clone), "diff", "--binary",
@@ -377,9 +387,11 @@ for round_no in range(args.rounds):
                             subprocess.run(command, input=patch, check=True)
                     for kind in actions.copy():
                         scenario = f"{revision[:12]} {kind}"
-                        check_flags = [f"--rust-crate={p}" for p in packages] if kind == "test" else [f"--check={kind}"]
-                        cargo_args = {"test": " ".join(f"--package {p}" for p in packages) + (" --locked" if locked else ""),
-                                      "fmt": "--all -- --check"}.get(kind, flags)
+                        check_flags = [f"--check={kind}"]
+                        cargo_args = "--all -- --check" if kind == "fmt" else flags
+                        if kind == "test" and packages:
+                            check_flags = [f"--rust-crate={p}" for p in packages]
+                            cargo_args = " ".join(f"--package {p}" for p in packages) + (" --locked" if locked else "")
                         dagger(scenario, "dagger check " + kind, "check", "--rust", *check_flags, formatting=kind == "fmt")
                         native(scenario, "cargo incremental", 1, kind, cargo_args, formatting=kind == "fmt")
                         if index == 0 and any(not row["ok"] for row in rows[-2:]):
@@ -505,6 +517,11 @@ for round_no in range(args.rounds):
                 native(f"{kind}: after top edit", "cargo incremental", 1, kind,
                        "--all -- --check" if kind == "fmt" else flags, formatting=kind == "fmt")
         finally:
+            if args.trace_dagger:
+                for engine_name in engines:
+                    with (work / (engine_name + ".log")).open("wb") as log:
+                        subprocess.run(["docker", "logs", "--timestamps", engine_name], stdout=log,
+                                       stderr=subprocess.STDOUT)
             for container in [*engines, cargo]:
                 subprocess.run(["docker", "rm", "--force", container], capture_output=True)
             for engine_name in engines:
@@ -517,7 +534,7 @@ summary = {"date": date.today().isoformat(), "engine_image": ENGINE, "rust_image
            "cli_version": sh(str(args.cli), "version", env=base_env).splitlines()[0],
            "machine": {"os": platform.system(), "arch": platform.machine(), "logical_cpus": os.cpu_count()},
            "projects": {name: ({"repository": HISTORIES[name][0], "subdirectory": HISTORIES[name][1],
-                                "test_packages": args.test_packages or [HISTORIES[name][2]], "revisions": HISTORIES[name][3],
+                                "test_packages": args.test_packages or HISTORIES[name][2], "revisions": HISTORIES[name][3],
                                 "actions": args.actions or ["fmt", "test"]} if args.history else
                                {"repository": PROJECTS[name][0], "revision": PROJECTS[name][1]}) for name in projects},
            "dagger_timing": "Complete CLI command", "cargo_timing": "Inside the same Rust image; excludes docker exec startup",

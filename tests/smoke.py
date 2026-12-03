@@ -271,12 +271,33 @@ fn prints_the_answer() {
         write("lib/Cargo.toml", lib_manifest + '\n[features]\nfrom-app = []\n')
         write("app/Cargo.toml", app_manifest.replace('path = "../lib"', 'path = "../lib", features = ["from-app"]'))
         write("lib/src/lib.rs", LIBRARY + '\n#[cfg(all(test, feature = "from-app"))]\ncompile_error!("feature selected by app");\n')
-        run("package-feature-alone", ["check", "--rust", "--rust-crate=smoke-lib"])
-        run("package-feature-together", ["check", "--rust", "--rust-crate=smoke-lib", "--rust-crate=smoke-app"], False)
-        shown("package-feature-together", "feature selected by app")
+        # Exercise every nonempty selection of this three-package workspace
+        # on one cache. The error needs both the app's feature and the
+        # library's own test target. Either package alone must pass.
+        for names in [("lib", "app", "macro"), ("lib",), ("app",), ("lib", "app"),
+                      ("macro",), ("macro", "app"), ("lib", "macro")]:
+            label = "package-feature-" + "-".join(names)
+            fails = "lib" in names and "app" in names
+            run(label, ["check", "--rust", *[f"--rust-crate=smoke-{n}" for n in names]], not fails)
+            if fails:
+                shown(label, "feature selected by app")
+        write("lib/src/lib.rs", LIBRARY)
+        run("package-feature-repaired", ["check", "--rust", "--check=test"])
         write("lib/Cargo.toml", lib_manifest)
         write("app/Cargo.toml", app_manifest)
+
+        # Cargo makes package selection observable to a library through
+        # env!(), even when both selections pass the same flags to rustc.
+        write("lib/src/lib.rs", LIBRARY + '\npub const PRIMARY: bool = option_env!("CARGO_PRIMARY_PACKAGE").is_some();\n')
+        write("app/src/main.rs", APP + '\n#[test]\nfn library_is_a_dependency() {\n'
+              '    assert!(!smoke_lib::PRIMARY, "library compiled as a primary package");\n}\n')
+        app_tests = ["check", "--rust", "--rust-crate=smoke-app"]
+        run("primary-as-dependency", app_tests)
+        run("primary-in-workspace", ["check", "--rust", "--check=test"], False)
+        shown("primary-in-workspace", "library compiled as a primary package")
+        run("primary-as-dependency-again", app_tests)
         write("lib/src/lib.rs", LIBRARY)
+        write("app/src/main.rs", APP)
 
         # With a commit, unchanged crates are HEAD's build and changed crates
         # are recompiled incrementally from HEAD's state.

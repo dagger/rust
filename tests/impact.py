@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -42,12 +43,13 @@ RUN = os.urandom(6).hex()
 calls = [0]
 
 
-def trace(project, check):
+def trace(project, check, packages=()):
     """Run one check and return the steps that ran, read from its trace."""
     calls[0] += 1
     log = args.output / f"{calls[0]:03}-{check}.log"
     with log.open("w") as out:
-        code = subprocess.run([str(args.cli), "check", "--rust", f"--check={check}", "--progress=plain", "-vvv"],
+        selectors = [f"--rust-crate={name}" for name in packages]
+        code = subprocess.run([str(args.cli), "check", "--rust", f"--check={check}", *selectors, "--progress=plain", "-vvv"],
                               cwd=project, env=env, stdout=out, stderr=subprocess.STDOUT, timeout=1800).returncode
     if code != 0:
         print("\n".join(log.read_text(errors="replace").splitlines()[-40:]), flush=True)
@@ -197,6 +199,42 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         assert ran["tested"] == tested, (what, "tests ran", sorted(ran["tested"]), "expected", sorted(tested))
         print(f"PASS tests  {what:42} ran {sorted(tested) or '-'}", flush=True)
 
+    # Warm a single package and an overlapping pair. A new test in c must
+    # run for either selection containing c. Switching back to a previously
+    # tested selection on the same tree must reuse its results.
+    for packages in [("c",), ("b", "c"), ("b",)]:
+        trace(project, "test", packages)
+    append("c/tests/c_it.rs", "\n#[test]\nfn selected_edit() { assert_eq!(c::value(), 10); }\n")
+    selections = [("b",), ("b", "c"), ("c",), ("c", "b"), ("b",)]
+    for packages in selections:
+        ran = trace(project, "test", packages)
+        assert not (ran["tested"] - {"c"}), (packages, ran)
+        if packages == ("b", "c"):
+            assert ("c", "c_it") in ran["targets"], (packages, ran)
+        if packages in [("c", "b"), ("b",)]:
+            assert not ran["compiled"] and not ran["tested"], (packages, ran)
+    git("checkout", "--quiet", "--", "c/tests/c_it.rs")
+    print("PASS tests  switch between single packages and an overlapping pair after an edit", flush=True)
+
+    # An upgrade that changes only module documentation must keep the
+    # toolchain, compiled crates and test results from the previous revision.
+    config = project / "dagger.toml"
+    original_config = config.read_text()
+    with tempfile.TemporaryDirectory(prefix="dagger-rust-module-") as copy:
+        local_module = Path(copy)
+        for file in ("dagger-module.toml", "main.dang"):
+            shutil.copy2(module / file, local_module / file)
+        for folder in ("compiler", "scripts"):
+            shutil.copytree(module / folder, local_module / folder)
+        config.write_text(original_config.replace(json.dumps(str(module)), json.dumps(copy)))
+        trace(project, "test")
+        with (local_module / "main.dang").open("a") as entry:
+            entry.write("\n# A documentation-only revision.\n")
+        ran = trace(project, "test")
+        assert not (ran["layers"] or ran["compiled"] or ran["tested"]), ran
+    config.write_text(original_config)
+    print("PASS tests  a documentation-only module revision reuses the build and tests", flush=True)
+
     # check and Clippy have their own plans. Formatting runs on the whole
     # workspace, so even a visible non-Rust edit changes its source input.
     edits = [
@@ -229,4 +267,4 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                     file.write_bytes(original)
             print(f"PASS {kind:6} {what}", flush=True)
 
-print(f"All {len(BUILD) + len(TESTS) + len(checks) * len(edits)} change cases passed", flush=True)
+print("All cache impact checks passed", flush=True)
