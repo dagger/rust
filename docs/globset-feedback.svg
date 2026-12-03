@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 232" width="960" height="232" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Testing one ripgrep package after an edit. globset package tests · warm local caches · median of 3 rounds · December 2, 2026">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 232" width="960" height="232" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="How long to catch a failing test and check the fix?. ripgrep’s globset package · one developer machine · warm caches · median of 3 rounds · December 2, 2026">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b9c4cd"/></marker><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#c2410c"/></marker></defs>
 <rect width="960" height="232" fill="#ffffff"/>
-<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">Testing one ripgrep package after an edit</text>
-<text x="32" y="72" font-size="14" fill="#5b6b78">globset package tests · warm local caches · median of 3 rounds · December 2, 2026</text>
+<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">How long to catch a failing test and check the fix?</text>
+<text x="32" y="72" font-size="14" fill="#5b6b78">ripgrep’s globset package · one developer machine · warm caches · median of 3 rounds · December 2, 2026</text>
 <text x="32" y="145" font-size="16" text-anchor="start" font-weight="600" fill="#14212b">Dagger</text>
 <text x="32" y="179" font-size="16" text-anchor="start" font-weight="600" fill="#14212b">Cargo</text>
 <text x="240" y="112" font-size="18" text-anchor="start" font-weight="600" fill="#14212b">Report the failing test</text>

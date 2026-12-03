@@ -91,6 +91,8 @@ parser.add_argument("--test-packages", nargs="+", help="select these packages to
 parser.add_argument("--timeout", type=int, default=3600, help="maximum seconds per command; timed out samples are invalid")
 mode.add_argument("--test-preparation", action="store_true",
                   help="time workspace tests from empty caches and after an edit, then one package after another edit")
+mode.add_argument("--ci-tests", action="store_true",
+                  help="measure only workspace tests after edits to a tested base commit")
 parser.add_argument("--compare-module", type=Path, help="run the same test edits on a second engine with this module")
 parser.add_argument("--package-edits", type=int, default=1, help="number of consecutive single-package edits to time")
 mode.add_argument("--globset-loop", action="store_true",
@@ -119,8 +121,8 @@ if args.globset_loop:
     if args.only and args.only != ["ripgrep"]:
         parser.error("--globset-loop uses the pinned ripgrep repository")
     args.only = ["ripgrep"]
-if args.test_preparation and any(not PROJECTS[p][-1] for p in (args.only or PROJECTS)):
-    parser.error("--test-preparation needs --only with projects that support a passing test run")
+if (args.test_preparation or args.ci_tests) and any(not PROJECTS[p][-1] for p in (args.only or PROJECTS)):
+    parser.error("this test workload needs --only with projects that support a passing test run")
 args.cli = args.cli.resolve()
 args.output = args.output.resolve()
 args.output.mkdir(parents=True, exist_ok=False)
@@ -315,13 +317,27 @@ for round_no in range(args.rounds):
             git(source, "add", "-A", ":!dagger.toml")
             git(source, "commit", "--quiet", "--allow-empty", "-m", message)
 
-        def prepare_test_cache():
+        def ci_edits():
+            check = ["check", "--rust", "--check=test"]
+            metadata = json.loads(sh("docker", "exec", "-w", "/src", cargo, "cargo",
+                                     "metadata", "--no-deps", "--format-version=1"))
+            members = [arg for package in metadata["packages"] for arg in ("-p", package["name"])]
             sh("docker", "exec", cargo, "sh", "-c",
                f"cd /src && CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/t0 cargo test --no-run {flags}")
             log = work / "ci-prime.log"
             with log.open("w") as output:
                 subprocess.run([str(args.cli), *check], cwd=source, env=env, stdout=output,
                                stderr=subprocess.STDOUT, check=True, timeout=3600)
+
+            for scenario, changed in [("ci: top crate changed", top), ("ci: inner crate changed", internal)]:
+                if changed is None:
+                    continue
+                edit(changed)
+                dagger(scenario, "dagger check test", *check)
+                sh("docker", "exec", "-w", "/src", "-e", "CARGO_TARGET_DIR=/t0", cargo, "cargo", "clean", *members)
+                native(scenario, "cargo, dependencies cached", 0, "test")
+                git(source, "restore", "--", changed)
+                set_source(changed, (source / changed).read_bytes())
 
         try:
             sh("docker", "run", "--detach", "--name", cargo, IMAGE, "sleep", "infinity")
@@ -385,6 +401,10 @@ for round_no in range(args.rounds):
                         dagger(scenario, label, *command, failure=failure, client=client)
 
                 globset_loop(source, set_source, measure, native)
+                continue
+
+            if args.ci_tests:
+                ci_edits()
                 continue
 
             if args.test_preparation:
@@ -462,25 +482,8 @@ for round_no in range(args.rounds):
                     native(scenario, "cargo incremental", 1, "test", package_flags, failure=failure)
                 set_source(top, original)
 
-                # The workspace's packages, for Cargo's CI cache: their own
-                # artifacts are dropped, third-party crates are kept.
                 commit("CI base")
-                metadata = json.loads(sh("docker", "exec", cargo, "sh", "-c",
-                                         "cd /src && cargo metadata --no-deps --format-version=1 2>/dev/null"))
-                members = [arg for package in metadata["packages"] for arg in ("-p", package["name"])]
-                prepare_test_cache()
-
-                def ci(scenario, changed):
-                    edit(changed)
-                    dagger(scenario, "dagger check test", *check)
-                    sh("docker", "exec", "-w", "/src", "-e", "CARGO_TARGET_DIR=/t0", cargo, "cargo", "clean", *members)
-                    native(scenario, "cargo, dependencies cached", 0, "test")
-                    git(source, "restore", "--", changed)
-                    set_source(changed, (source / changed).read_bytes())
-
-                ci("ci: top crate changed", top)
-                if internal:
-                    ci("ci: inner crate changed", internal)
+                ci_edits()
 
             # The other checks, each with the Cargo command it stands for. They
             # start from a clean tree, as CI does: with uncommitted changes, a
