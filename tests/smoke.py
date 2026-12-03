@@ -263,6 +263,21 @@ fn prints_the_answer() {
         write("app/src/main.rs", APP)
         run("crate-tests-repaired", ["check", "--rust", "--rust-crate=smoke-app"])
 
+        # Cargo enables a dependency feature only when its requesting package
+        # is selected. Planning every member would activate this feature even
+        # for a standalone smoke-lib test.
+        lib_manifest = (project / "lib/Cargo.toml").read_text()
+        app_manifest = (project / "app/Cargo.toml").read_text()
+        write("lib/Cargo.toml", lib_manifest + '\n[features]\nfrom-app = []\n')
+        write("app/Cargo.toml", app_manifest.replace('path = "../lib"', 'path = "../lib", features = ["from-app"]'))
+        write("lib/src/lib.rs", LIBRARY + '\n#[cfg(all(test, feature = "from-app"))]\ncompile_error!("feature selected by app");\n')
+        run("package-feature-alone", ["check", "--rust", "--rust-crate=smoke-lib"])
+        run("package-feature-together", ["check", "--rust", "--rust-crate=smoke-lib", "--rust-crate=smoke-app"], False)
+        shown("package-feature-together", "feature selected by app")
+        write("lib/Cargo.toml", lib_manifest)
+        write("app/Cargo.toml", app_manifest)
+        write("lib/src/lib.rs", LIBRARY)
+
         # With a commit, unchanged crates are HEAD's build and changed crates
         # are recompiled incrementally from HEAD's state.
         git("add", "-A")
