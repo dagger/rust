@@ -15,7 +15,7 @@ ROWS = [
     ("Run Clippy after a code edit", "clippy: after top edit", "dagger check clippy"),
     ("Check formatting after a code edit", "fmt: after top edit", "dagger check fmt"),
     ("Test the workspace after a code edit", "tests: after top edit", "dagger check test"),
-    ("Test the edited package", "tests: one package", "dagger check test"),
+    ("Switch from workspace tests to one package", "tests: one package", "dagger check test"),
     ("See a failing assertion", "feedback: failing test", "dagger check test"),
     ("Verify the repaired assertion", "feedback: repaired test", "dagger check test"),
 ]

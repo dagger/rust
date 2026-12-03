@@ -12,6 +12,10 @@ selected by the CLI, set:
 export DAGGER_ENGINE=image://registry.dagger.io/engine:v1.0.0-beta.31
 ```
 
+For the live demo, install the module, then jump to the
+[matcher regression and repair](#break-a-matcher-and-catch-it-with-an-existing-test).
+The measured checkout is ripgrep commit `6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30`.
+
 ## Initialize and install
 
 From a ripgrep checkout:
@@ -205,3 +209,10 @@ Live export times include writing the binary to the host. The reproducible
 benchmark in [`bench/benchmark.py`](../bench/benchmark.py) times build
 materialization with `sync`. Its pinned ripgrep revision is
 `6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30`.
+
+## Watch the commands
+
+This recording shows the CLI on an earlier revision of the module. See the
+benchmark guide for measured edit times.
+
+<img src="demo-check.gif" alt="A developer runs the Rust workspace checks on ripgrep and edits the globset crate.">
