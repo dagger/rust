@@ -73,13 +73,13 @@ def trace(project, check):
         # The dependency layer is Cargo itself, run over the stubs.
         if not named and "withExec" in joined and re.search(r"\bcargo\s+(build|check|test|clippy)\b", plain) and "/w/" not in plain:
             step[span] = ("deps", None, None)
+        if "withExec" in joined and re.search(r"\bcargo\s+fmt\b", plain):
+            step[span] = ("fmt", None, None)
         if named and "withExec" in joined:
             script, first = named.groups()
-            # run.sh is given the package whose tests it runs; unit.sh the
-            # recorded command of the unit it compiles.
             found = re.search(r"/rec/(\S+?)\.sh", plain)
-            unit = first if script == "run" else (found.group(1) if found else None)
-            step[span] = (script, None, unit)
+            unit = found.group(1) if found else None
+            step[span] = (script, first, unit)
     # A trace without a single step of the module's would make every
     # expectation of "nothing ran" pass for the wrong reason.
     if not step:
@@ -87,17 +87,20 @@ def trace(project, check):
         print(f"{len(lines)} lines, {len(text)} spans", flush=True)
         print("\n".join(line[:200] for line in lines if "xec" in line or "/w/" in line)[:6000], flush=True)
         raise AssertionError(f"check {check}: no step of the module in the trace; see {log}")
-    ran = {"layers": set(), "compiled": set(), "tested": set()}
-    for span, (script, kind, unit) in step.items():
+    ran = {"layers": set(), "compiled": set(), "tested": set(), "targets": set()}
+    ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
+                              for span, call in text.items())
+    for span, (script, first, unit) in step.items():
         if status.get(span) != "DONE":
             continue
         name = re.sub(r"-[0-9a-f]{16}$", "", (unit or "").rsplit("/", 1)[-1])
-        if script in ("deps", "plan"):
+        if script in ("deps", "plan", "fmt"):
             ran["layers"].add(script)
         elif script == "unit":
             ran["compiled"].add(name)
         elif script == "run":
-            ran["tested"].add(name)
+            ran["tested"].add(first)
+            ran["targets"].add((first, name))
     return ran
 
 
@@ -122,7 +125,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     write("README.md", f"impact fixture {RUN}\n")
     write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "app"]\nresolver = "2"\n')
     for name, needs in (("a", []), ("b", ["a"]), ("c", []), ("app", ["b"])):
-        write(f"{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
+        build = 'build = "tooling/generate.rs"\n' if name == "b" else ""
+        write(f"{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n{build}'
               f'[package.metadata.run]\nid = "{RUN}"\n[dependencies]\n'
               + "".join(f'{dep} = {{ path = "../{dep}" }}\n' for dep in needs))
         write(f"{name}/README.md", f"{name} {RUN}\n")
@@ -131,7 +135,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # Cargo's and must not be taken for units.
     append("c/Cargo.toml", 'num-traits = "0.2"\n')
     write("a/src/lib.rs", f"// run {RUN}\npub fn value() -> u32 {{\n    1\n}}\n\n#[test]\nfn one() {{\n    assert_eq!(value(), 1);\n}}\n")
-    write("b/build.rs", f'// run {RUN}\nfn main() {{\n    println!("cargo:rerun-if-changed=build.rs");\n}}\n')
+    write("b/tooling/input.rs", 'pub const WATCH: &str = "tooling";\n')
+    write("b/tooling/generate.rs", f'// run {RUN}\nmod input;\nfn main() {{\n'
+          '    println!("cargo:rerun-if-changed={}", input::WATCH);\n}\n')
     write("b/src/lib.rs", f"// run {RUN}\npub fn value() -> u32 {{\n    a::value() + 1\n}}\n")
     write("c/src/lib.rs", f"// run {RUN}\npub fn value() -> u32 {{\n    10\n}}\n")
     write("c/tests/c_it.rs", f"// run {RUN}\n#[test]\nfn ten() {{\n    assert_eq!(c::value(), 10);\n}}\n")
@@ -151,7 +157,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("a comment (b)", lambda: append("b/src/lib.rs", "// a note\n"), set(), {"b", "app"}),
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
         ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b", "app"}),
-        ("a build script (b)", lambda: append("b/build.rs", "// a note\n"), {"plan"}, {"b", "app"}),
+        ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b", "app"}),
         ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, EVERY),
         ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"deps", "plan"}, EVERY),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
@@ -174,14 +180,16 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         (project / "dagger.toml").write_text("\n".join(["[modules.rust]", f"source = {json.dumps(str(module))}",
                                                          "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}"]) + "\n")
 
-    # Tests: a change reruns the tests of the packages it reaches, and no
-    # others. A package's test binaries and doctests run in one step.
+    # Each package is a collection entry. Its unit, integration and doctest
+    # targets must have distinct execution steps.
     TESTS = [
         ("nothing", lambda: None, set()),
         ("a test file (c)", lambda: append("c/tests/c_it.rs", "\n#[test]\nfn more() {}\n"), {"c"}),
         ("code in a crate others depend on (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), {"a", "b", "app"}),
     ]
-    trace(project, "test")
+    first = trace(project, "test")
+    assert first["preparations"] == 1, ("expected one preparation for the workspace", first)
+    assert {target for package, target in first["targets"] if package == "c"} == {"c", "c_it", "c-doctest"}, first
     for what, change, tested in TESTS:
         change()
         ran = trace(project, "test")
@@ -189,4 +197,36 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         assert ran["tested"] == tested, (what, "tests ran", sorted(ran["tested"]), "expected", sorted(tested))
         print(f"PASS tests  {what:42} ran {sorted(tested) or '-'}", flush=True)
 
-print(f"All {len(BUILD) + len(TESTS)} changes cost what they should", flush=True)
+    # check and Clippy have their own plans. Formatting runs on the whole
+    # workspace, so even a visible non-Rust edit changes its source input.
+    edits = [
+        ("unchanged", None, set(), set()),
+        ("ignored output", "target/check-probe.txt", set(), set()),
+        ("workspace README", "README.md", {"plan"}, set()),
+        ("unrelated file", "release-notes.txt", {"plan"}, set()),
+        ("leaf crate", "c/src/lib.rs", set(), {"c"}),
+        ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
+    ]
+    checks = ("check", "clippy", "fmt")
+    for kind in checks:
+        trace(project, kind)
+        for what, path, layers, compiled in edits:
+            file = project / path if path else None
+            original = file.read_bytes() if file and file.exists() else None
+            if file:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes((original or b"") + b"\n// impact probe\n")
+            ran = trace(project, kind)
+            if kind == "fmt":
+                expected = {"fmt"} if file and not path.startswith("target/") else set()
+                assert ran["layers"] == expected, (kind, what, ran, expected)
+            else:
+                assert ran["layers"] == layers and ran["compiled"] == compiled, (kind, what, ran, layers, compiled)
+            if file:
+                if original is None:
+                    file.unlink()
+                else:
+                    file.write_bytes(original)
+            print(f"PASS {kind:6} {what}", flush=True)
+
+print(f"All {len(BUILD) + len(TESTS) + len(checks) * len(edits)} change cases passed", flush=True)

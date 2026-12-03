@@ -1,0 +1,164 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: empty cache",
+    "tool": "dagger check test",
+    "seconds": 59.646234441082925,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: empty cache",
+    "tool": "comparison check test",
+    "seconds": 48.18153191311285,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: empty cache",
+    "tool": "cargo incremental",
+    "seconds": 35.857818267,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: after top edit",
+    "tool": "comparison check test",
+    "seconds": 7.690602048765868,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: after top edit",
+    "tool": "dagger check test",
+    "seconds": 6.278962204232812,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: after top edit",
+    "tool": "cargo incremental",
+    "seconds": 8.493033631,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "dagger check test",
+    "seconds": 6.642819480970502,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "comparison check test",
+    "seconds": 16.920376560185105,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "cargo incremental",
+    "seconds": 20.874569477,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "comparison check test",
+    "seconds": 5.5340833705849946,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "dagger check test",
+    "seconds": 4.974284166935831,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "cargo incremental",
+    "seconds": 2.127311616,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "dagger check test",
+    "seconds": 7.184707995969802,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "comparison check test",
+    "seconds": 6.489421506877989,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "cargo incremental",
+    "seconds": 2.384320441,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "comparison check test",
+    "seconds": 6.182620434090495,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "dagger check test",
+    "seconds": 6.937624643091112,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "tests: one package",
+    "tool": "cargo incremental",
+    "seconds": 2.686738069,
+    "exit_code": 0,
+    "ok": true
+  }
+]

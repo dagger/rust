@@ -1,0 +1,423 @@
+# One recorded compiler invocation, as scripts/plan.sh indexes it.
+type RustUnit {
+  """Crate name as rustc sees it."""
+  name: String!
+  """Name of the Cargo package the unit belongs to."""
+  package: String!
+  """Path of the recorded command in the plan."""
+  script: String!
+  """Package directory (CARGO_MANIFEST_DIR)."""
+  dir: String!
+  """Output directory of the unit; empty for doctests."""
+  out: String!
+  """lib (any crate that is not a test), test or doctest."""
+  kind: String!
+  """Output directories of the units this one reads."""
+  deps: [String!]!
+  """[published path, file name in out] pairs for the artifacts Cargo publishes."""
+  finals: [[String!]!]!
+  """
+  A registry crate that depends on a workspace crate: compiled like one, in
+  its own step, from its source in the dependency layer.
+  """
+  external: Boolean!
+}
+
+type RustPlan {
+  """False when the toolchain gives units no output directory of their own."""
+  supported: Boolean!
+  """The units, each after the units it depends on."""
+  units: [RustUnit!]!
+}
+
+# One invocation of prepareTests is a Dagger call for the selected set. Each
+# package check can reuse its result, including construction of the graph.
+type Compiler {
+  toolchain: Container!
+  built: Container!
+  source: Directory!
+  base: Directory
+  kind: String!
+  denyWarnings: Boolean!
+
+  # Run a command as the command alone. No step here calls Dagger or needs an
+  # init process, and a build of many steps would pay for both in each one.
+  let exec(from: Container!, command: [String!]!, expect: ReturnType! = ReturnType.SUCCESS): Container! {
+    from.withExec(command, disableDaggerInDagger: true, noInit: true, expect: expect)
+  }
+
+  # Paths that differ between the working tree and the base tree.
+  let changedPaths(source: Directory!, base: Directory!): [String!]! {
+    let delta = source.changes(base)
+    delta.addedPaths + delta.modifiedPaths + delta.removedPaths
+  }
+
+  # A unit's packages
+
+  # A unit's package directory, relative to the workspace root; empty for the
+  # root package.
+  let packageDir(u: RustUnit!): String! {
+    u.dir.trimPrefix("/src").trimPrefix("/")
+  }
+
+  let memberDirs(plan: RustPlan!): [String!]! {
+    plan.units.filter { u => !u.external }.map { u => packageDir(u) }.uniq.filter { dir => dir != "" }
+  }
+
+  # The root package's files: the workspace without the other members, so
+  # that their edits leave the root package's units cached.
+  let rootPackage(tree: Directory!, members: [String!]!): Directory! {
+    members.reduce(tree) { rest, member => rest.withoutDirectory(member) }
+  }
+
+  # The package that owns a workspace path: the deepest member directory
+  # holding it, or "." for the root package.
+  let owner(path: String!, members: [String!]!): String! {
+    members.reduce(".") { best, member =>
+      if (path.hasPrefix(member + "/") and (best == "." or member.length > best.length)) { member } else { best }
+    }
+  }
+
+  # Whether a changed path is among the files a unit is given: anything under
+  # its package directory or, for the root package, outside every member.
+  let unitChanged(u: RustUnit!, members: [String!]!, changed: [String!]!): Boolean! {
+    let dir = packageDir(u)
+    changed.any { path =>
+      if (dir == "") { owner(path, members) == "." } else { path.hasPrefix(dir + "/") }
+    }
+  }
+
+  # Mount packages a unit reads from besides its own (extras), from a tree.
+  # The root package goes first so that the others sit on top of it.
+  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!): Container! {
+    let rooted = if (extras.contains(".")) { from.withMountedDirectory("/src", rootPackage(tree, members)) } else { from }
+    extras.reduce(rooted) { mounted, dir =>
+      if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir)) }
+    }
+  }
+
+  # Mount the outputs of the units a unit depends on.
+  let withOutputs(from: Container!, u: RustUnit!, outs: Map[Directory!]!): Container! {
+    u.deps.reduce(from) { mounted, dep => mounted.withMountedDirectory(dep, outs.get(dep) ?? directory) }
+  }
+
+  # Where a unit is compiled or run from the working tree: its extras, its
+  # own package, and its dependencies' outputs. A registry crate's source is
+  # already in the dependency layer.
+  let unitContainer(built: Container!, u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!, outs: Map[Directory!]!): Container! {
+    let widened = withExtras(built, source, members, extras)
+    let own = if (packageDir(u) == "") { rootPackage(source, members) } else { source.directory(packageDir(u)) }
+    withOutputs(if (u.external) { widened } else { widened.withMountedDirectory(u.dir, own) }, u, outs)
+  }
+
+  # A unit's file name without its extension: what names its marks.
+  let unitID(u: RustUnit!): String! {
+    let segments = u.script.trimSuffix(".sh").split("/")
+    segments[segments.length - 1]!
+  }
+
+  # Building units
+
+  # Visit dependents first to find the selected packages' transitive inputs.
+  # Return those units in Cargo's dependency-first order for execution.
+  let requiredUnits(plan: RustPlan!, packages: [String!]!): [RustUnit!]! {
+    if (packages.isEmpty) {
+      plan.units
+    } else {
+      let empty: [RustUnit!]! = []
+      let required: [RustUnit!]! = []
+      let outputs: [String!]! = []
+      plan.units.reduce(empty) { reversed, u => [u] + reversed }.each { u =>
+        if (packages.contains(u.package) or outputs.contains(u.out)) {
+          required = [u] + required
+          u.deps.each { dep => if (!outputs.contains(dep)) { outputs += [dep] } }
+        }
+      }
+      required
+    }
+  }
+
+  # Integration tests launch workspace binaries through Cargo's published
+  # paths (CARGO_BIN_EXE_*). A missing input marker defers the run until the
+  # planner has added the required package.
+  let testTarget(runner: Container!, u: RustUnit!, plan: RustPlan!, outs: Map[Directory!]!): TestTarget! {
+    let prepared = if (u.kind == "doctest") {
+      runner
+    } else {
+      let withBinary = runner.withMountedDirectory(u.out, outs.get(u.out)!)
+      plan.units.filter { other => u.deps.contains(other.out) }.reduce(withBinary) { mounted, other =>
+        let dep = outs.get(other.out)!
+        other.finals.reduce(mounted) { published, pair =>
+          published.withMountedFile(pair[0]!, dep.file(pair[1]!) rescue dep.file(".outside"))
+        }
+      }
+    }
+    TestTarget(package: u.package, id: unitID(u), runner: prepared,
+      command: ["bash", "/w/run.sh", u.package, u.kind, u.script, u.out] + u.deps)
+  }
+
+  # Outputs feed dependent units. Marks force compilation; each package's
+  # test results can be evaluated after preparation succeeds.
+  let buildUnits(
+    built: Container!,
+    plan: RustPlan!,
+    source: Directory!,
+    base: Directory,
+    changed: [String!]!,
+    run: Boolean!,
+    extras: Map[[String!]!]!,
+    tolerate: Boolean!,
+    only: [String!]!,
+  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, report: Directory!, reported: Boolean!}}! {
+    let members = memberDirs(plan)
+    let noExtras: [String!]! = []
+    let lenient = if (tolerate) { "1" } else { "0" }
+
+    # One archive per package of the base tree, keyed by content: the same
+    # package in two commits is the same input.
+    let noPacks: Map[File!]! = [:]
+    let packs: Map[File!]! = if (base == null) {
+      noPacks
+    } else {
+      let made = exec(toolchain.withMountedDirectory("/in", base), ["sh", "/w/pack.sh"] + members).directory("/packs")
+      members.reduce(noPacks.with("", made.file("pack.tar").sync(keyByContent: true))) { all, member =>
+        all.with(member, made.file(member + "/pack.tar").sync(keyByContent: true))
+      }
+    }
+
+    let none: Map[Directory!]! = [:]
+    let outs: Map[Directory!]! = none
+    let tests: [TestTarget!]! = []
+    let baseOuts: Map[Directory!]! = none
+    let dirty: [String!]! = []
+    let marks: Directory! = directory
+    let report: Directory! = directory
+    let reported: Boolean! = false
+    requiredUnits(plan, only).each { u =>
+      let id = unitID(u)
+      let reads = extras.get(packageDir(u)) ?? noExtras
+      if (u.kind != "doctest") {
+        # Changed: one of its own files, any file when it reads from other
+        # packages, or a unit it depends on.
+        let sourceChanged = !u.external and (unitChanged(u, members, changed) or (!reads.isEmpty and !changed.isEmpty))
+        let isDirty = base == null or sourceChanged or u.deps.any { dep => dirty.contains(dep) }
+        if (isDirty) { dirty += [u.out] }
+
+        # A registry crate that depends on workspace crates is built like one
+        # of them, but never incrementally: its source does not change.
+        let incremental = if (base == null or u.external) { "0" } else { "1" }
+
+        # HEAD may itself be broken. Retain its exit status so an edit that
+        # repairs the compiler error can still build from the working tree.
+        let seed: Container = if (base == null) {
+          null
+        } else {
+          let sourced = if (u.external) { built } else {
+            withExtras(built, base, members, reads).withMountedFile("/view/base.tar", packs.get(packageDir(u))!)
+          }
+          let unpackAt = if (u.external) { "" } else { u.dir }
+          exec(withOutputs(sourced, u, baseOuts), ["bash", "/w/unit.sh", u.script, "tolerant", incremental, lenient, unpackAt, u.dir] + u.deps)
+        }
+        if (seed != null) { baseOuts = baseOuts.with(u.out, seed!.directory(u.out)) }
+
+        let compiled = if (isDirty) {
+          let sourced = unitContainer(built, u, source, members, reads, outs)
+          let seeded = if (seed != null and !u.external) { sourced.withMountedDirectory("/incr", seed!.directory("/incr")) } else { sourced }
+          exec(seeded, ["bash", "/w/unit.sh", u.script, "strict", incremental, lenient, "", u.dir] + u.deps)
+        } else {
+          seed!
+        }
+        outs = outs.with(u.out, compiled.directory(u.out))
+        if (isDirty) { marks = marks.withFile("unit-" + id, compiled.file("/res/done")) }
+        marks = marks.withDirectory(".", compiled.directory("/res/out"))
+        report = report.withDirectory(id, compiled.directory("/res"))
+        reported = true
+      }
+
+      if (run and (only.isEmpty or only.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")) {
+        let runner = unitContainer(built, u, source, members, reads, outs)
+        tests += [testTarget(runner, u, plan, outs)]
+      }
+    }
+    {{outs: outs, marks: marks, tests: tests, report: report, reported: reported}}
+  }
+
+  # Reads outside a unit's package
+
+  # A unit is given its own package and nothing else of the workspace, so a
+  # read outside it (include!, #[path], a symlink) has to be declared. The
+  # packages a unit reads from are its extras, keyed by its package directory.
+
+  # A path with its "." and ".." segments resolved.
+  let normalized(segments: [String!]!): [String!]! {
+    let none: [String!]! = []
+    segments.reduce(none) { resolved, segment =>
+      if (segment == "" or segment == ".") {
+        resolved
+      } else if (segment == "..") {
+        if (resolved.length == 0) { resolved } else { resolved.takeFirst(resolved.length - 1) }
+      } else {
+        resolved + [segment]
+      }
+    }
+  }
+
+  # extras with package `from` added to what package `reader` reads from
+  # ("." names the root package).
+  let withExtra(extras: Map[[String!]!]!, reader: String!, from: String!): Map[[String!]!]! {
+    let none: [String!]! = []
+    let key = if (reader == ".") { "" } else { reader }
+    let have = extras.get(key) ?? none
+    if (from == reader or have.contains(from)) { extras } else { extras.with(key, have + [from]) }
+  }
+
+  # What is known before anything is compiled: where the workspace's symlinks
+  # lead (recorded by the plan layer), and one search of the Rust sources for
+  # include!, include_str!, include_bytes! and #[path], keeping the quoted
+  # paths that climb out of their directory. A path that starts with "/" is
+  # taken from the package directory, as in
+  # concat!(env!("CARGO_MANIFEST_DIR"), "/../README.md"); any other from the
+  # file's own directory. A path the text does not spell out is found when
+  # the unit is compiled (settledUnits).
+  let declaredExtras(source: Directory!, members: [String!]!, links: String!): Map[[String!]!]! {
+    let none: [String!]! = []
+    let empty: Map[[String!]!]! = [:]
+    let linked = links.split("\n").reduce(empty) { extras, line =>
+      let parts = line.split("\t")
+      if (parts.length == 2) { withExtra(extras, owner(parts[0]!, members), owner(parts[1]!, members)) } else { extras }
+    }
+    source.search(pattern: "include(_str|_bytes)?!|#\\[path", globs: ["*.rs"]).{{filePath, matchedLines}}.reduce(linked) { found, hit =>
+      let reader = owner(hit.filePath, members)
+      let fileSegments = hit.filePath.split("/")
+      let fileDir = fileSegments.takeFirst(fileSegments.length - 1)
+      let packageSegments = if (reader == ".") { none } else { reader.split("/") }
+      hit.matchedLines.split("\"").reduce(found) { extras, piece =>
+        if (piece.split("../").length > 1 and piece.split(" ").length == 1) {
+          let start = if (piece.hasPrefix("/")) { packageSegments } else { fileDir }
+          withExtra(extras, reader, owner(normalized(start + piece.split("/")).join("/"), members))
+        } else {
+          extras
+        }
+      }
+    }
+  }
+
+  # Build the units until none reads outside the inputs it was given. Each
+  # round builds everything it can; a unit that read a path outside its
+  # package and its extras fails by naming it (unit.sh records the path), and
+  # gets the owning package as an extra for the next round. A round that finds
+  # nothing new is final, and reports such a read as the compiler's own error:
+  # the file is missing from the project itself.
+  let settledUnits(
+    built: Container!,
+    plan: RustPlan!,
+    source: Directory!,
+    base: Directory,
+    changed: [String!]!,
+    run: Boolean!,
+    extras: Map[[String!]!]!,
+    tolerate: Boolean!,
+    only: [String!]!,
+  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, report: Directory!, reported: Boolean!}}! {
+    let result = buildUnits(built, plan, source, base, changed, run, extras, tolerate, only)
+    let found = if (tolerate) { result.marks.glob("outside-*") } else { [] }
+    if (found.length == 0) {
+      result
+    } else {
+      let members = memberDirs(plan)
+      let none: [String!]! = []
+      let next: Map[[String!]!]! = extras
+      let grew: Boolean! = false
+      found.each { name =>
+        result.marks.file(name).contents.split("\n").each { line =>
+          let parts = line.split("\t")
+          if (parts.length == 2) {
+            let key = parts[0]!.trimPrefix("/")
+            let before = (next.get(key) ?? none).length
+            next = withExtra(next, if (key == "") { "." } else { key }, owner(parts[1]!, members))
+            if ((next.get(key) ?? none).length != before) { grew = true }
+          }
+        }
+      }
+      settledUnits(built, plan, source, base, changed, run, next, grew, only)
+    }
+  }
+
+  # Actions
+
+  # An action built per unit: the plan, each unit's output, and the marks
+  # whose sync runs it all, including the report of every unit's diagnostics.
+  let unitsOf(
+    run: Boolean!,
+    only: [String!]! = [],
+  ): {{plan: RustPlan!, outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!}}! {
+    let plan: RustPlan! = JSON.decode(built.file("/rec/" + kind + "/plan.json").contents)
+    let changed: [String!]! = if (base == null) { [] } else { changedPaths(source, base) }
+    let links = built.file("/rec/" + kind + "/links").contents
+    let result = settledUnits(built, plan, source, base, changed, run, declaredExtras(source, memberDirs(plan), links), true, only)
+    # One step prints what the compiler said about every unit, cached or
+    # not, and fails if one failed, or warned when warnings are denied.
+    let deny = if (denyWarnings) { "1" } else { "0" }
+    let marks = if (result.reported) {
+      result.marks.withFile("report", exec(built.withMountedDirectory("/report", result.report), ["sh", "/w/report.sh", deny]).file("/res/done"))
+    } else {
+      result.marks
+    }
+    {{plan: plan, outs: result.outs, marks: marks, tests: result.tests}}
+  }
+
+  # The artifacts Cargo publishes, gathered from the units that make them.
+  pub artifacts: Directory! {
+    let units = unitsOf(false)
+    units.marks.sync
+    let finals: Directory! = directory
+    let found: Boolean! = false
+    units.plan.units.each { u =>
+      u.finals.each { pair =>
+        finals = finals.withFile(pair[0]!.trimPrefix("/t/"), (units.outs.get(u.out) ?? directory).file(pair[1]!))
+        found = true
+      }
+    }
+    assert("Cargo reported no workspace final artifacts") { found }
+    finals
+  }
+
+  pub validate: Void {
+    unitsOf(false).marks.sync
+    null
+  }
+
+  let testSet(packages: [String!]!): PreparedTests! {
+    let result = unitsOf(true, packages)
+    result.marks.sync
+    PreparedTests(targets: result.tests)
+  }
+
+  pub prepareTests(packages: [String!]!): PreparedTests! {
+    if (packages.length > 1) {
+      testSet(packages) rescue PreparedTests(retryIndividually: true, targets: [])
+    } else {
+      testSet(packages)
+    }
+  }
+}
+
+type TestTarget {
+  let package: String!
+  let id: String!
+  let runner: Container!
+  let command: [String!]!
+}
+
+type PreparedTests {
+  retryIndividually: Boolean! = false
+  let targets: [TestTarget!]!
+
+  pub run(package: String = null): Void {
+    targets.filter { target => package == null or target.package == package }.reduce(directory) { results, target =>
+      let ran = target.runner.withExec(target.command, disableDaggerInDagger: true, noInit: true)
+      results.withFile(target.id, ran.file("/res/ok"))
+    }.sync
+    null
+  }
+}

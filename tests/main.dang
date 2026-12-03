@@ -40,7 +40,7 @@ type Tests {
   """
   pub smoke(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/smoke.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/smoke.py"]),
   ): Void @check {
     client(repo, "smoke")
       .withExec(["sh", "-c", "exec python3 /module/tests/smoke.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/smoke 2>&1"])
@@ -55,7 +55,7 @@ type Tests {
   """
   pub soundness(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/soundness.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/soundness.py"]),
   ): Void @check {
     client(repo, "soundness")
       .withExec(["sh", "-c", "exec python3 /module/tests/soundness.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/soundness --steps 25 2>&1"])
@@ -70,7 +70,7 @@ type Tests {
   """
   pub impact(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/impact.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!dang.toml", "!scripts", "!scripts/**", "!tests", "!tests/impact.py"]),
   ): Void @check {
     client(repo, "impact")
       .withExec(["sh", "-c", "exec python3 /module/tests/impact.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/impact 2>&1"])
