@@ -4,68 +4,85 @@ Start with the command you run after an edit. A developer with a warm Cargo
 target directory, an empty engine, and a CI runner with a restored cache
 start with different amounts of work already done.
 
-## Current implementation on ripgrep
+## Local edits on ripgrep
 
-December 2, 2026. One round on a shared Linux/amd64 host with eight logical
-CPUs, Dagger CLI and engine v1.0.0-beta.31, Rust 1.100.1. Other builds ran on
-the host. The chart compares local commands after edits. The table also records first invocations and unchanged inputs as cache controls. Each cell is **Dagger / Cargo in seconds** for the same source.
-Dagger includes the whole CLI invocation. Cargo is timed inside the same
-Rust image, excluding Docker CLI startup. The Rust image was already present.
-[54 individual observations](../bench/results/2026-12-02/ripgrep/observations.json) · [Revision, image digest and module file hashes](../bench/results/2026-12-02/ripgrep/summary.json)
+Module `b04461e`, December 2, 2026. One round on a shared Linux/amd64 host
+with eight logical CPUs, Dagger v1.0.0-beta.31 and Rust 1.100.1. Each cell
+is **Dagger / Cargo in seconds**. Dagger includes the full CLI invocation.
+Cargo is timed inside the same Rust image, excluding Docker CLI startup.
+[Current chart](benchmark.svg) · [54 observations](../bench/results/2026-12-02/scoped-ripgrep/observations.json) · [Revisions, images and module hashes](../bench/results/2026-12-02/scoped-ripgrep/summary.json)
 
-| Command | First invocation | Same input again | After an edit to the top crate |
+| Command | First invocation | Unchanged cache control | After a top-crate edit |
 |---|---:|---:|---:|
-| Build | 42.86 / 25.46 | 1.27 / 0.12 | 3.62 / 1.40 |
-| Workspace tests | 61.87 / 35.35 | 1.77 / 12.04 | 15.15 / 14.34 |
-| Type-check | 15.50 / 10.72 | 1.02 / 0.12 | 3.28 / 0.46 |
-| Clippy | 11.39 / 3.26 | 0.97 / 0.19 | 3.47 / 0.70 |
-| Format check | 2.78 / 0.83 | 0.82 / 0.76 | 1.52 / 0.76 |
+| Build | 39.30 / 17.74 | 1.12 / 0.08 | 2.57 / 1.16 |
+| Workspace tests | 49.14 / 22.52 | 1.57 / 7.52 | 7.34 / 7.91 |
+| Type-check | 11.76 / 5.64 | 0.67 / 0.05 | 1.57 / 0.23 |
+| Clippy | 4.32 / 1.66 | 0.72 / 0.09 | 1.52 / 0.34 |
+| Format check | 1.47 / 0.50 | 0.66 / 0.44 | 0.97 / 0.38 |
 
-Only the first **build** started with empty build caches. It used regular
-`artifacts` and Cargo with incremental compilation off. The two other build
-cells compare `dev-artifacts` with incremental Cargo. The first workspace
-test followed builds. Type-checking, Clippy and formatting followed tests.
-Every build finished inside the engine with `sync`. Exporting a binary also
-takes time to copy its bytes to the host.
+Only the first build started with empty build caches. It used regular
+`artifacts` and Cargo with incremental compilation off. Build edits used
+`dev-artifacts` and incremental Cargo. Builds finished inside the engine
+with `sync`. The first tests followed builds, and type-check, Clippy and fmt
+followed tests. The source edits add a private function.
 
-### What a developer waits for
+| Local developer action | Dagger / Cargo |
+|---|---:|
+| Build after editing a shared crate | 3.78 / 1.08 |
+| Build after editing the README | 4.08 / 1.83 |
+| Build after committing the edits | 10.20 / 0.07 |
+| Switch from the workspace to only the ripgrep package after another edit | 46.56 / 2.75 |
+| Report an injected assertion in that package | 4.33 / 1.70 |
+| Verify its repair | 7.39 / 3.14 |
 
-| Change and command | Dagger | Cargo |
-|---|---:|---:|
-| Edit a shared crate, then build incrementally | 5.19 s | 2.08 s |
-| Edit the README, then build incrementally | 5.93 s | 1.34 s |
-| Commit the edits, then build incrementally | 12.29 s | 0.26 s |
-| Edit the top crate, then test only its package | 12.35 s | 7.37 s |
-| Introduce a failing assertion, then test that package | 12.59 s | 2.06 s |
-| Repair the assertion, then test that package | 12.95 s | 5.17 s |
+**Switching selection is expensive here.** The first test of just the
+`ripgrep` application after workspace tests took 46.56 s, including 45.8 s
+inside its package check. Cargo took 2.75 s. Selecting a subset gives
+Cargo a different plan and can change dependency features. This run
+recorded no breakdown of the 45.8 s. The earlier revision took 12.35 s
+on a different shared-host run. [Earlier observations](../bench/results/2026-12-02/ripgrep/observations.json)
 
-The build edits add a private function in the selected crate. The red and
-green test cases check the intended panic and its repair on both tools.
+### Did planning only the selected packages help?
+
+We broke the existing `glob::tests::matchrec6` test through the public
+matcher and repaired it with fresh source bytes. Both Dagger versions and
+Cargo had to report the same failed assertion. Each Dagger version had its
+own engine, and their order alternated. These medians cover three independent
+rounds with warm results at edit time.
+
+| Test only globset | Previous module (`6197c34`) | Selected-package planning (`b04461e`) | Cargo |
+|---|---:|---:|---:|
+| Report the regression | 5.18 s | 3.94 s | 1.96 s |
+| Verify the repair | 4.24 s | 2.92 s | 1.38 s |
+
+The new module finished sooner on both edits in all three pairs. The change
+also preserves Cargo’s package-specific feature selection. A regression
+test covers a feature enabled by an unselected sibling. When the first
+round widened the selection to workspace tests, the failing edit took
+26.34 s on the new module and 8.04 s on the previous one. The repair took
+7.19 s and 7.39 s. This single full-workspace pair does not establish a
+workspace-wide improvement.
+[First paired round and all scopes](../bench/results/2026-12-02/selected-plan/observations.json) · [Two additional package rounds](../bench/results/2026-12-02/scoped-repeat/observations.json)
 
 ### What changes on a CI runner?
 
-Imagine a pull request against a previously tested commit. The Dagger engine
-still has the compiled crates and passing test results from that commit. In
-this benchmark Cargo restores compiled third-party dependencies, drops the
-workspace packages' outputs with `cargo clean -p`, and builds with
-`CARGO_INCREMENTAL=0`. Both tools run the workspace tests after the same
-edit. This models one CI cache configuration. Keeping the full Cargo target
-directory gives the local comparison above.
+Both tools start from a tested base commit. The Dagger engine keeps the
+compiled crates and passing tests. Cargo keeps third-party outputs, drops
+workspace outputs with `cargo clean -p` and runs with `CARGO_INCREMENTAL=0`.
+This models one CI restore policy. A laptop with a full Cargo target
+directory should use the local edit rows.
 
-| Pull request edit | Dagger workspace tests | Cargo workspace tests |
-|---|---:|---:|
-| Top crate | 10.69 s | 24.85 s |
-| Shared crate | 17.15 s | 27.03 s |
+| Pull request edit | Dagger / Cargo workspace tests |
+|---|---:|
+| Top crate | 7.45 / 18.97 |
+| Shared crate | 40.24 / 18.81 |
 
 ## Where the extra time goes
 
-For a subsecond feedback target, the native command tells us which work
-already fits the budget. On the measured ripgrep edit, Cargo's type-check
-took 0.46 s, Clippy 0.70 s, and formatting 0.76 s. Dagger added 2.82 s,
-2.77 s and 0.76 s respectively. These differences include all work from the
-CLI through the engine and the tools. The timings alone cannot assign the
-difference to startup. The module runs `cargo fmt --all -- --check` on the
-whole workspace on a visible edit.
+In the current ripgrep sample, Cargo's type-check took 0.23 s, Clippy
+0.34 s and formatting 0.38 s. Dagger took 1.57 s, 1.52 s and 0.97 s.
+These end-to-end numbers include the tools and dispatch. The traces below
+were collected on the previous implementation, before package-scoped planning.
 
 In a separate development-build trace, connecting took 0.4 s, loading the
 workspace took 0.7 s and evaluating `dev-artifacts` took 4.2 s. The whole
@@ -107,9 +124,9 @@ This measured native builds and excluded snapshot copying. It gives little
 reason to expect that changing the seed alone would close the gap on this
 workload. [All 36 builds](../bench/results/2026-12-02/compiler-state.json)
 
-### Time to catch a real regression
+### Before the dispatch change
 
-On the same pinned ripgrep revision, the driver changed the glob matcher to
+On module `6197c34` and the same pinned ripgrep revision, the driver changed the glob matcher to
 reject an empty path. The existing `glob::tests::matchrec6` assertion
 caught it. The repair used different source bytes from the starting version.
 Each scope had its own edit. These are whole-command times in a separate
@@ -144,6 +161,51 @@ direction of the difference between them varied across edits. The first
 Cargo package edit also took 20.87 s on this shared host. More independent
 rounds would be needed to isolate the cost of the compiler module.
 [All 18 timings](../bench/results/2026-12-02/test-preparation/observations.json)
+
+## Cargo, Dagger, Bazel and Buck2 on the same edit
+
+This is a small test of the time each tool adds around Rust. We took one
+dependency-free library and its four real tests from Codex, placed identical
+source in four standalone projects, and used Rust 1.99.1 throughout.
+Each tool warmed its local build results first. On each edit all four tools
+saw the same bytes. We changed how the library formats milliseconds, checked
+for the same failed assertion, then repaired it with fresh source. The
+runner rotated tool order across four rounds on a shared host.
+
+| Whole local command | Report the broken assertion | Verify the repair |
+|---|---:|---:|
+| Cargo | 0.22 s | 0.17 s |
+| Buck2 | 0.37 s | 0.42 s |
+| Bazel | 0.54 s | 0.52 s |
+| Dagger | 1.32 s | 1.39 s |
+
+Values are medians. The Dagger trace on this Rust version used the module’s
+single Cargo command fallback. Replaying the planner showed why: Rust 1.99.1 gave the test compiler the shared directory `/t/debug/deps`. The module currently requires a separate output directory per compiler invocation. In one failing round, the engine reported
+0.3 s for the Cargo step and the client took 1.17 s end to end. The Rust
+harness reported 0.00 s executing the four tests. That makes this an
+example where getting the result back to the user is a large part of the
+wait. The larger ripgrep benchmark exercises the per-crate implementation.
+The tools used their own default compilation and linking settings.
+[All 32 observations](../bench/results/2026-12-02/elapsed/observations.json) · [Source revision, build rules, commands and exact edits](../bench/results/2026-12-02/elapsed/workload.json)
+
+## Which edits trigger work?
+
+We ran build, type-check, Clippy, fmt and tests together on pinned ripgrep,
+fd and serde checkouts using the same module snapshot. All 20 baseline and
+edit cases passed. The trace confirmed all five checks and, on each Rust
+edit, the edited target’s compilation, its package tests and formatting.
+
+| Edit | ripgrep | fd | serde |
+|---|---|---|---|
+| Unchanged, or an ignored file in `target/` | No native steps | No native steps | No native steps |
+| Root README or unrelated root text file | Root package tests reran | Package tests reran | All five packages’ tests reran |
+| Top crate source | Only ripgrep’s tests reran | Only fd’s tests reran | All five packages’ tests reran |
+| Shared crate source | Seven packages’ tests reran. globset stayed cached | Single-package project | All five packages’ tests reran |
+
+The raw traces distinguish build, type-check, Clippy, formatting, planning
+and test execution. Serde shows where the input boundary is still too
+broad. The stricter four-crate fixture checks exact invalidation sets.
+[All edit outcomes, paths, revisions and executed targets](../bench/results/2026-12-02/invalidation.json)
 
 ## Earlier five-project comparison
 
@@ -197,6 +259,7 @@ rounds. It records exit codes, validates expected failures, and keeps logs.
 
 ```sh
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/rust-bench --only ripgrep --rounds 3
+python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/glob-ab --globset-loop --globset-package-only --rounds 3 --compare-module /path/to/baseline-module
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/cold-tests --only ripgrep --test-preparation
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/codex-history --history codex --actions fmt
 python3 bench/figure.py /tmp/rust-bench/summary.json /tmp/rust-bench/chart.svg
@@ -205,4 +268,4 @@ python3 bench/figure.py /tmp/rust-bench/summary.json /tmp/rust-bench/chart.svg
 The next performance experiments target the planning pass, the wait for
 upstream compiler metadata, and selection of affected checks. Each should
 be measured on a changed tree and must preserve failure reporting and cache
-invalidation. [Implementation roadmap](../README.md#roadmap)
+invalidation. [Implementation roadmap](development.md#roadmap)

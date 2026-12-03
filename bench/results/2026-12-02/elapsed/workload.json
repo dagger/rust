@@ -1,0 +1,39 @@
+{
+  "repository": "https://github.com/openai/codex",
+  "revision": "40c425a380d5bf66808036a7c075934766c06dc2",
+  "path": "codex-rs/utils/elapsed/src/lib.rs",
+  "scope": "One standalone Rust library with its four upstream unit tests. Each tool used its own local checkout and warm caches. Native tool defaults for compiler flags and linkers. Shared Linux/amd64 host.",
+  "versions": {
+    "rust": "1.99.1",
+    "dagger": "v1.0.0-beta.31",
+    "dagger_module": "6197c34",
+    "bazel": "9.3.3",
+    "rules_rust": "0.74.0",
+    "buck2": "2026-12-01"
+  },
+  "commands": {
+    "cargo": "cargo test --locked --lib",
+    "dagger": "dagger check --rust --rust-crate=codex-utils-elapsed",
+    "bazel": "bazel test //:elapsed_test --test_output=errors",
+    "buck2": "buck2 test //:elapsed-test"
+  },
+  "fixtures": {
+    "cargo": {
+      "Cargo.toml": "[package]\nname=\"codex-utils-elapsed\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[lib]\npath=\"lib.rs\"\ndoctest=false\n",
+      "rust-toolchain.toml": "[toolchain]\nchannel=\"1.99.1\"\n"
+    },
+    "bazel": {
+      "MODULE.bazel": "bazel_dep(name = \"rules_rust\", version = \"0.74.0\")\nrust = use_extension(\"@rules_rust//rust:extensions.bzl\", \"rust\")\nrust.toolchain(edition = \"2024\", versions = [\"1.99.1\"])\nuse_repo(rust, \"rust_toolchains\")\nregister_toolchains(\"@rust_toolchains//:all\")\n",
+      "BUILD.bazel": "load(\"@rules_rust//rust:defs.bzl\", \"rust_test\")\nrust_test(name=\"elapsed_test\", crate_name=\"codex_utils_elapsed\", crate_root=\"lib.rs\", srcs=[\"lib.rs\"], edition=\"2024\")\n"
+    },
+    "buck2": {
+      "BUCK": "rust_test(\n    name = \"elapsed-test\",\n    crate = \"codex_utils_elapsed\",\n    crate_root = \"lib.rs\",\n    srcs = [\"lib.rs\"],\n    edition = \"2024\",\n)\n"
+    }
+  },
+  "baseline": "Prime each tool, then break and repair the formatter once, before the four timed rounds. An edit is written before each command. Elapsed time includes the CLI through exit. Timed tools run one at a time. Other workloads ran on this host.",
+  "order": "Rotate [cargo, dagger, bazel, buck2] left by the zero-based round for the failing edit, reverse that order for the repair.",
+  "original": "format!(\"{millis}ms\")",
+  "regression": "Replace original with format!(\"{millis}tickN\"), where N is the zero-based round. Require a failing exit and tests::test_format_duration_subsecond with 250tickN.",
+  "repair": "Replace original with { let value_N = millis; format!(\"{value_N}ms\") }. Require success.",
+  "buck_toolchain": "buck2 init with the official bundled prelude and its system demo toolchains, with the system C++ linker set to g++."
+}
