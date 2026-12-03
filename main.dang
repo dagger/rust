@@ -72,8 +72,11 @@ type Rust {
 
   # The Cargo command of a kind of action: build, check, clippy, or test
   # (which compiles here and runs in steps of its own).
-  let cargoCommand(kind: String!): [String!]! {
-    if (kind == "test") { ["test", "--no-run"] + cargoFlags } else { [kind] + cargoFlags }
+  let cargoCommand(kind: String!, packages: [String!]!): [String!]! {
+    let flags = if (packages.isEmpty) { cargoFlags } else {
+      packages.reduce(cargoFlags.filter { flag => flag != "--workspace" }) { args, name => args + ["--package", name] }
+    }
+    if (kind == "test") { ["test", "--no-run"] + flags } else { [kind] + flags }
   }
 
   # Toolchain
@@ -156,11 +159,11 @@ type Rust {
 
   # Share dependency outputs across actions: build -> test and build -> check
   # -> clippy. Only manifests and Rust file names enter this layer.
-  let dependencyLayer(source: Directory!, kind: String!): Container! {
+  let dependencyLayer(source: Directory!, kind: String!, packages: [String!]! = []): Container! {
     let below = if (kind == "test" or kind == "check") {
-      dependencyLayer(source, "build")
+      dependencyLayer(source, "build", packages)
     } else if (kind == "clippy") {
-      dependencyLayer(source, "check")
+      dependencyLayer(source, "check", packages)
     } else {
       projectToolchain(source, ["clippy"])
         .withWorkdir("/src")
@@ -169,7 +172,7 @@ type Rust {
     # A recording on stubs may fail. Planning retries with build scripts and
     # data files before deciding whether this workspace needs ordinary Cargo.
     let stubbed = exec(below.withDirectory("/src", manifests(source)), ["sh", "/w/stub.sh"])
-    exec(stubbed.withEnvVariable("RUSTC_WRAPPER", "/w/record.sh").withEnvVariable("REC", "/rec/" + kind), ["cargo"] + cargoCommand(kind), ReturnType.ANY)
+    exec(stubbed.withEnvVariable("RUSTC_WRAPPER", "/w/record.sh").withEnvVariable("REC", "/rec/" + kind), ["cargo"] + cargoCommand(kind, packages), ReturnType.ANY)
       .withoutEnvVariable("RUSTC_WRAPPER")
       .withoutEnvVariable("REC")
   }
@@ -191,10 +194,10 @@ type Rust {
     }
   }
 
-  let planLayer(source: Directory!, kind: String!): Container! {
-    let deps = dependencyLayer(source, kind)
+  let planLayer(source: Directory!, kind: String!, packages: [String!]! = []): Container! {
+    let deps = dependencyLayer(source, kind, packages)
     let command = ["bash", "/w/plan.sh", kind]
-    let args = cargoCommand(kind)
+    let args = cargoCommand(kind, packages)
     let partial = exec(deps.withMountedDirectory("/view/files", planFiles(source)), command + ["partial"] + args)
     if (partial.directory("/rec/" + kind).exists("needs-source")) {
       exec(deps.withMountedDirectory("/view/files", source), command + ["full"] + args)
@@ -203,8 +206,8 @@ type Rust {
     }
   }
 
-  let planOf(source: Directory!, kind: String!): PlanStatus! {
-    JSON.decode(planLayer(source, kind).file("/rec/" + kind + "/plan.json").contents)
+  let planOf(source: Directory!, kind: String!, packages: [String!]! = []): PlanStatus! {
+    JSON.decode(planLayer(source, kind, packages).file("/rec/" + kind + "/plan.json").contents)
   }
 
   # Where units are compiled: the dependency layer plus the plan's archive,
@@ -212,19 +215,19 @@ type Rust {
   # the same archive (same commands, same build-script output) this container
   # is the same and every unit stays cached. The stubs are gone from it: a
   # unit sees its own package and nothing else of the workspace.
-  let unitBase(source: Directory!, kind: String!): Container! {
-    let archive = planLayer(source, kind).file("/plan.tar").sync(keyByContent: true)
-    exec(dependencyLayer(source, kind).withMountedFile("/view/plan.tar", archive), ["sh", "-c", "tar -xf /view/plan.tar -C / && find /src -type f -name '*.rs' -delete"])
+  let unitBase(source: Directory!, kind: String!, packages: [String!]! = []): Container! {
+    let archive = planLayer(source, kind, packages).file("/plan.tar").sync(keyByContent: true)
+    exec(dependencyLayer(source, kind, packages).withMountedFile("/view/plan.tar", archive), ["sh", "-c", "tar -xf /view/plan.tar -C / && find /src -type f -name '*.rs' -delete"])
       .withoutMount("/view/plan.tar")
   }
 
   # Cargo or the selected toolchain may require the full source tree.
-  let plansPerCrate(source: Directory!, kind: String!): Boolean! {
-    perCrate and ((planOf(source, kind).supported) rescue false)
+  let plansPerCrate(source: Directory!, kind: String!, packages: [String!]! = []): Boolean! {
+    perCrate and ((planOf(source, kind, packages).supported) rescue false)
   }
 
-  let compile(source: Directory!, base: Directory, kind: String!): Compiler! {
-    compiler(toolchain: toolchain, built: unitBase(source, kind), source: source,
+  let compile(source: Directory!, base: Directory, kind: String!, packages: [String!]! = []): Compiler! {
+    compiler(toolchain: toolchain, built: unitBase(source, kind, packages), source: source,
       base: base, kind: kind, denyWarnings: denyWarnings)
   }
 
@@ -261,8 +264,10 @@ type Rust {
 
   let testPackages(ws: Workspace!, packages: [String!]!, package: String = null): Void {
     let source = projectSource(ws)
-    if (plansPerCrate(source, "test")) {
-      let build = compile(source, baseTree(ws), "test")
+    # Preserve the workspace-wide cache key when every package is selected.
+    let scope: [String!]! = if (packages.isEmpty or packages.length == metadata(source).packages.length) { [] } else { packages }
+    if (plansPerCrate(source, "test", scope)) {
+      let build = compile(source, baseTree(ws), "test", scope)
       let results = build.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
         build.prepareTests([package!]).run(package)
