@@ -1,6 +1,4 @@
-# Rust module for Dagger
-
-Bring Dagger’s distributed cache to your Cargo workspace. When you open a
+Use Dagger’s build cache for your Cargo workspace. When you open a
 pull request, CI can reuse crates you built and tests you ran before pushing.
 Point your laptop and CI at the same Dagger cache and neither needs the
 other’s `target/` directory.
@@ -9,9 +7,9 @@ Cargo supplies the build rules. On supported workspaces the module gives
 Dagger a separate compile step for each crate. Independent crates can build
 in parallel, on a local or remote engine.
 
-<img src="docs/demo-check.gif" alt="Running the workspace checks on ripgrep, editing one crate, and running the checks again." width="900">
+<img src="docs/demo-check.gif" alt="A ripgrep matcher edit breaks three package tests. After the fix all 15 workspace checks pass." width="900">
 
-*Watch a ripgrep edit from the terminal. The recording uses an earlier module revision.*
+*Watch a ripgrep edit break a test, fix it, then check the whole workspace. Pauses are shortened.*
 
 ## Try it in your project
 
@@ -69,11 +67,12 @@ could be split across three engines. The benchmarks below used one.
 
 ## How long do you wait after an edit?
 
-In three runs of the ripgrep package example, Dagger reported a failing test
-in a median of **3.94 s**. After the fix, the tests passed in **2.92 s**.
-Cargo with a warm local build directory was quicker on both edits.
+On a single developer machine, the full ripgrep test suite took **7.34 s
+with Dagger and 7.91 s with Cargo** after an edit to the CLI. Building that
+kind of edit took **2.57 s and 1.16 s**. Both tools kept their local build
+results. Here’s the whole run, including the slow first switch to one package.
 
-<img src="docs/globset-feedback.svg" alt="Time to report a failing package test and verify its fix. Dagger took 3.94 and 2.92 seconds. Cargo took 1.96 and 1.38 seconds.">
+<img src="docs/benchmark.svg" alt="Eleven local ripgrep timings covering builds, type-checks, Clippy, formatting, workspace tests, package selection and a failing test and its repair.">
 
 In CI, what the runner can reuse makes a difference. We tested two ripgrep
 changes against a previously tested commit. Dagger kept the engine cache.
@@ -85,7 +84,10 @@ times from one run per edit.
 | Edit the CLI | 7.45 s | 18.97 s |
 | Edit a library used by several crates | 40.24 s | 18.81 s |
 
-[Full benchmarks, including cold builds and package switches](docs/benchmarks.md) · [Five-project chart](docs/benchmark-history.svg)
+The earlier five-project benchmark shows how the edit loop varies across
+Rust projects on one developer machine. [Workloads, current timings and raw data](docs/benchmarks.md)
+
+<img src="docs/benchmark-history.svg" alt="Historical build and test timings on one machine for ripgrep, fd, bat, serde and Tokio.">
 
 <details>
 <summary>How do Cargo, Dagger, Bazel and Buck2 compare on a small edit?</summary>
