@@ -1,0 +1,162 @@
+{
+  "isolated": [
+    {
+      "cargo_seconds": 9.53409861,
+      "dagger_seconds": 28.810594717040658,
+      "package_check_seconds": {
+        "globset": 25.9,
+        "grep": 26.3,
+        "grep-cli": 25.9,
+        "grep-matcher": 26.5,
+        "grep-pcre2": 26.1,
+        "grep-printer": 27.0,
+        "grep-regex": 26.2,
+        "grep-searcher": 28.1,
+        "ignore": 25.9,
+        "ripgrep": 27.7
+      },
+      "round": 0
+    },
+    {
+      "cargo_seconds": 9.374977746,
+      "dagger_seconds": 6.529461424797773,
+      "package_check_seconds": {
+        "globset": 3.7,
+        "grep": 4.0,
+        "grep-cli": 3.7,
+        "grep-matcher": 4.3,
+        "grep-pcre2": 3.9,
+        "grep-printer": 4.9,
+        "grep-regex": 3.9,
+        "grep-searcher": 5.8,
+        "ignore": 3.7,
+        "ripgrep": 5.5
+      },
+      "round": 1
+    },
+    {
+      "cargo_seconds": 9.185498366,
+      "dagger_seconds": 6.485302587971091,
+      "package_check_seconds": {
+        "globset": 3.7,
+        "grep": 4.0,
+        "grep-cli": 3.7,
+        "grep-matcher": 4.3,
+        "grep-pcre2": 3.8,
+        "grep-printer": 4.8,
+        "grep-regex": 3.9,
+        "grep-searcher": 5.8,
+        "ignore": 3.6,
+        "ripgrep": 5.5
+      },
+      "round": 2
+    }
+  ],
+  "traced": [
+    {
+      "cargo_seconds": 9.512859981,
+      "compiler_steps": {
+        "CACHED": 27,
+        "DONE": 18
+      },
+      "dagger_seconds": 6.279644739814103,
+      "plan_steps": {
+        "full": {
+          "seconds": 0.9,
+          "status": "DONE"
+        },
+        "partial": {
+          "seconds": 0.0,
+          "status": "CACHED"
+        }
+      },
+      "round": 0,
+      "test_executables_and_doctest_steps_by_package": {
+        "CACHED": {
+          "globset": 2,
+          "grep-cli": 2,
+          "ignore": 4
+        },
+        "DONE": {
+          "grep": 2,
+          "grep-matcher": 3,
+          "grep-pcre2": 2,
+          "grep-printer": 2,
+          "grep-regex": 2,
+          "grep-searcher": 2,
+          "ripgrep": 2
+        }
+      }
+    },
+    {
+      "cargo_seconds": 9.567482022,
+      "compiler_steps": {
+        "CACHED": 27,
+        "DONE": 18
+      },
+      "dagger_seconds": 6.081436716020107,
+      "plan_steps": {
+        "full": {
+          "seconds": 0.9,
+          "status": "DONE"
+        },
+        "partial": {
+          "seconds": 0.0,
+          "status": "CACHED"
+        }
+      },
+      "round": 1,
+      "test_executables_and_doctest_steps_by_package": {
+        "CACHED": {
+          "globset": 2,
+          "grep-cli": 2,
+          "ignore": 4
+        },
+        "DONE": {
+          "grep": 2,
+          "grep-matcher": 3,
+          "grep-pcre2": 2,
+          "grep-printer": 2,
+          "grep-regex": 2,
+          "grep-searcher": 2,
+          "ripgrep": 2
+        }
+      }
+    },
+    {
+      "cargo_seconds": 9.355263828,
+      "compiler_steps": {
+        "CACHED": 27,
+        "DONE": 18
+      },
+      "dagger_seconds": 6.184027559123933,
+      "plan_steps": {
+        "full": {
+          "seconds": 0.9,
+          "status": "DONE"
+        },
+        "partial": {
+          "seconds": 0.0,
+          "status": "CACHED"
+        }
+      },
+      "round": 2,
+      "test_executables_and_doctest_steps_by_package": {
+        "CACHED": {
+          "globset": 2,
+          "grep-cli": 2,
+          "ignore": 4
+        },
+        "DONE": {
+          "grep": 2,
+          "grep-matcher": 3,
+          "grep-pcre2": 2,
+          "grep-printer": 2,
+          "grep-regex": 2,
+          "grep-searcher": 2,
+          "ripgrep": 2
+        }
+      }
+    }
+  ]
+}

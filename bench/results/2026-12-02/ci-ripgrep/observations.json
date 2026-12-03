@@ -1,0 +1,110 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "dagger check test",
+    "seconds": 6.386446841061115,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 14.049439578,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "dagger check test",
+    "seconds": 28.810594717040658,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 9.53409861,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "dagger check test",
+    "seconds": 4.378656899090856,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 9.767657234,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "dagger check test",
+    "seconds": 6.529461424797773,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 9.374977746,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "dagger check test",
+    "seconds": 4.373774036765099,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "ci: top crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 9.366140848,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "dagger check test",
+    "seconds": 6.485302587971091,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "ci: inner crate changed",
+    "tool": "cargo, dependencies cached",
+    "seconds": 9.185498366,
+    "exit_code": 0,
+    "ok": true
+  }
+]

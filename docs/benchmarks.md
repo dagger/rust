@@ -51,16 +51,24 @@ median wait across three rounds for each tool.
 We started with a tested commit and changed one file. Dagger kept the
 engine cache. For Cargo we restored third-party dependencies, cleared
 workspace outputs with `cargo clean -p`, and disabled incremental compilation.
-Both tools then ran the whole workspace test suite on one machine.
+Both tools then ran the whole workspace test suite on one machine. Each
+round started with a fresh engine and Cargo container at the pinned
+ripgrep commit. Each pair below is Dagger / Cargo in seconds.
 
-| Pull request edit | Dagger | Cargo |
-|---|---:|---:|
-| Change the CLI | 7.45 s | 18.97 s |
-| Change the shared matcher library | 40.24 s | 18.81 s |
+| Pull request edit | Round 1 | Round 2 | Round 3 | Median |
+|---|---:|---:|---:|---:|
+| Change the CLI | 6.39 / 14.05 | 4.38 / 9.77 | 4.37 / 9.37 | 4.38 / 9.77 |
+| Change the shared matcher library | 28.81 / 9.53 | 6.53 / 9.37 | 6.49 / 9.19 | 6.53 / 9.37 |
 
-The original run measured each edit once. The matcher edit reached seven
-packages in a separate invalidation test. A change at the CLI reaches
-only the application. [CI timings](../bench/results/2026-12-02/scoped-ripgrep/observations.json) · [Which edits trigger work?](benchmark-notes.md#which-edits-trigger-work)
+The first round’s shared-library edit took about three times as long with
+Dagger. Two subsequent rounds finished sooner than Cargo. Three separate
+traces confirm that Dagger reused the tests for the three independent
+packages. The cause of the long wait in round one is still open.
+[12 timings](../bench/results/2026-12-02/ci-ripgrep/observations.json) · [Revisions and setup](../bench/results/2026-12-02/ci-ripgrep/summary.json) · [What the package timers include](benchmark-notes.md#why-can-a-cached-test-show-a-long-wait)
+
+In the earlier full benchmark, after the driver had committed its previous
+edits, the CLI edit took 7.45 / 18.97 s and the shared-library edit took
+40.24 / 18.81 s. [Original observations](../bench/results/2026-12-02/scoped-ripgrep/observations.json)
 
 ## Earlier five-project comparison
 
