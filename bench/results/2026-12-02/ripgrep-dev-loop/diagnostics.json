@@ -1,0 +1,1298 @@
+{
+  "units": "wall seconds after CLI start. Overlapping windows are not additive.",
+  "rounds": [
+    {
+      "after a commit": {
+        "check out HEAD": {
+          "execs": 1,
+          "first_start": 0.271,
+          "last_end": 0.302
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 0.389,
+          "last_end": 0.419
+        },
+        "compile tolerant": {
+          "execs": 7,
+          "first_start": 0.485,
+          "last_end": 3.742
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 3.777,
+          "last_end": 3.8
+        },
+        "targets": {
+          "compile tolerant": {
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 0.485,
+              "end": 0.608
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 0.618,
+              "end": 0.976
+            },
+            "grep_pcre2-0d6830a5304187e5.sh": {
+              "start": 0.618,
+              "end": 0.772
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 0.618,
+              "end": 0.975
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 0.988,
+              "end": 1.519
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 1.532,
+              "end": 1.572
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 1.587,
+              "end": 3.742
+            }
+          }
+        }
+      },
+      "tests: one package": {
+        "cargo test --no-run --locked --package ripgrep": {
+          "execs": 1,
+          "first_start": 0.276,
+          "last_end": 6.346
+        },
+        "plan partial": {
+          "execs": 1,
+          "first_start": 6.364,
+          "last_end": 6.589
+        },
+        "plan full": {
+          "execs": 1,
+          "first_start": 6.603,
+          "last_end": 7.19
+        },
+        "unpack plan": {
+          "execs": 1,
+          "first_start": 7.305,
+          "last_end": 7.323
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 7.364,
+          "last_end": 7.394
+        },
+        "compile tolerant": {
+          "execs": 11,
+          "first_start": 7.465,
+          "last_end": 14.133
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 11.462,
+          "last_end": 14.653
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 14.695,
+          "last_end": 14.721
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 14.902,
+          "last_end": 15.842
+        },
+        "targets": {
+          "compile tolerant": {
+            "globset-697c8522f6de3484.sh": {
+              "start": 7.465,
+              "end": 8.104
+            },
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 7.466,
+              "end": 7.601
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 7.611,
+              "end": 8.051
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 7.611,
+              "end": 8.031
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 8.046,
+              "end": 8.691
+            },
+            "ignore-3a5a00f9d5cc535c.sh": {
+              "start": 8.114,
+              "end": 9.382
+            },
+            "grep_cli-544d40a68b927428.sh": {
+              "start": 8.114,
+              "end": 8.489
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 8.708,
+              "end": 8.749
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 9.399,
+              "end": 11.875
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 9.399,
+              "end": 11.44
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 11.898,
+              "end": 14.133
+            }
+          },
+          "compile strict": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 11.462,
+              "end": 12.057
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 11.896,
+              "end": 12.469
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 14.151,
+              "end": 14.653
+            }
+          },
+          "test executable or doctests": {
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 14.902,
+              "end": 15.842
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 14.905,
+              "end": 14.954
+            }
+          }
+        }
+      },
+      "feedback: repaired test": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.272,
+          "last_end": 0.855
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.065,
+          "last_end": 2.129
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.157,
+          "last_end": 2.182
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.342,
+          "last_end": 3.282
+        },
+        "targets": {
+          "compile strict": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 1.065,
+              "end": 1.693
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 1.065,
+              "end": 1.594
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 1.62,
+              "end": 2.129
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 2.342,
+              "end": 2.388
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 2.343,
+              "end": 3.282
+            }
+          }
+        }
+      },
+      "ci: inner crate changed": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.338,
+          "last_end": 1.261
+        },
+        "compile strict": {
+          "execs": 18,
+          "first_start": 1.599,
+          "last_end": 6.354
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 6.458,
+          "last_end": 6.511
+        },
+        "test executable or doctests": {
+          "execs": 15,
+          "first_start": 6.771,
+          "last_end": 8.745
+        },
+        "targets": {
+          "compile strict": {
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 1.599,
+              "end": 1.675
+            },
+            "grep_matcher-8c6425b7fcad04da.sh": {
+              "start": 1.609,
+              "end": 1.823
+            },
+            "integration-10e4a7d0d4eeb60c.sh": {
+              "start": 1.692,
+              "end": 2.06
+            },
+            "grep_regex-5c6dfa68890fae52.sh": {
+              "start": 1.692,
+              "end": 2.147
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 1.692,
+              "end": 1.903
+            },
+            "grep_pcre2-0d6830a5304187e5.sh": {
+              "start": 1.696,
+              "end": 1.823
+            },
+            "grep_pcre2-139b069db3b28f4f.sh": {
+              "start": 1.697,
+              "end": 1.945
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 1.697,
+              "end": 1.911
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 1.944,
+              "end": 2.259
+            },
+            "grep_searcher-76d6780d97770c60.sh": {
+              "start": 1.972,
+              "end": 2.585
+            },
+            "search_stdin-5111ef5c9d9db9e4.sh": {
+              "start": 1.973,
+              "end": 2.232
+            },
+            "grep_printer-cac21c341b805e75.sh": {
+              "start": 1.977,
+              "end": 2.603
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 2.28,
+              "end": 2.348
+            },
+            "grep-369fee08baf74932.sh": {
+              "start": 2.281,
+              "end": 2.43
+            },
+            "simplegrep-d099d7b39e3f7b48.sh": {
+              "start": 2.377,
+              "end": 4.05
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 2.381,
+              "end": 5.266
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 2.385,
+              "end": 4.908
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 5.301,
+              "end": 6.354
+            }
+          },
+          "test executable or doctests": {
+            "grep_pcre2-doctest.sh": {
+              "start": 6.771,
+              "end": 6.901
+            },
+            "grep_regex-doctest.sh": {
+              "start": 6.773,
+              "end": 6.901
+            },
+            "grep_searcher-doctest.sh": {
+              "start": 6.778,
+              "end": 7.871
+            },
+            "grep_matcher-doctest.sh": {
+              "start": 6.778,
+              "end": 7.455
+            },
+            "grep_regex-5c6dfa68890fae52.sh": {
+              "start": 6.784,
+              "end": 6.903
+            },
+            "grep-doctest.sh": {
+              "start": 6.808,
+              "end": 6.901
+            },
+            "grep_matcher-8c6425b7fcad04da.sh": {
+              "start": 6.812,
+              "end": 6.925
+            },
+            "grep_printer-doctest.sh": {
+              "start": 6.857,
+              "end": 7.94
+            },
+            "integration-10e4a7d0d4eeb60c.sh": {
+              "start": 6.866,
+              "end": 7.035
+            },
+            "grep_searcher-76d6780d97770c60.sh": {
+              "start": 6.87,
+              "end": 8.745
+            },
+            "grep_pcre2-139b069db3b28f4f.sh": {
+              "start": 6.875,
+              "end": 7.039
+            },
+            "grep_printer-cac21c341b805e75.sh": {
+              "start": 6.928,
+              "end": 7.367
+            },
+            "grep-369fee08baf74932.sh": {
+              "start": 6.935,
+              "end": 7.054
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 6.951,
+              "end": 8.594
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 6.957,
+              "end": 7.098
+            }
+          }
+        }
+      },
+      "tests: after top edit": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.363,
+          "last_end": 1.325
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.592,
+          "last_end": 2.723
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.763,
+          "last_end": 2.812
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 3.114,
+          "last_end": 4.072
+        },
+        "targets": {
+          "compile strict": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 1.592,
+              "end": 2.148
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 1.592,
+              "end": 2.185
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 2.206,
+              "end": 2.723
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 3.114,
+              "end": 3.16
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 3.116,
+              "end": 4.072
+            }
+          }
+        }
+      }
+    },
+    {
+      "after a commit": {
+        "check out HEAD": {
+          "execs": 1,
+          "first_start": 0.277,
+          "last_end": 0.308
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 0.396,
+          "last_end": 0.426
+        },
+        "compile tolerant": {
+          "execs": 7,
+          "first_start": 0.484,
+          "last_end": 3.712
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 3.746,
+          "last_end": 3.769
+        },
+        "targets": {
+          "compile tolerant": {
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 0.484,
+              "end": 0.607
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 0.617,
+              "end": 0.981
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 0.617,
+              "end": 0.987
+            },
+            "grep_pcre2-0d6830a5304187e5.sh": {
+              "start": 0.617,
+              "end": 0.768
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 0.992,
+              "end": 1.514
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 1.527,
+              "end": 1.567
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 1.582,
+              "end": 3.712
+            }
+          }
+        }
+      },
+      "tests: one package": {
+        "cargo test --no-run --locked --package ripgrep": {
+          "execs": 1,
+          "first_start": 0.298,
+          "last_end": 6.425
+        },
+        "plan partial": {
+          "execs": 1,
+          "first_start": 6.445,
+          "last_end": 6.694
+        },
+        "plan full": {
+          "execs": 1,
+          "first_start": 6.706,
+          "last_end": 7.301
+        },
+        "unpack plan": {
+          "execs": 1,
+          "first_start": 7.411,
+          "last_end": 7.431
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 7.471,
+          "last_end": 7.501
+        },
+        "compile tolerant": {
+          "execs": 11,
+          "first_start": 7.585,
+          "last_end": 14.259
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 11.613,
+          "last_end": 14.77
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 14.812,
+          "last_end": 14.836
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 15.014,
+          "last_end": 15.968
+        },
+        "targets": {
+          "compile tolerant": {
+            "globset-697c8522f6de3484.sh": {
+              "start": 7.585,
+              "end": 8.246
+            },
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 7.585,
+              "end": 7.74
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 7.751,
+              "end": 8.158
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 7.751,
+              "end": 8.18
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 8.173,
+              "end": 8.825
+            },
+            "grep_cli-544d40a68b927428.sh": {
+              "start": 8.257,
+              "end": 8.632
+            },
+            "ignore-3a5a00f9d5cc535c.sh": {
+              "start": 8.257,
+              "end": 9.519
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 8.839,
+              "end": 8.879
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 9.535,
+              "end": 12.013
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 9.535,
+              "end": 11.589
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 12.034,
+              "end": 14.259
+            }
+          },
+          "compile strict": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 11.613,
+              "end": 12.186
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 12.034,
+              "end": 12.59
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 14.277,
+              "end": 14.77
+            }
+          },
+          "test executable or doctests": {
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 15.014,
+              "end": 15.968
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 15.023,
+              "end": 15.073
+            }
+          }
+        }
+      },
+      "feedback: repaired test": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.281,
+          "last_end": 0.87
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.08,
+          "last_end": 2.159
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.185,
+          "last_end": 2.21
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.378,
+          "last_end": 3.316
+        },
+        "targets": {
+          "compile strict": {
+            "rg-828d34cda503080d.sh": {
+              "start": 1.08,
+              "end": 1.629
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 1.08,
+              "end": 1.708
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 1.655,
+              "end": 2.159
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 2.378,
+              "end": 2.42
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 2.378,
+              "end": 3.316
+            }
+          }
+        }
+      },
+      "ci: inner crate changed": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.34,
+          "last_end": 1.271
+        },
+        "compile strict": {
+          "execs": 18,
+          "first_start": 1.616,
+          "last_end": 3.555
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 3.634,
+          "last_end": 3.684
+        },
+        "test executable or doctests": {
+          "execs": 15,
+          "first_start": 3.944,
+          "last_end": 6.006
+        },
+        "targets": {
+          "compile strict": {
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 1.616,
+              "end": 1.69
+            },
+            "grep_matcher-8c6425b7fcad04da.sh": {
+              "start": 1.623,
+              "end": 1.798
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 1.706,
+              "end": 1.886
+            },
+            "integration-10e4a7d0d4eeb60c.sh": {
+              "start": 1.707,
+              "end": 2.029
+            },
+            "grep_pcre2-139b069db3b28f4f.sh": {
+              "start": 1.713,
+              "end": 1.909
+            },
+            "grep_pcre2-0d6830a5304187e5.sh": {
+              "start": 1.713,
+              "end": 1.843
+            },
+            "grep_regex-5c6dfa68890fae52.sh": {
+              "start": 1.713,
+              "end": 2.143
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 1.716,
+              "end": 1.907
+            },
+            "grep_searcher-76d6780d97770c60.sh": {
+              "start": 1.909,
+              "end": 2.371
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 1.932,
+              "end": 2.242
+            },
+            "grep_printer-cac21c341b805e75.sh": {
+              "start": 1.935,
+              "end": 2.544
+            },
+            "search_stdin-5111ef5c9d9db9e4.sh": {
+              "start": 1.94,
+              "end": 2.246
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 2.266,
+              "end": 2.324
+            },
+            "grep-369fee08baf74932.sh": {
+              "start": 2.268,
+              "end": 2.401
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 2.353,
+              "end": 2.986
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 2.353,
+              "end": 3.038
+            },
+            "simplegrep-d099d7b39e3f7b48.sh": {
+              "start": 2.356,
+              "end": 2.665
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 3.059,
+              "end": 3.555
+            }
+          },
+          "test executable or doctests": {
+            "grep_searcher-doctest.sh": {
+              "start": 3.944,
+              "end": 5.022
+            },
+            "grep_matcher-doctest.sh": {
+              "start": 3.944,
+              "end": 4.478
+            },
+            "grep_matcher-8c6425b7fcad04da.sh": {
+              "start": 3.951,
+              "end": 4.028
+            },
+            "grep_regex-doctest.sh": {
+              "start": 3.951,
+              "end": 4.066
+            },
+            "grep_pcre2-doctest.sh": {
+              "start": 3.959,
+              "end": 4.061
+            },
+            "grep_regex-5c6dfa68890fae52.sh": {
+              "start": 3.969,
+              "end": 4.092
+            },
+            "grep_pcre2-139b069db3b28f4f.sh": {
+              "start": 3.977,
+              "end": 4.127
+            },
+            "integration-10e4a7d0d4eeb60c.sh": {
+              "start": 3.998,
+              "end": 4.198
+            },
+            "grep_searcher-76d6780d97770c60.sh": {
+              "start": 4.061,
+              "end": 6.006
+            },
+            "grep-doctest.sh": {
+              "start": 4.075,
+              "end": 4.229
+            },
+            "grep_printer-doctest.sh": {
+              "start": 4.08,
+              "end": 5.041
+            },
+            "grep_printer-cac21c341b805e75.sh": {
+              "start": 4.085,
+              "end": 4.654
+            },
+            "grep-369fee08baf74932.sh": {
+              "start": 4.09,
+              "end": 4.201
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 4.127,
+              "end": 4.286
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 4.147,
+              "end": 5.72
+            }
+          }
+        }
+      },
+      "tests: after top edit": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.417,
+          "last_end": 1.336
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.617,
+          "last_end": 2.713
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.754,
+          "last_end": 2.804
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 3.114,
+          "last_end": 4.079
+        },
+        "targets": {
+          "compile strict": {
+            "rg-828d34cda503080d.sh": {
+              "start": 1.617,
+              "end": 2.183
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 1.617,
+              "end": 2.18
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 2.206,
+              "end": 2.713
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 3.114,
+              "end": 3.164
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 3.115,
+              "end": 4.079
+            }
+          }
+        }
+      }
+    },
+    {
+      "after a commit": {
+        "check out HEAD": {
+          "execs": 1,
+          "first_start": 0.278,
+          "last_end": 0.308
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 0.396,
+          "last_end": 0.426
+        },
+        "compile tolerant": {
+          "execs": 7,
+          "first_start": 0.482,
+          "last_end": 3.72
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 3.755,
+          "last_end": 3.779
+        },
+        "targets": {
+          "compile tolerant": {
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 0.482,
+              "end": 0.604
+            },
+            "grep_pcre2-0d6830a5304187e5.sh": {
+              "start": 0.614,
+              "end": 0.772
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 0.614,
+              "end": 0.98
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 0.615,
+              "end": 0.964
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 0.974,
+              "end": 1.513
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 1.526,
+              "end": 1.564
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 1.581,
+              "end": 3.72
+            }
+          }
+        }
+      },
+      "tests: one package": {
+        "cargo test --no-run --locked --package ripgrep": {
+          "execs": 1,
+          "first_start": 0.323,
+          "last_end": 6.357
+        },
+        "plan partial": {
+          "execs": 1,
+          "first_start": 6.377,
+          "last_end": 9.27
+        },
+        "plan full": {
+          "execs": 1,
+          "first_start": 9.282,
+          "last_end": 12.352
+        },
+        "unpack plan": {
+          "execs": 1,
+          "first_start": 12.446,
+          "last_end": 12.466
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 12.503,
+          "last_end": 12.533
+        },
+        "compile tolerant": {
+          "execs": 11,
+          "first_start": 13.297,
+          "last_end": 21.431
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 18.815,
+          "last_end": 21.956
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 21.999,
+          "last_end": 22.024
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 22.186,
+          "last_end": 23.124
+        },
+        "targets": {
+          "compile tolerant": {
+            "globset-697c8522f6de3484.sh": {
+              "start": 13.297,
+              "end": 14.987
+            },
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 13.3,
+              "end": 13.473
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 13.483,
+              "end": 14.801
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 13.483,
+              "end": 14.878
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 14.816,
+              "end": 16.048
+            },
+            "grep_cli-544d40a68b927428.sh": {
+              "start": 14.996,
+              "end": 16.009
+            },
+            "ignore-3a5a00f9d5cc535c.sh": {
+              "start": 14.996,
+              "end": 16.705
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 16.061,
+              "end": 16.102
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 16.722,
+              "end": 18.793
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 16.722,
+              "end": 19.207
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 19.23,
+              "end": 21.431
+            }
+          },
+          "compile strict": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 18.815,
+              "end": 19.395
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 19.227,
+              "end": 19.776
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 21.448,
+              "end": 21.956
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 22.186,
+              "end": 22.239
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 22.187,
+              "end": 23.124
+            }
+          }
+        }
+      },
+      "feedback: repaired test": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.27,
+          "last_end": 0.862
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.084,
+          "last_end": 2.181
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.209,
+          "last_end": 2.234
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.395,
+          "last_end": 3.334
+        },
+        "targets": {
+          "compile strict": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 1.084,
+              "end": 1.716
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 1.084,
+              "end": 1.65
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 1.671,
+              "end": 2.181
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 2.395,
+              "end": 2.441
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 2.396,
+              "end": 3.334
+            }
+          }
+        }
+      },
+      "ci: inner crate changed": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.377,
+          "last_end": 1.297
+        },
+        "compile strict": {
+          "execs": 18,
+          "first_start": 1.601,
+          "last_end": 3.495
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 3.602,
+          "last_end": 3.651
+        },
+        "test executable or doctests": {
+          "execs": 15,
+          "first_start": 3.909,
+          "last_end": 5.933
+        },
+        "targets": {
+          "compile strict": {
+            "grep_matcher-ee56ad7703d76749.sh": {
+              "start": 1.601,
+              "end": 1.674
+            },
+            "grep_matcher-8c6425b7fcad04da.sh": {
+              "start": 1.611,
+              "end": 1.83
+            },
+            "grep_searcher-eb4edc690bfde61c.sh": {
+              "start": 1.689,
+              "end": 1.869
+            },
+            "grep_regex-5be4cde1046764ad.sh": {
+              "start": 1.691,
+              "end": 1.877
+            },
+            "grep_regex-5c6dfa68890fae52.sh": {
+              "start": 1.694,
+              "end": 2.115
+            },
+            "integration-10e4a7d0d4eeb60c.sh": {
+              "start": 1.694,
+              "end": 2.015
+            },
+            "grep_pcre2-0d6830a5304187e5.sh": {
+              "start": 1.694,
+              "end": 1.819
+            },
+            "grep_pcre2-139b069db3b28f4f.sh": {
+              "start": 1.694,
+              "end": 1.919
+            },
+            "grep_printer-169141221869af80.sh": {
+              "start": 1.895,
+              "end": 2.16
+            },
+            "grep_searcher-76d6780d97770c60.sh": {
+              "start": 1.902,
+              "end": 2.364
+            },
+            "grep_printer-cac21c341b805e75.sh": {
+              "start": 1.903,
+              "end": 2.493
+            },
+            "search_stdin-5111ef5c9d9db9e4.sh": {
+              "start": 1.904,
+              "end": 2.182
+            },
+            "grep-7003f707ec26fdf3.sh": {
+              "start": 2.181,
+              "end": 2.23
+            },
+            "grep-369fee08baf74932.sh": {
+              "start": 2.183,
+              "end": 2.32
+            },
+            "simplegrep-d099d7b39e3f7b48.sh": {
+              "start": 2.264,
+              "end": 2.595
+            },
+            "rg-828d34cda503080d.sh": {
+              "start": 2.264,
+              "end": 2.956
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 2.269,
+              "end": 2.916
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 2.977,
+              "end": 3.495
+            }
+          },
+          "test executable or doctests": {
+            "grep_regex-doctest.sh": {
+              "start": 3.909,
+              "end": 3.998
+            },
+            "grep_matcher-doctest.sh": {
+              "start": 3.922,
+              "end": 4.394
+            },
+            "grep_printer-doctest.sh": {
+              "start": 3.926,
+              "end": 4.928
+            },
+            "grep_regex-5c6dfa68890fae52.sh": {
+              "start": 3.926,
+              "end": 4.032
+            },
+            "grep_searcher-doctest.sh": {
+              "start": 3.928,
+              "end": 4.89
+            },
+            "grep_matcher-8c6425b7fcad04da.sh": {
+              "start": 3.939,
+              "end": 4.064
+            },
+            "grep_pcre2-doctest.sh": {
+              "start": 3.946,
+              "end": 4.038
+            },
+            "integration-10e4a7d0d4eeb60c.sh": {
+              "start": 3.967,
+              "end": 4.213
+            },
+            "grep_pcre2-139b069db3b28f4f.sh": {
+              "start": 3.968,
+              "end": 4.122
+            },
+            "grep-doctest.sh": {
+              "start": 3.968,
+              "end": 4.103
+            },
+            "grep_printer-cac21c341b805e75.sh": {
+              "start": 3.969,
+              "end": 4.597
+            },
+            "grep_searcher-76d6780d97770c60.sh": {
+              "start": 4.0,
+              "end": 5.933
+            },
+            "grep-369fee08baf74932.sh": {
+              "start": 4.032,
+              "end": 4.15
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 4.034,
+              "end": 4.192
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 4.049,
+              "end": 5.659
+            }
+          }
+        }
+      },
+      "tests: after top edit": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.361,
+          "last_end": 1.282
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.55,
+          "last_end": 12.665
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 12.804,
+          "last_end": 12.858
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 14.083,
+          "last_end": 15.028
+        },
+        "targets": {
+          "compile strict": {
+            "rg-828d34cda503080d.sh": {
+              "start": 1.55,
+              "end": 9.099
+            },
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 1.55,
+              "end": 8.81
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 9.127,
+              "end": 12.665
+            }
+          },
+          "test executable or doctests": {
+            "rg-af77f2eaacfbd415.sh": {
+              "start": 14.083,
+              "end": 14.134
+            },
+            "integration-e77ebd94e20ecba7.sh": {
+              "start": 14.085,
+              "end": 15.028
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,489 @@
+{
+  "units": "Wall seconds since the command began. Parallel steps overlap. Resource counters are per compiler step.",
+  "command_windows": {
+    "1752fb78f173 test": {
+      "plan full": {
+        "execs": 1,
+        "first_start": 0.32,
+        "last_end": 1.24
+      },
+      "compile strict": {
+        "execs": 15,
+        "first_start": 1.546,
+        "last_end": 5.163
+      },
+      "sh /w/report.sh 0": {
+        "execs": 1,
+        "first_start": 5.256,
+        "last_end": 5.305
+      },
+      "test executable or doctests": {
+        "execs": 12,
+        "first_start": 5.636,
+        "last_end": 7.359
+      },
+      "targets": {
+        "compile strict": {
+          "globset-697c8522f6de3484.sh": {
+            "start": 1.546,
+            "end": 1.881
+          },
+          "globset-308c9d752bfa81c4.sh": {
+            "start": 1.554,
+            "end": 2.964
+          },
+          "ignore-3a5a00f9d5cc535c.sh": {
+            "start": 1.896,
+            "end": 3.077
+          },
+          "grep_cli-9571ed12201459d1.sh": {
+            "start": 1.896,
+            "end": 2.305
+          },
+          "grep_cli-544d40a68b927428.sh": {
+            "start": 1.896,
+            "end": 2.133
+          },
+          "ignore-abb6f617496ff217.sh": {
+            "start": 1.897,
+            "end": 3.673
+          },
+          "grep-369fee08baf74932.sh": {
+            "start": 2.164,
+            "end": 2.384
+          },
+          "grep-7003f707ec26fdf3.sh": {
+            "start": 2.166,
+            "end": 2.272
+          },
+          "simplegrep-d099d7b39e3f7b48.sh": {
+            "start": 2.325,
+            "end": 2.727
+          },
+          "walk-a98b4d76ed8fc5c0.sh": {
+            "start": 3.1,
+            "end": 3.655
+          },
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh": {
+            "start": 3.1,
+            "end": 3.535
+          },
+          "gitignore_skip_bom-0544a03377332b73.sh": {
+            "start": 3.104,
+            "end": 3.499
+          },
+          "rg-828d34cda503080d.sh": {
+            "start": 3.108,
+            "end": 4.595
+          },
+          "rg-af77f2eaacfbd415.sh": {
+            "start": 3.113,
+            "end": 4.362
+          },
+          "integration-e77ebd94e20ecba7.sh": {
+            "start": 4.62,
+            "end": 5.163
+          }
+        },
+        "test executable or doctests": {
+          "globset-doctest.sh": {
+            "start": 5.636,
+            "end": 6.436
+          },
+          "grep_cli-doctest.sh": {
+            "start": 5.637,
+            "end": 6.497
+          },
+          "globset-308c9d752bfa81c4.sh": {
+            "start": 5.642,
+            "end": 6.201
+          },
+          "grep-doctest.sh": {
+            "start": 5.646,
+            "end": 5.8
+          },
+          "grep_cli-9571ed12201459d1.sh": {
+            "start": 5.652,
+            "end": 5.818
+          },
+          "gitignore_skip_bom-0544a03377332b73.sh": {
+            "start": 5.7,
+            "end": 5.952
+          },
+          "ignore-doctest.sh": {
+            "start": 5.735,
+            "end": 6.617
+          },
+          "rg-af77f2eaacfbd415.sh": {
+            "start": 5.761,
+            "end": 6.069
+          },
+          "grep-369fee08baf74932.sh": {
+            "start": 5.774,
+            "end": 5.867
+          },
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh": {
+            "start": 5.789,
+            "end": 5.972
+          },
+          "ignore-abb6f617496ff217.sh": {
+            "start": 5.791,
+            "end": 6.289
+          },
+          "integration-e77ebd94e20ecba7.sh": {
+            "start": 5.806,
+            "end": 7.359
+          }
+        }
+      }
+    },
+    "6892bc2b7efe build": {
+      "plan full": {
+        "execs": 1,
+        "first_start": 0.226,
+        "last_end": 0.713
+      },
+      "check out HEAD": {
+        "execs": 1,
+        "first_start": 0.777,
+        "last_end": 0.817
+      },
+      "pack source for HEAD": {
+        "execs": 1,
+        "first_start": 0.941,
+        "last_end": 0.97
+      },
+      "compile tolerant": {
+        "execs": 5,
+        "first_start": 1.046,
+        "last_end": 4.988
+      },
+      "compile strict": {
+        "execs": 2,
+        "first_start": 2.756,
+        "last_end": 5.892
+      },
+      "sh /w/report.sh 0": {
+        "execs": 1,
+        "first_start": 5.929,
+        "last_end": 5.953
+      },
+      "targets": {
+        "compile tolerant": {
+          "globset-697c8522f6de3484.sh": {
+            "start": 1.046,
+            "end": 1.548
+          },
+          "ignore-3a5a00f9d5cc535c.sh": {
+            "start": 1.559,
+            "end": 2.746
+          },
+          "grep_cli-544d40a68b927428.sh": {
+            "start": 1.559,
+            "end": 1.909
+          },
+          "grep-7003f707ec26fdf3.sh": {
+            "start": 1.924,
+            "end": 1.965
+          },
+          "rg-828d34cda503080d.sh": {
+            "start": 2.762,
+            "end": 4.988
+          }
+        },
+        "compile strict": {
+          "ignore-3a5a00f9d5cc535c.sh": {
+            "start": 2.756,
+            "end": 3.284
+          },
+          "rg-828d34cda503080d.sh": {
+            "start": 5.013,
+            "end": 5.892
+          }
+        }
+      }
+    },
+    "6892bc2b7efe test": {
+      "plan full": {
+        "execs": 1,
+        "first_start": 0.351,
+        "last_end": 1.288
+      },
+      "compile tolerant": {
+        "execs": 15,
+        "first_start": 1.569,
+        "last_end": 38.125
+      },
+      "compile strict": {
+        "execs": 8,
+        "first_start": 4.156,
+        "last_end": 38.786
+      },
+      "sh /w/report.sh 0": {
+        "execs": 1,
+        "first_start": 38.874,
+        "last_end": 38.928
+      },
+      "test executable or doctests": {
+        "execs": 12,
+        "first_start": 39.253,
+        "last_end": 40.666
+      },
+      "targets": {
+        "compile tolerant": {
+          "globset-697c8522f6de3484.sh": {
+            "start": 1.569,
+            "end": 2.134
+          },
+          "globset-308c9d752bfa81c4.sh": {
+            "start": 1.575,
+            "end": 14.956
+          },
+          "grep_cli-544d40a68b927428.sh": {
+            "start": 2.146,
+            "end": 2.621
+          },
+          "ignore-3a5a00f9d5cc535c.sh": {
+            "start": 2.146,
+            "end": 4.139
+          },
+          "ignore-abb6f617496ff217.sh": {
+            "start": 2.148,
+            "end": 18.662
+          },
+          "grep_cli-9571ed12201459d1.sh": {
+            "start": 2.148,
+            "end": 2.66
+          },
+          "grep-369fee08baf74932.sh": {
+            "start": 2.641,
+            "end": 2.786
+          },
+          "grep-7003f707ec26fdf3.sh": {
+            "start": 2.643,
+            "end": 2.697
+          },
+          "simplegrep-d099d7b39e3f7b48.sh": {
+            "start": 2.72,
+            "end": 18.152
+          },
+          "walk-a98b4d76ed8fc5c0.sh": {
+            "start": 4.167,
+            "end": 15.676
+          },
+          "gitignore_skip_bom-0544a03377332b73.sh": {
+            "start": 4.17,
+            "end": 12.931
+          },
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh": {
+            "start": 4.176,
+            "end": 15.277
+          },
+          "rg-af77f2eaacfbd415.sh": {
+            "start": 4.188,
+            "end": 18.912
+          },
+          "rg-828d34cda503080d.sh": {
+            "start": 4.196,
+            "end": 26.894
+          },
+          "integration-e77ebd94e20ecba7.sh": {
+            "start": 26.958,
+            "end": 38.125
+          }
+        },
+        "compile strict": {
+          "ignore-3a5a00f9d5cc535c.sh": {
+            "start": 4.156,
+            "end": 5.814
+          },
+          "gitignore_skip_bom-0544a03377332b73.sh": {
+            "start": 12.965,
+            "end": 22.57
+          },
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh": {
+            "start": 15.29,
+            "end": 25.07
+          },
+          "walk-a98b4d76ed8fc5c0.sh": {
+            "start": 15.726,
+            "end": 34.908
+          },
+          "ignore-abb6f617496ff217.sh": {
+            "start": 18.852,
+            "end": 37.552
+          },
+          "rg-af77f2eaacfbd415.sh": {
+            "start": 18.93,
+            "end": 38.015
+          },
+          "rg-828d34cda503080d.sh": {
+            "start": 26.958,
+            "end": 38.261
+          },
+          "integration-e77ebd94e20ecba7.sh": {
+            "start": 38.281,
+            "end": 38.786
+          }
+        },
+        "test executable or doctests": {
+          "grep_cli-doctest.sh": {
+            "start": 39.253,
+            "end": 39.905
+          },
+          "globset-308c9d752bfa81c4.sh": {
+            "start": 39.253,
+            "end": 39.598
+          },
+          "globset-doctest.sh": {
+            "start": 39.271,
+            "end": 39.911
+          },
+          "grep_cli-9571ed12201459d1.sh": {
+            "start": 39.273,
+            "end": 39.385
+          },
+          "ignore-doctest.sh": {
+            "start": 39.273,
+            "end": 40.043
+          },
+          "grep-doctest.sh": {
+            "start": 39.302,
+            "end": 39.385
+          },
+          "gitignore_skip_bom-0544a03377332b73.sh": {
+            "start": 39.329,
+            "end": 39.47
+          },
+          "ignore-abb6f617496ff217.sh": {
+            "start": 39.343,
+            "end": 39.695
+          },
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh": {
+            "start": 39.362,
+            "end": 39.53
+          },
+          "grep-369fee08baf74932.sh": {
+            "start": 39.384,
+            "end": 39.496
+          },
+          "rg-af77f2eaacfbd415.sh": {
+            "start": 39.409,
+            "end": 39.564
+          },
+          "integration-e77ebd94e20ecba7.sh": {
+            "start": 39.418,
+            "end": 40.666
+          }
+        }
+      }
+    }
+  },
+  "6892bc2b7efe test compiler counters": [
+    {
+      "command": "/rec/test/globset-308c9d752bfa81c4.sh",
+      "mode": "tolerant",
+      "disk_write": "12 MB",
+      "io_pressure": "1.296969s",
+      "cpu_pressure_some": "206.537ms"
+    },
+    {
+      "command": "/rec/test/ignore-abb6f617496ff217.sh",
+      "mode": "tolerant",
+      "disk_write": "17 MB",
+      "io_pressure": "1.61408s",
+      "cpu_pressure_some": "248.283ms"
+    },
+    {
+      "command": "/rec/test/ignore-abb6f617496ff217.sh",
+      "mode": "strict",
+      "disk_write": "34 MB",
+      "io_pressure": "4.944951s",
+      "cpu_pressure_some": "18.213ms"
+    },
+    {
+      "command": "/rec/test/gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh",
+      "mode": "tolerant",
+      "disk_write": "8.3 MB",
+      "io_pressure": "952.838ms",
+      "cpu_pressure_some": "104.522ms"
+    },
+    {
+      "command": "/rec/test/walk-a98b4d76ed8fc5c0.sh",
+      "mode": "tolerant",
+      "disk_write": "8.3 MB",
+      "io_pressure": "794.843ms",
+      "cpu_pressure_some": "129.551ms"
+    },
+    {
+      "command": "/rec/test/gitignore_skip_bom-0544a03377332b73.sh",
+      "mode": "tolerant",
+      "disk_write": "25 MB",
+      "io_pressure": "1.067022s",
+      "cpu_pressure_some": "47.033ms"
+    },
+    {
+      "command": "/rec/test/walk-a98b4d76ed8fc5c0.sh",
+      "mode": "strict",
+      "disk_write": "29 MB",
+      "io_pressure": "5.68954s",
+      "cpu_pressure_some": "17.693ms"
+    },
+    {
+      "command": "/rec/test/gitignore_matched_path_or_any_parents_tests-8e648b114836f89f.sh",
+      "mode": "strict",
+      "disk_write": "19 MB",
+      "io_pressure": "1.715511s",
+      "cpu_pressure_some": "15.379ms"
+    },
+    {
+      "command": "/rec/test/gitignore_skip_bom-0544a03377332b73.sh",
+      "mode": "strict",
+      "disk_write": "15 MB",
+      "io_pressure": "1.022629s",
+      "cpu_pressure_some": "8.012ms"
+    },
+    {
+      "command": "/rec/test/rg-af77f2eaacfbd415.sh",
+      "mode": "tolerant",
+      "disk_write": "25 MB",
+      "io_pressure": "1.586303s",
+      "cpu_pressure_some": "95.975ms"
+    },
+    {
+      "command": "/rec/test/simplegrep-d099d7b39e3f7b48.sh",
+      "mode": "tolerant",
+      "disk_write": "19 MB",
+      "io_pressure": "2.144471s",
+      "cpu_pressure_some": "146.944ms"
+    },
+    {
+      "command": "/rec/test/rg-828d34cda503080d.sh",
+      "mode": "tolerant",
+      "disk_write": "49 MB",
+      "io_pressure": "5.366969s",
+      "cpu_pressure_some": "126.444ms"
+    },
+    {
+      "command": "/rec/test/rg-828d34cda503080d.sh",
+      "mode": "strict",
+      "disk_write": "6.5 MB",
+      "io_pressure": "890.696ms",
+      "cpu_pressure_some": "19.042ms"
+    },
+    {
+      "command": "/rec/test/integration-e77ebd94e20ecba7.sh",
+      "mode": "tolerant",
+      "disk_write": "5.7 MB",
+      "io_pressure": "563.854ms",
+      "cpu_pressure_some": "11.678ms"
+    },
+    {
+      "command": "/rec/test/rg-af77f2eaacfbd415.sh",
+      "mode": "strict",
+      "disk_write": "34 MB",
+      "io_pressure": "4.96851s",
+      "cpu_pressure_some": "13.946ms"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "1752fb78f173": {
+    "CACHED": {
+      "grep-matcher": 3,
+      "grep-pcre2": 2,
+      "grep-printer": 2,
+      "grep-regex": 2,
+      "grep-searcher": 2
+    },
+    "DONE": {
+      "globset": 2,
+      "grep": 2,
+      "grep-cli": 2,
+      "ignore": 4,
+      "ripgrep": 2
+    }
+  },
+  "2d4fa85141d9": {
+    "DONE": {
+      "globset": 2,
+      "grep": 2,
+      "grep-cli": 2,
+      "grep-matcher": 3,
+      "grep-pcre2": 2,
+      "grep-printer": 2,
+      "grep-regex": 2,
+      "grep-searcher": 2,
+      "ignore": 4,
+      "ripgrep": 2
+    }
+  },
+  "6892bc2b7efe": {
+    "CACHED": {
+      "grep-matcher": 3,
+      "grep-pcre2": 2,
+      "grep-printer": 2,
+      "grep-regex": 2,
+      "grep-searcher": 2
+    },
+    "DONE": {
+      "globset": 2,
+      "grep": 2,
+      "grep-cli": 2,
+      "ignore": 4,
+      "ripgrep": 2
+    }
+  }
+}

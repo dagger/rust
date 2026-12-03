@@ -1,0 +1,272 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 build",
+    "tool": "dagger check build",
+    "seconds": 13.60012883786112,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 build",
+    "tool": "cargo incremental",
+    "seconds": 9.54872629,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 test",
+    "tool": "dagger check test",
+    "seconds": 17.77062514098361,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 test",
+    "tool": "cargo incremental",
+    "seconds": 11.726128367,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 check",
+    "tool": "dagger check check",
+    "seconds": 6.126838260795921,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 check",
+    "tool": "cargo incremental",
+    "seconds": 4.216522293,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 clippy",
+    "tool": "dagger check clippy",
+    "seconds": 3.621233752928674,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 clippy",
+    "tool": "cargo incremental",
+    "seconds": 1.393056607,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 fmt",
+    "tool": "dagger check fmt",
+    "seconds": 1.4173177410848439,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "2d4fa85141d9 fmt",
+    "tool": "cargo incremental",
+    "seconds": 0.365741677,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 build",
+    "tool": "dagger check build",
+    "seconds": 3.522186355665326,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 build",
+    "tool": "cargo incremental",
+    "seconds": 2.051231745,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 test",
+    "tool": "dagger check test",
+    "seconds": 7.691725698299706,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 test",
+    "tool": "cargo incremental",
+    "seconds": 5.82911091,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 check",
+    "tool": "dagger check check",
+    "seconds": 1.9191233720630407,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 check",
+    "tool": "cargo incremental",
+    "seconds": 0.700926079,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 clippy",
+    "tool": "dagger check clippy",
+    "seconds": 2.268520617391914,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 clippy",
+    "tool": "cargo incremental",
+    "seconds": 0.842878593,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 fmt",
+    "tool": "dagger check fmt",
+    "seconds": 0.8662512730807066,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "1752fb78f173 fmt",
+    "tool": "cargo incremental",
+    "seconds": 0.365473158,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe build",
+    "tool": "dagger check build",
+    "seconds": 6.227141458075494,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe build",
+    "tool": "cargo incremental",
+    "seconds": 1.312496938,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe test",
+    "tool": "dagger check test",
+    "seconds": 41.00182870728895,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe test",
+    "tool": "cargo incremental",
+    "seconds": 5.196404432,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe check",
+    "tool": "dagger check check",
+    "seconds": 2.5194974788464606,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe check",
+    "tool": "cargo incremental",
+    "seconds": 0.342455263,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe clippy",
+    "tool": "dagger check clippy",
+    "seconds": 2.9708651369437575,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe clippy",
+    "tool": "cargo incremental",
+    "seconds": 0.503597251,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe fmt",
+    "tool": "dagger check fmt",
+    "seconds": 0.8657794501632452,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "6892bc2b7efe fmt",
+    "tool": "cargo incremental",
+    "seconds": 0.368446384,
+    "exit_code": 0,
+    "ok": true
+  }
+]

@@ -51,6 +51,15 @@ Dagger service:
   `--project DIR` it edits a real workspace instead and requires every
   artifact to match one plain Cargo command, byte for byte.
 
+The smoke fixture exercises all seven nonempty selections of three packages.
+It checks that a feature enabled by a sibling and Cargo’s primary-package
+environment reach the correct compiler invocation. The impact fixture warms
+overlapping selections, changes an integration test, then checks which
+programs actually run. A comment-only module upgrade must also reuse the
+workspace’s compiled outputs and tests. These fixtures cover known cases.
+Build scripts and tests can read files outside the package at runtime.
+[Supported inputs and fallback](reference.md#limits)
+
 Only the module's own files are inputs to those checks, so documentation
 edits are cache hits.
 
@@ -60,7 +69,8 @@ The benchmark and the figures are reproducible:
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/bench
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/test-preparation --only ripgrep --test-preparation
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/globset-loop --globset-loop
-python3 bench/figure.py bench/results/2026-12-02/scoped-ripgrep/summary.json docs/benchmark.svg
+python3 bench/figure.py bench/results/2026-12-02/ripgrep-dev-loop/summary.json docs/benchmark.svg
+python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/ripgrep-history --history ripgrep --actions build test check clippy fmt --rounds 1 --trace-dagger
 python3 docs/figures.py docs
 ```
 
@@ -68,11 +78,11 @@ python3 docs/figures.py docs
 
 ## Roadmap
 
-1. **Reuse more of the plan after an edit.** Selected-package tests now pass their package list to Cargo during planning. In two traced ripgrep package
-   checks, Cargo’s planning pass alone took 2.6 s and 5.8 s. The next
-   experiment is to reuse a plan when a build script runs again with real
-   inputs and produces identical commands and generated files. An edit
-   that changes a generated file must still reach its consumers.
+1. **Reuse crates when the test selection changes.** Keep Cargo’s
+   package-specific feature and environment choices. Separate the whole
+   plan from the individual command and dependency files each compiler
+   invocation reads. Exercise narrowing, widening and switching back on a
+   warm workspace. [Two plans compared on the same source](benchmark-notes.md#switching-from-the-workspace-to-one-package)
 2. **Let dependent compiles start sooner.** Cargo can start a dependent
    when rustc emits the upstream crate’s metadata. Today a Dagger step
    waits for the complete output, including code generation. Measure a

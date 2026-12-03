@@ -40,15 +40,14 @@ follows the Go module's approach to preparing the selected packages.
 
 ### What each command caches
 
-| Command | Cached per | After an edit to one crate | What would make it better |
-|---|---|---|---|
-| `check` | crate | That crate and its dependents are checked again, incrementally. | Starting dependents from a crate's metadata, as Cargo does. |
-| `clippy` | crate; third-party crates are shared with `check` | The same crates are linted again. | The same. |
-| `build` | crate; third-party crates are shared with `test` | The same crates are compiled again. | The same. |
-| `test` | crate to compile, test target to run | Dagger reuses unaffected runs and reports results by package. | Running one test by name. |
-| `fmt` | the whole source | Runs rustfmt across the workspace after a source edit. | One step per package. |
-| `Cargo.lock` check | manifests | Cached: it reads manifests only. | Nothing. |
-| `artifacts` | crate, always from scratch | The same crates are compiled again, without incremental state. | Metadata, as above. |
+| Command | What Dagger can reuse after a source edit |
+|---|---|
+| `check`, `clippy`, `build` | Each crate’s result. Editing a shared crate can also affect the crates built from it. |
+| `test` | Each test program’s build and its result. A package can contain several test programs. Doctests have their own steps. |
+| `fmt` | The result for the whole workspace. A source edit runs rustfmt across the workspace. |
+| `Cargo.lock` check | Cargo’s resolved lockfile. Its inputs include manifests, configuration, the lockfile and Rust file names. |
+| `artifacts` | Compiled crate outputs. A crate that needs rebuilding compiles from scratch. |
+| `dev-artifacts` | Compiled crate outputs and the incremental compiler state for the current commit. |
 
 Use `dagger check --rust --rust-crate=NAME` to rerun a failing package. A
 failed compile reports the compiler's diagnostic and source location. A

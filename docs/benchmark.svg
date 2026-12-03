@@ -1,63 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 634" role="img" aria-labelledby="title desc" font-family="system-ui, sans-serif" fill="#14212b">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 676" role="img" aria-labelledby="title desc" font-family="system-ui, sans-serif" fill="#14212b">
 <title id="title">Local feedback after an edit</title>
 <desc id="desc">Wall-clock seconds per command with warm local caches. Missing or invalid samples appear as a dash.</desc>
 <rect width="100%" height="100%" fill="white"/>
 <text x="32" y="49" font-size="31" font-weight="700" text-anchor="start" fill="#14212b">Local feedback after an edit</text>
-<text x="32" y="80" font-size="17" font-weight="400" text-anchor="start" fill="#14212b">Time until the command finishes. Both tools keep their local build results between edits.</text>
-<text x="32" y="109" font-size="15" font-weight="400" text-anchor="start" fill="#526370">2026-12-02  ·  One round on a shared host  ·  Dagger v1.0.0-beta.31  ·  Rust 1.100.1-bookworm</text>
+<text x="32" y="80" font-size="17" font-weight="400" text-anchor="start" fill="#14212b">Edits are in the Rust project. Both tools keep their build results. Times cover the whole command.</text>
+<text x="32" y="109" font-size="15" font-weight="400" text-anchor="start" fill="#526370">2026-12-02  ·  Medians of 3 rounds on one shared host  ·  Dagger v1.0.0-beta.31  ·  Rust 1.100.1-bookworm</text>
 <text x="32" y="147" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">ripgrep</text>
 <text x="559" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger</text>
 <text x="718" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Cargo</text>
 <text x="942" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger − Cargo</text>
 <rect x="24" y="190" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="213" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing the top crate</text>
-<text x="559" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">2.57 s</text>
-<text x="718" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.16 s</text>
-<text x="942" y="213" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.41 s</text>
+<text x="559" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.37 s</text>
+<text x="718" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.50 s</text>
+<text x="942" y="213" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.87 s</text>
 <text x="35" y="247" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing a shared crate</text>
-<text x="559" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.78 s</text>
-<text x="718" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.08 s</text>
-<text x="942" y="247" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.71 s</text>
+<text x="559" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.82 s</text>
+<text x="718" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.79 s</text>
+<text x="942" y="247" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.03 s</text>
 <rect x="24" y="258" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="281" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing the README</text>
-<text x="559" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.08 s</text>
-<text x="718" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.83 s</text>
-<text x="942" y="281" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.25 s</text>
+<text x="559" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">2.12 s</text>
+<text x="718" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.46 s</text>
+<text x="942" y="281" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.65 s</text>
 <text x="35" y="315" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after committing the edits</text>
-<text x="559" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">10.20 s</text>
-<text x="718" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.07 s</text>
-<text x="942" y="315" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+10.13 s</text>
+<text x="559" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.07 s</text>
+<text x="718" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.04 s</text>
+<text x="942" y="315" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+4.03 s</text>
 <rect x="24" y="326" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="349" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Type-check after a code edit</text>
-<text x="559" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.57 s</text>
+<text x="559" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.52 s</text>
 <text x="718" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.23 s</text>
-<text x="942" y="349" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.34 s</text>
+<text x="942" y="349" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.29 s</text>
 <text x="35" y="383" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Run Clippy after a code edit</text>
-<text x="559" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.52 s</text>
-<text x="718" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.34 s</text>
-<text x="942" y="383" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.17 s</text>
+<text x="559" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.62 s</text>
+<text x="718" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.32 s</text>
+<text x="942" y="383" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.30 s</text>
 <rect x="24" y="394" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="417" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Check formatting after a code edit</text>
 <text x="559" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.97 s</text>
-<text x="718" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.38 s</text>
-<text x="942" y="417" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.59 s</text>
+<text x="718" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.36 s</text>
+<text x="942" y="417" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.60 s</text>
 <text x="35" y="451" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the workspace after a code edit</text>
-<text x="559" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">7.34 s</text>
-<text x="718" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">7.91 s</text>
-<text x="942" y="451" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">-0.58 s</text>
-<rect x="24" y="462" width="932" height="34" rx="4" fill="#f0f4f6"/>
-<text x="35" y="485" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Switch from workspace tests to one package</text>
-<text x="559" y="485" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">46.56 s</text>
-<text x="718" y="485" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">2.75 s</text>
-<text x="942" y="485" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+43.80 s</text>
-<text x="35" y="519" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">See a failing assertion</text>
-<text x="559" y="519" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.33 s</text>
-<text x="718" y="519" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.70 s</text>
-<text x="942" y="519" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.63 s</text>
-<rect x="24" y="530" width="932" height="34" rx="4" fill="#f0f4f6"/>
-<text x="35" y="553" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Verify the repaired assertion</text>
-<text x="559" y="553" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">7.39 s</text>
-<text x="718" y="553" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.14 s</text>
-<text x="942" y="553" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+4.25 s</text>
-<text x="32" y="605" font-size="14" font-weight="400" text-anchor="start" fill="#526370">A positive difference means a longer wait with Dagger. A dash means a comparable timing is unavailable.</text>
+<text x="559" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.53 s</text>
+<text x="718" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.78 s</text>
+<text x="942" y="451" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">-0.25 s</text>
+<text x="35" y="472" font-size="14" font-weight="400" text-anchor="start" fill="#526370">All runs in seconds     Dagger  4.53 / 4.53 / 15.51     ·     Cargo  4.75 / 4.78 / 5.14</text>
+<rect x="24" y="483" width="932" height="55" rx="4" fill="#f0f4f6"/>
+<text x="35" y="506" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Switch from workspace tests to one package</text>
+<text x="559" y="506" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">16.52 s</text>
+<text x="718" y="506" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.51 s</text>
+<text x="942" y="506" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+15.01 s</text>
+<text x="35" y="527" font-size="14" font-weight="400" text-anchor="start" fill="#526370">All runs in seconds     Dagger  16.35 / 16.52 / 23.63     ·     Cargo  1.51 / 1.49 / 1.51</text>
+<text x="35" y="561" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">See a failing assertion</text>
+<text x="559" y="561" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.02 s</text>
+<text x="718" y="561" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.69 s</text>
+<text x="942" y="561" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.33 s</text>
+<rect x="24" y="572" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="595" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Verify the repaired assertion</text>
+<text x="559" y="595" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.72 s</text>
+<text x="718" y="595" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.49 s</text>
+<text x="942" y="595" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.23 s</text>
+<text x="32" y="647" font-size="14" font-weight="400" text-anchor="start" fill="#526370">A positive difference means a longer wait with Dagger. A dash means a comparable timing is unavailable.</text>
 </svg>
