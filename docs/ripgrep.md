@@ -1,20 +1,14 @@
 # Try Dagger as a ripgrep maintainer
 
-This walkthrough uses direct Dagger commands. The module compiles each
-workspace crate in its own cached step and uses no cache volumes;
-`dev-artifacts` also compiles changed crates incrementally from the state of
-your `HEAD` commit.
+Start in a ripgrep checkout. You can run every Cargo check, select one
+package, or deliberately break a test and see the failure. The recording
+and timings use ripgrep commit `6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30`.
 
-This walkthrough uses the matching Dagger v1.0.0-beta.31 CLI and engine. For a local engine
-selected by the CLI, set:
+We used the Dagger v1.0.0-beta.31 CLI and engine. To select that local engine, run
 
 ```sh
 export DAGGER_ENGINE=image://registry.dagger.io/engine:v1.0.0-beta.31
 ```
-
-For the live demo, install the module, then jump to the
-[matcher regression and repair](#break-a-matcher-and-catch-it-with-an-existing-test).
-The measured checkout is ripgrep commit `6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30`.
 
 ## Initialize and install
 
@@ -212,12 +206,26 @@ materialization with `sync`. Its pinned ripgrep revision is
 
 ## Watch the commands
 
-Recorded with Dagger v1.0.0-beta.31 and module `2239616` on the pinned
-ripgrep checkout. Both runs use `dagger check --rust --progress=tty` to show
-the live checks. Between them we add a test that checks whether `*.rs`
-matches `src/lib.rs`. The recording plays at the original speed, including
-the wait for the rerun. To replay it from a checkout of this module, run
-`asciinema play docs/demo-check.cast`.
-[Measured edit times](benchmarks.md#local-edits-on-ripgrep)
+To reproduce the recording, run `dagger check --rust --check=test` once.
+Add this test at the end of ripgrep’s `tests/feature.rs`.
 
-<img src="demo-check.gif?v=globset-test" alt="All 15 workspace checks pass before and after adding a globset test.">
+```rust
+rgtest!(search_files_with_rs_extension, |dir: Dir, mut cmd: TestCommand| {
+    dir.create("lib.rs", "hello");
+    dir.create("notes.md", "hello");
+    eqnice!("lib.rs\n", cmd.args(["--files", "-g", "*.rs"]).stdout());
+});
+```
+
+```sh
+git diff -- tests/feature.rs
+dagger check --rust --check=test
+```
+
+The CLI reports a pass for each package. The note on the final frame
+uses that invocation’s Dagger trace. Two application test programs ran.
+The other nine packages reused all 21 of their test and doctest steps.
+The rerun plays at its original speed. Recorded with module `0f2560b`
+and Dagger beta.31. [Download the terminal recording](demo-check.cast)
+
+<img src="demo-check.gif?v=ripgrep-test-cache" alt="A real ripgrep test edit. The trace records two test programs running and 21 test or doctest steps reused.">
