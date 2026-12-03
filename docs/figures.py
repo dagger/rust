@@ -3,7 +3,9 @@
 
     python3 docs/figures.py docs
 """
+import json
 from pathlib import Path
+from statistics import median
 import sys
 
 target = Path(sys.argv[1])
@@ -56,6 +58,57 @@ class Figure:
     def save(self, name, theme):
         self.parts.append("</svg>")
         (target / f"{name}.svg").write_text("\n".join(self.parts) + "\n")
+
+
+def feedback_chart(theme, name, title, subtitle, tools, rounds, stages, ticks):
+    # Both panels start at zero and use the same seconds scale.
+    height = 164 + 34 * len(tools)
+    f = Figure(theme, 960, height, title, subtitle, title + ". " + subtitle)
+    scale = 282 / ticks[-1]
+    axis_bottom = height - 42
+    for row, (tool, _, _) in enumerate(tools):
+        f.text(32, 145 + 34 * row, tool, size=16, weight="600", muted=False)
+    for left, stage, label in zip((240, 605), stages, ("Report the failing test", "Verify the fix")):
+        f.text(left, 112, label, size=18, weight="600", muted=False)
+        for tick in ticks:
+            x = left + scale * tick
+            f.parts.append(f'<path d="M{x} 124 V{axis_bottom}" stroke="{f.c["line"]}" stroke-opacity="0.65"/>')
+            f.text(x, axis_bottom + 21, f"{tick} s", anchor="middle")
+        for row, (_, tool, color) in enumerate(tools):
+            seconds = median(sample[stage, tool] for sample in rounds)
+            y = 130 + 34 * row
+            width = scale * seconds
+            f.parts.append(f'<rect x="{left}" y="{y}" width="{width:.2f}" height="18" rx="3" fill="{color}"/>')
+            f.text(left + width + 8, y + 15, f"{seconds:.2f} s", size=15, weight="600", muted=False)
+    f.save(name, theme)
+
+
+def feedback_figures(theme):
+    root = Path(__file__).resolve().parents[1] / "bench/results/2026-12-02"
+
+    def read_rounds(run, stage_field):
+        observations = json.loads((root / run / "observations.json").read_text())
+        rounds = {}
+        for row in observations:
+            if not row["ok"]:
+                raise ValueError(f"Invalid benchmark observation in {run}: {row}")
+            rounds.setdefault(row["round"], {})[row[stage_field], row["tool"]] = row["seconds"]
+        return list(rounds.values())
+
+    rounds = read_rounds("selected-plan", "scenario") + read_rounds("scoped-repeat", "scenario")
+    feedback_chart(theme, "globset-feedback", "Testing ripgrep’s glob matcher",
+                   f"Time to finish the package tests · median of {len(rounds)} rounds · December 2, 2026",
+                   [("Dagger, workspace plan", "comparison check globset", "#647986"),
+                    ("Dagger, package plan", "dagger check globset", "#246477"),
+                    ("Cargo", "cargo incremental", "#a25429")],
+                   rounds, ("globset: regression", "globset: repair"), (0, 2, 4, 6))
+
+    rounds = read_rounds("elapsed", "stage")
+    feedback_chart(theme, "four-tool-feedback", "Four tools run the same four Rust tests",
+                   f"Standalone Codex crate · Rust 1.99.1 · warm local caches · median of {len(rounds)} rounds · December 2, 2026",
+                   [("Cargo", "cargo", "#a25429"), ("Buck2", "buck2", "#596c85"),
+                    ("Bazel", "bazel", "#478057"), ("Dagger", "dagger", "#246477")],
+                   rounds, ("regression", "repair"), (0, 0.5, 1, 1.5))
 
 
 def plan(theme):
@@ -333,6 +386,7 @@ def story(theme):
 
 
 for theme in THEMES:
+    feedback_figures(theme)
     plan(theme)
     cache(theme)
     without(theme)
