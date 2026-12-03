@@ -35,11 +35,18 @@ def render(summary):
             if not any(scenario in data for data in projects.values()):
                 continue
             cells = scenarios.get(scenario, {})
-            rows.append((label, timing(cells, tool), timing(cells, "cargo incremental")))
+            dagger, cargo = timing(cells, tool), timing(cells, "cargo incremental")
+            spread = ""
+            if dagger is not None and cargo is not None:
+                samples = [cells[name]["samples"] for name in (tool, "cargo incremental")]
+                if any(max(values) - min(values) >= 3 for values in samples):
+                    values = [" / ".join(f"{v:.2f}" for v in series) for series in samples]
+                    spread = f"All runs in seconds     Dagger  {values[0]}     ·     Cargo  {values[1]}"
+            rows.append((label, dagger, cargo, spread))
         sections.append((project, rows))
 
     width = 980
-    height = 142 + sum(66 + 34 * len(rows) for _, rows in sections) + 52
+    height = 142 + sum(66 + sum(55 if spread else 34 for *_, spread in rows) for _, rows in sections) + 52
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-labelledby="title desc" '
            'font-family="system-ui, sans-serif" fill="#14212b">',
            '<title id="title">Local feedback after an edit</title>',
@@ -51,9 +58,9 @@ def render(summary):
                    f'text-anchor="{"end" if end else "start"}" fill="{color}">{escape(words)}</text>')
 
     label(32, 49, "Local feedback after an edit", size=31, weight=700)
-    label(32, 80, "Time until the command finishes. Both tools keep their local build results between edits.", size=17)
+    label(32, 80, "Edits are in the Rust project. Both tools keep their build results. Times cover the whole command.", size=17)
     rounds = summary["rounds"]
-    cohort = "One round on a shared host" if rounds == 1 else f"Medians of {rounds} rounds"
+    cohort = "One round on a shared host" if rounds == 1 else f"Medians of {rounds} rounds on one shared host"
     version = summary["engine_image"].rsplit(":", 1)[-1]
     rust = summary["rust_image"].split("@")[0].rsplit(":", 1)[-1]
     label(32, 109, f'{summary["date"]}  ·  {cohort}  ·  Dagger {version}  ·  Rust {rust}', color="#526370")
@@ -64,15 +71,18 @@ def render(summary):
         for x, title in ((559, "Dagger"), (718, "Cargo"), (942, "Dagger − Cargo")):
             label(x, y, title, weight=600, end=True)
         y += 10
-        for i, (action, dagger, cargo) in enumerate(rows):
+        for i, (action, dagger, cargo, spread) in enumerate(rows):
+            row_height = 55 if spread else 34
             if i % 2 == 0:
-                svg.append(f'<rect x="24" y="{y}" width="932" height="34" rx="4" fill="#f0f4f6"/>')
+                svg.append(f'<rect x="24" y="{y}" width="932" height="{row_height}" rx="4" fill="#f0f4f6"/>')
             label(35, y + 23, action)
             for x, value in ((559, dagger), (718, cargo)):
                 label(x, y + 23, "—" if value is None else f"{value:.2f} s", end=True)
             delta = "—" if dagger is None or cargo is None else f"{dagger - cargo:+.2f} s"
             label(942, y + 23, delta, end=True, weight=600)
-            y += 34
+            if spread:
+                label(35, y + 44, spread, size=14, color="#526370")
+            y += row_height
         y += 18
     label(32, y + 23, "A positive difference means a longer wait with Dagger. A dash means a comparable timing is unavailable.",
           size=14, color="#526370")

@@ -298,10 +298,9 @@ for round_no in range(args.rounds):
                     print(f"Benchmark timeout after {args.timeout} s", file=log)
                     code = 124
             elapsed = time.monotonic() - started
-            if args.trace_dagger:
-                with (work / "windows.jsonl").open("a") as windows:
-                    print(json.dumps({"log": path.name, "scenario": scenario, "tool": tool,
-                                      "start": wall_start, "end": time.time()}), file=windows)
+            with (work / "windows.jsonl").open("a") as windows:
+                print(json.dumps({"log": path.name, "scenario": scenario, "tool": tool,
+                                  "start": wall_start, "end": time.time()}), file=windows)
             record(round_no, name, scenario, tool, elapsed, code, completed(code, path, formatting, failure, 1))
 
         def native(scenario, tool, incremental, command, selection=None, formatting=False, failure=None):
@@ -378,6 +377,10 @@ for round_no in range(args.rounds):
                 _, _, defaults, revisions = HISTORIES[name]
                 actions = list(args.actions or ["fmt", "test"])
                 packages = args.test_packages or defaults
+                components = [component for action, component in (("fmt", "rustfmt"), ("clippy", "clippy"))
+                              if action in actions]
+                if components and not any((source / f).is_file() for f in ("rust-toolchain", "rust-toolchain.toml")):
+                    sh("docker", "exec", cargo, "rustup", "component", "add", *components)
                 for index, revision in enumerate(revisions):
                     if index:
                         patch = subprocess.check_output(["git", "-C", str(clone), "diff", "--binary",
@@ -517,11 +520,11 @@ for round_no in range(args.rounds):
                 native(f"{kind}: after top edit", "cargo incremental", 1, kind,
                        "--all -- --check" if kind == "fmt" else flags, formatting=kind == "fmt")
         finally:
-            if args.trace_dagger:
-                for engine_name in engines:
-                    with (work / (engine_name + ".log")).open("wb") as log:
-                        subprocess.run(["docker", "logs", "--timestamps", engine_name], stdout=log,
-                                       stderr=subprocess.STDOUT)
+            # Collect after timing so the ordinary CLI run stays measurable.
+            for engine_name in engines:
+                with (work / (engine_name + ".log")).open("wb") as log:
+                    subprocess.run(["docker", "logs", "--timestamps", engine_name], stdout=log,
+                                   stderr=subprocess.STDOUT)
             for container in [*engines, cargo]:
                 subprocess.run(["docker", "rm", "--force", container], capture_output=True)
             for engine_name in engines:

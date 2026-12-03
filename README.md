@@ -1,14 +1,16 @@
-Bring your Rust workspace’s everyday checks into Dagger. Cargo builds and
-type-checks your code, Clippy lints it, rustfmt checks formatting, and
-Cargo runs your tests. Use `dagger check -l --all --rust` to see what’s
-available in your checkout. Use `dagger check --rust` to run it all.
+Build, type-check and test your Rust workspace with Dagger. Clippy and
+rustfmt are included.
 
-On supported workspaces, Dagger saves the output of each crate and the
-result of each test program. After you edit a file, you can ask for the
-whole suite again. A teammate, a coding agent or CI can reuse the same
-results on a shared engine. In the ripgrep run below, adding one CLI test
-ran **2 test programs**. Dagger reused **21 test and doctest results** from
-the other nine packages. The last frame shows the counts from that run’s trace.
+```sh
+dagger check -l --all --rust   # List your project’s checks
+dagger check --rust            # Run them
+```
+
+On supported workspaces, Dagger caches each crate’s build and each test
+program’s result. Your laptop and CI can share those results on one engine.
+
+In ripgrep, adding one CLI test reran **2 test programs**. The other nine
+packages reused **21 test and doctest results**.
 
 <img src="docs/demo-check.gif?v=ripgrep-test-cache" alt="The Dagger CLI lists ripgrep’s checks. After an edit to its CLI tests, two test programs run and 21 test or doctest steps come from cache." width="900">
 
@@ -66,28 +68,24 @@ We measured one engine. The diagram illustrates a possible three-worker build.
 
 ## How long do you wait after an edit?
 
-On module `b04461e`, warm local Cargo finished most edits sooner. On one developer machine, the
-full ripgrep test suite took **7.34 s
-with Dagger and 7.91 s with Cargo** after an edit to the CLI. Building that
-kind of edit took **2.57 s and 1.16 s**. Both tools kept their local build
-results. Our goal is to stay close to Cargo even for a single package.
-The biggest gap in this run was switching from the workspace to just that
-package after another edit. [What took longer](docs/benchmark-notes.md#switching-from-the-workspace-to-one-package)
+We edited ripgrep with the module held fixed. After a CLI edit, the whole
+workspace’s tests took **4.53 s with Dagger and 4.78 s with Cargo**.
+Building after a CLI edit took **1.37 s and 0.50 s**. These are
+medians of three runs with warm local caches on one machine. One Dagger
+test run took **15.51 s**. Compiling the same three targets took 11.1 s
+that time and about 1.1 s in each of the other two runs.
+[Timings for all three runs](docs/benchmark-notes.md#why-did-one-workspace-test-run-take-1551-seconds)
 
 <img src="docs/benchmark.svg" alt="Eleven local ripgrep timings covering builds, type-checks, Clippy, formatting, workspace tests, package selection and a failing test and its repair.">
 
-In CI, what the runner can reuse makes a difference. We tested two ripgrep
-changes against a previously tested commit. Dagger kept the engine cache.
-Cargo restored third-party dependencies. These are median whole-workspace
-test times from three rounds on one machine.
+The largest local gap was testing just the application for the first time
+after testing the workspace and editing the CLI again. That took 16.52 s
+with Dagger and 1.51 s with Cargo. Sharing more of the compilation
+between those two commands is our next performance target.
+[Where the time went](docs/benchmark-notes.md#switching-from-the-workspace-to-one-package)
 
-| Change in the pull request | Dagger | Cargo |
-|---|---:|---:|
-| Edit the CLI | 4.38 s | 9.77 s |
-| Edit a library used by several crates | 6.53 s | 9.37 s |
-
-The shared-library edit varied most. In the slowest round Dagger took
-28.81 s and Cargo took 9.53 s. [All three rounds](docs/benchmarks.md#what-changes-on-a-ci-runner)
+We also replayed two upstream commits that changed how ripgrep matches
+file names and reads ignore rules. [Build, test, Clippy, type-check and formatting times](docs/benchmarks.md#two-real-ripgrep-commits)
 
 The earlier five-project benchmark shows how the edit loop varies across
 Rust projects on one developer machine. [Workloads, current timings and raw data](docs/benchmarks.md)

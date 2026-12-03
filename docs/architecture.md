@@ -9,9 +9,9 @@ builds fast. A fresh CI runner has to rebuild or restore the files it needs.
 
 <img alt="Animation: the contents of Cargo's target directory become separate keyed steps on the Dagger graph; after an edit to globset, only globset, ignore and rg run again" src="story.svg">
 
-The module takes that directory apart. Third-party crates, Cargo's build plan,
-each workspace compiler invocation and each test executable become separate steps on Dagger's
-graph. A step's result is stored under a key made of what the step read, so:
+The module asks Cargo to prepare dependencies, then records how to compile
+each workspace crate. Dagger saves the resulting crate outputs and test
+results separately.
 
 - **After an edit**, each affected package recompiles and its test targets
   run again. The workspace check can reuse test results from unrelated
@@ -104,20 +104,21 @@ dagger check --rust --rust-crate=globset --progress=plain -vvv
 
 </details>
 
-### An edit rebuilds only what it reaches
+### What an edit can invalidate
 
 <img alt="In the ripgrep example, editing globset reaches four dependent crates. Build scripts can require another planning pass." src="cache.svg">
 
-Each step is keyed by what it reads, and reads as little as possible:
+Dagger compares the inputs supplied to each step. Some are shared across
+the whole selection.
 
 | Step | Reads | Runs again when |
 |---|---|---|
 | Dependency layer | Manifests, `Cargo.lock`, the names of Rust files | Dependencies, features or profiles change, or a file is added or removed. |
 | Plan layer | The above, non-Rust files, build scripts and their inputs | An input changes. A script that requires the whole tree can trigger planning on any edit. Identical plan output lets subsequent steps reuse their results. |
-| One step per crate | Its package directory and its dependencies' outputs | That crate, or a crate it depends on, changes. |
+| One step per crate | The dependency container, the selected plan, its package files and dependency outputs | Any of those inputs changes. Switching package selections can rebuild a crate even when its own command stays the same. |
 | One step per test target | The binary or doctest command, its inputs and the package directory | The test or a dependency it reads changes. |
 
-A crate step sees its own package and nothing else of the workspace. If the
+Workspace Rust sources are mounted by package. If the
 crate reads a file outside its package (`include_str!("../../README.md")`, a
 `#[path]` module, a symlink), the module adds the owning package to that
 crate's inputs: from symlinks and a search of the sources before compiling,
@@ -144,10 +145,9 @@ choices this module makes are the ones that let a cache leave the machine.
   *constructive traces*). Whoever computes the same key gets the output
   without running anything.
 - **A step sees only its inputs.** A key is only sound if it covers
-  everything the step read. A crate's step is given its own package and its
-  dependencies' outputs, nothing else. A read outside them fails by name
-  instead of quietly using a file the key does not cover, and the module then
-  adds that file's package to the inputs.
+  everything the step read. A compiler step receives the toolchain, the selected plan, its
+  package’s sources and dependency outputs. If compilation reports a missing
+  file from another package, the module can add that package to the inputs.
 - **The graph is discovered, and the discovery is cached.** What the crates
   are, and what each needs, is not known until Cargo has planned the build.
   The plan is itself a step: its output decides which steps exist after it
@@ -158,6 +158,5 @@ choices this module makes are the ones that let a cache leave the machine.
   compiling `HEAD` is an immutable input: a changed crate's result is a
   function of its source and that state, so it can be cached like any other.
 
-What this buys is stated above: the same cache behaviour on a laptop and in
-CI, and steps that any engine can run. What it costs is in the benchmarks:
-planning is a pass of its own, and each step starts a container.
+Planning takes time, and running many short steps can cost more than invoking
+Cargo once on a warm workspace. [Measured edit times](benchmarks.md)

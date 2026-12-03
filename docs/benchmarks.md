@@ -1,23 +1,24 @@
 # How long does a Rust edit take?
 
-On one developer machine, Cargo usually finished the ripgrep edits sooner.
-Dagger came closest when testing the whole workspace. Editing the CLI and
-running all ten packages’ tests took **7.34 s with Dagger and 7.91 s with
-Cargo**. Building the same kind of edit took **2.57 s and 1.16 s**.
+Every number in the local chart comes from changing a ripgrep checkout.
+The installed Rust module stays fixed. We timed the same edit using Dagger
+and Cargo. The next table follows two upstream commits instead of edits
+made by the benchmark driver.
 
 ## Local edits on ripgrep
 
-Both tools kept their local build results between edits. Each row is the
-wait for one command. Builds finish in the engine before any binary is
-downloaded. The largest gap was the first time we switched from testing
-the workspace to testing only the application package.
+Each row is the median of three runs on one shared Linux/amd64 machine
+with eight logical CPUs. The toolchain was Rust 1.100.1, the module was
+`0f2560b` and the Dagger CLI and engine were beta.31. Each round started
+fresh, then both tools kept their build results between edits. Dagger’s
+time includes the CLI. Cargo was timed inside the same Rust image.
 
-<img src="benchmark.svg" alt="All 11 ripgrep edits. Testing the workspace took 7.34 seconds with Dagger and 7.91 with Cargo. Switching to the application package took 46.56 and 2.75 seconds.">
+<img src="benchmark.svg" alt="Median time for eleven local ripgrep actions. Workspace tests after a CLI edit took 4.53 seconds with Dagger and 4.78 with Cargo.">
 
-These are single observations on a shared eight-CPU Linux/amd64 machine
-with module `b04461e`, Dagger beta.31 and Rust 1.100.1. Dagger includes
-CLI startup. Cargo was timed inside the same Rust image.
-[54 observations](../bench/results/2026-12-02/scoped-ripgrep/observations.json) · [Revisions and setup](../bench/results/2026-12-02/scoped-ripgrep/summary.json)
+The driver edits `crates/core/main.rs`, edits the shared `grep-matcher`
+library, changes the README and commits the changes. It also adds a test
+with a failing assertion and repairs it. Builds finish inside the engine.
+[All 162 observations](../bench/results/2026-12-02/ripgrep-dev-loop/observations.json) · [Revisions, versions and medians](../bench/results/2026-12-02/ripgrep-dev-loop/summary.json) · [Why switching packages takes longer](benchmark-notes.md#switching-from-the-workspace-to-one-package)
 
 <details>
 <summary>First runs and unchanged runs</summary>
@@ -28,17 +29,40 @@ of each command used the same source.
 
 | Command | First Dagger | First Cargo | Repeat Dagger | Repeat Cargo |
 |---|---:|---:|---:|---:|
-| Build | 39.30 s | 17.74 s | 1.12 s | 0.08 s |
-| Workspace tests | 49.14 s | 22.52 s | 1.57 s | 7.52 s |
-| Type-check | 11.76 s | 5.64 s | 0.67 s | 0.05 s |
-| Clippy | 4.32 s | 1.66 s | 0.72 s | 0.09 s |
-| Format check | 1.47 s | 0.50 s | 0.66 s | 0.44 s |
+| Build | 12.54 s | 8.29 s | 0.57 s | 0.04 s |
+| Workspace tests | 18.31 s | 11.83 s | 1.07 s | 4.26 s |
+| Type-check | 6.43 s | 4.29 s | 0.67 s | 0.04 s |
+| Clippy | 4.12 s | 1.38 s | 0.67 s | 0.08 s |
+| Format check | 1.57 s | 0.38 s | 0.57 s | 0.37 s |
 
 </details>
 
+## Two real ripgrep commits
+
+Starting at `2d4fa85`, we applied two consecutive upstream diffs as
+working-tree edits. Dagger and Cargo received the same bytes, ran all five
+commands, then advanced to the next commit. Each cell is **Dagger / Cargo
+in seconds**. This was one replay with verbose Dagger tracing on one engine.
+The first command after each edit was the build. Later commands could
+reuse work already done.
+
+| Change in ripgrep | Build | Workspace tests | Type-check | Clippy | Format |
+|---|---:|---:|---:|---:|---:|
+| Reject impossible literal lengths in `globset` | 3.52 / 2.05 | 7.69 / 5.83 | 1.92 / 0.70 | 2.27 / 0.84 | 0.87 / 0.37 |
+| Use byte keys for parent lookups in `ignore` | 6.23 / 1.31 | 41.00 / 5.20 | 2.52 / 0.34 | 2.97 / 0.50 | 0.87 / 0.37 |
+
+The `globset` change ran tests or doctests in 5 of ten packages.
+The `ignore` change ran them in 5. Both whole-workspace test commands passed.
+In the 41 s run, Dagger spent about 37 s compiling targets from the new
+base commit and the edited tree. Several compiler steps each reported
+about five seconds waiting on I/O. Those waits overlapped. The tests and
+doctests ran in 1.41 s. [Compiler timings and I/O measurements](../bench/results/2026-12-02/ripgrep-upstream/diagnostics.json)
+
+[First upstream diff](https://github.com/BurntSushi/ripgrep/commit/1752fb78f1735e517f731944707a79eb064e8669) · [Second upstream diff](https://github.com/BurntSushi/ripgrep/commit/6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30) · [All timings and exit codes](../bench/results/2026-12-02/ripgrep-upstream/observations.json) · [Test steps by package](../bench/results/2026-12-02/ripgrep-upstream/test-steps.json)
+
 ### How soon can I fix a failing test?
 
-We broke the path matcher in ripgrep, ran the tests for its package
+In an earlier run on module `b04461e`, we broke the path matcher in ripgrep, ran the tests for its package
 (`globset`), fixed it and ran the same tests again. The chart gives the
 median wait across three rounds for each tool.
 
@@ -48,27 +72,21 @@ median wait across three rounds for each tool.
 
 ## What changes on a CI runner?
 
-We started with a tested commit and changed one file. Dagger kept the
-engine cache. For Cargo we restored third-party dependencies, cleared
-workspace outputs with `cargo clean -p`, and disabled incremental compilation.
-Both tools then ran the whole workspace test suite on one machine. Each
-round started with a fresh engine and Cargo container at the pinned
-ripgrep commit. Each pair below is Dagger / Cargo in seconds.
+We committed the preceding edits and tested that base before measuring two
+more changes to ripgrep. Dagger kept its engine cache. For Cargo the driver
+retained third-party dependencies, cleared workspace outputs and disabled
+incremental compilation. Both tools ran every package’s tests. Each pair
+is **Dagger / Cargo in seconds**.
 
 | Pull request edit | Round 1 | Round 2 | Round 3 | Median |
 |---|---:|---:|---:|---:|
-| Change the CLI | 6.39 / 14.05 | 4.38 / 9.77 | 4.37 / 9.37 | 4.38 / 9.77 |
-| Change the shared matcher library | 28.81 / 9.53 | 6.53 / 9.37 | 6.49 / 9.19 | 6.53 / 9.37 |
+| Change the CLI | 4.58 / 9.38 | 4.47 / 9.58 | 4.42 / 9.61 | 4.47 / 9.58 |
+| Change the shared matcher library | 9.24 / 9.35 | 6.48 / 9.21 | 6.44 / 9.49 | 6.48 / 9.35 |
 
-The first round’s shared-library edit took about three times as long with
-Dagger. Two subsequent rounds finished sooner than Cargo. Three separate
-traces confirm that Dagger reused the tests for the three independent
-packages. The cause of the long wait in round one is still open.
-[12 timings](../bench/results/2026-12-02/ci-ripgrep/observations.json) · [Revisions and setup](../bench/results/2026-12-02/ci-ripgrep/summary.json) · [What the package timers include](benchmark-notes.md#why-can-a-cached-test-show-a-long-wait)
-
-In the earlier full benchmark, after the driver had committed its previous
-edits, the CLI edit took 7.45 / 18.97 s and the shared-library edit took
-40.24 / 18.81 s. [Original observations](../bench/results/2026-12-02/scoped-ripgrep/observations.json)
+An earlier isolated CI run on the previous module took 28.81 s with Dagger
+and 9.53 s with Cargo for the shared-library edit. Its check totals
+show where the waiting occurred. Seven instrumented replays did not
+reproduce that delay. [Earlier CI rounds](../bench/results/2026-12-02/ci-ripgrep/observations.json) · [What the traces show](benchmark-notes.md#why-can-a-cached-test-show-a-long-wait)
 
 ## Earlier five-project comparison
 

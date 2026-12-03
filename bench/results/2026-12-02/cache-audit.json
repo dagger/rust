@@ -1,0 +1,415 @@
+{
+  "module_runtime": "b04461e",
+  "ripgrep": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+  "engine": "v1.0.0-beta.31",
+  "rust": "1.100.1",
+  "isolated_ci_replays": [
+    {
+      "round": 1,
+      "seconds": {
+        "dagger check test": 6.282896071206778,
+        "cargo, dependencies cached": 9.342820421
+      },
+      "steps": {
+        "unit": {
+          "CACHED": 27,
+          "DONE": 18
+        },
+        "run": {
+          "DONE": 15,
+          "CACHED": 8
+        }
+      },
+      "host_idle_percent_one_second_samples": [
+        32.57,
+        42.1,
+        56.02,
+        2.89,
+        42.51
+      ]
+    },
+    {
+      "round": 2,
+      "seconds": {
+        "dagger check test": 6.281076988205314,
+        "cargo, dependencies cached": 9.591785837
+      },
+      "steps": {
+        "unit": {
+          "CACHED": 27,
+          "DONE": 18
+        },
+        "run": {
+          "CACHED": 8,
+          "DONE": 15
+        }
+      },
+      "host_idle_percent_one_second_samples": [
+        24.58,
+        52.98,
+        48.35,
+        5.01,
+        51.84
+      ]
+    },
+    {
+      "round": 3,
+      "seconds": {
+        "dagger check test": 6.185118905734271,
+        "cargo, dependencies cached": 9.307114209
+      },
+      "steps": {
+        "unit": {
+          "CACHED": 27,
+          "DONE": 18
+        },
+        "run": {
+          "CACHED": 8,
+          "DONE": 15
+        }
+      },
+      "host_idle_percent_one_second_samples": [
+        25.51,
+        69.92,
+        13.69,
+        13.6,
+        67.55
+      ]
+    },
+    {
+      "round": 4,
+      "seconds": {
+        "dagger check test": 6.532484116964042,
+        "cargo, dependencies cached": 9.4292834
+      },
+      "steps": {
+        "unit": {
+          "CACHED": 27,
+          "DONE": 18
+        },
+        "run": {
+          "DONE": 15,
+          "CACHED": 8
+        }
+      },
+      "host_idle_percent_one_second_samples": [
+        45.95,
+        33.76,
+        51.58,
+        1.38,
+        1.38,
+        40.78
+      ]
+    }
+  ],
+  "local_replay": {
+    "after a commit": {
+      "timings": {
+        "dagger dev-artifacts": 4.123188194818795,
+        "cargo incremental": 0.042666567
+      },
+      "engine_windows": {
+        "check out HEAD": {
+          "commands": 1,
+          "first_start_s": 0.264,
+          "last_end_s": 0.294
+        },
+        "pack source for compiler baseline": {
+          "commands": 1,
+          "first_start_s": 0.367,
+          "last_end_s": 0.397
+        },
+        "compiler tolerant": {
+          "commands": 7,
+          "first_start_s": 0.459,
+          "last_end_s": 3.744
+        },
+        "sh /w/report.sh 0": {
+          "commands": 1,
+          "first_start_s": 3.778,
+          "last_end_s": 3.802
+        }
+      }
+    },
+    "tests: one package": {
+      "timings": {
+        "dagger check test": 18.810034193098545,
+        "cargo incremental": 1.605279902
+      },
+      "engine_windows": {
+        "cargo build --locked --package ripgrep": {
+          "commands": 1,
+          "first_start_s": 0.257,
+          "last_end_s": 5.745
+        },
+        "sh /w/stub.sh": {
+          "commands": 1,
+          "first_start_s": 5.767,
+          "last_end_s": 5.986
+        },
+        "cargo test --no-run --locked --package ripgrep": {
+          "commands": 1,
+          "first_start_s": 5.991,
+          "last_end_s": 9.053
+        },
+        "plan partial": {
+          "commands": 1,
+          "first_start_s": 9.067,
+          "last_end_s": 9.296
+        },
+        "plan full": {
+          "commands": 1,
+          "first_start_s": 9.31,
+          "last_end_s": 9.794
+        },
+        "unpack plan": {
+          "commands": 1,
+          "first_start_s": 9.868,
+          "last_end_s": 9.888
+        },
+        "pack source for compiler baseline": {
+          "commands": 1,
+          "first_start_s": 9.945,
+          "last_end_s": 9.972
+        },
+        "compiler tolerant": {
+          "commands": 11,
+          "first_start_s": 10.046,
+          "last_end_s": 16.719
+        },
+        "compiler strict": {
+          "commands": 3,
+          "first_start_s": 14.09,
+          "last_end_s": 17.251
+        },
+        "sh /w/report.sh 0": {
+          "commands": 1,
+          "first_start_s": 17.381,
+          "last_end_s": 17.408
+        },
+        "test executable or doctests": {
+          "commands": 2,
+          "first_start_s": 17.57,
+          "last_end_s": 18.538
+        }
+      }
+    },
+    "feedback: repaired test": {
+      "timings": {
+        "dagger check test": 3.5245329751633108,
+        "cargo incremental": 1.489197463
+      },
+      "engine_windows": {
+        "plan full": {
+          "commands": 1,
+          "first_start_s": 0.273,
+          "last_end_s": 0.763
+        },
+        "compiler strict": {
+          "commands": 3,
+          "first_start_s": 0.929,
+          "last_end_s": 2.03
+        },
+        "sh /w/report.sh 0": {
+          "commands": 1,
+          "first_start_s": 2.059,
+          "last_end_s": 2.084
+        },
+        "test executable or doctests": {
+          "commands": 2,
+          "first_start_s": 2.289,
+          "last_end_s": 3.232
+        }
+      }
+    },
+    "ci: inner crate changed": {
+      "timings": {
+        "dagger check test": 6.28071620920673,
+        "cargo, dependencies cached": 9.27378514
+      },
+      "engine_windows": {
+        "plan full": {
+          "commands": 1,
+          "first_start_s": 0.315,
+          "last_end_s": 1.237
+        },
+        "compiler strict": {
+          "commands": 18,
+          "first_start_s": 1.53,
+          "last_end_s": 3.474
+        },
+        "sh /w/report.sh 0": {
+          "commands": 1,
+          "first_start_s": 3.553,
+          "last_end_s": 3.602
+        },
+        "test executable or doctests": {
+          "commands": 15,
+          "first_start_s": 3.861,
+          "last_end_s": 5.984
+        }
+      }
+    }
+  },
+  "identical_tree_plan_comparison": {
+    "workspace_units": 3,
+    "package_units": 11,
+    "scope": "ripgrep",
+    "compiler_scripts": [
+      {
+        "script": "/rec/test/globset-697c8522f6de3484.sh",
+        "script_matches": false,
+        "workspace_sha256": "db70b17fe701694ed9a66904ea880329ead429acf9596d472efd2bf466a42939",
+        "package_sha256": "ffc8d86849ffcddffed594486b495a1e5c12937172addc1ebc7ab575d2a26225",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/grep_cli-544d40a68b927428.sh",
+        "script_matches": false,
+        "workspace_sha256": "84753f4cf89615e9b465172efd1da3ba7fdcfb50a30fd1973f8a4431a6c1c591",
+        "package_sha256": "0f55d26c84aea10e465eb963ad8c1ad44aa72e01acd320e1fa96d853ea5d1b43",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/grep_matcher-ee56ad7703d76749.sh",
+        "script_matches": false,
+        "workspace_sha256": "65dcfe4f035b2fa7a68c760d5f3c53fad1646ab4cfa2b5ab5daa885216693007",
+        "package_sha256": "9ddbbf023301962aaabfdf391500cccd4eb2b598a8479c77e8e7dda7126729c2",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/grep_regex-5be4cde1046764ad.sh",
+        "script_matches": false,
+        "workspace_sha256": "827abb2a724bc94e9fc51bc0cc19f53c66db6888a337cda99b540495e179ebb6",
+        "package_sha256": "4d385e8e98fe158ee630078e1dbd5f14f0c4093613bdbdb53d17e1b1cf3eb40d",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/grep_searcher-eb4edc690bfde61c.sh",
+        "script_matches": false,
+        "workspace_sha256": "1564a0ed034b9643905197a14082a720e73cb7e055e76da724a8fb891ec30ce4",
+        "package_sha256": "a0e8420e84faa27f2698293ffa8c14493d484b861227ba0ba2eab257b26c04aa",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/ignore-3a5a00f9d5cc535c.sh",
+        "script_matches": false,
+        "workspace_sha256": "3ebf850aee7cd64c1e09dcf0a9c09b1ddc7dc591ef6d6f4342b80b44e6b349ab",
+        "package_sha256": "9dbf2786064d5eedff394ba0378fce7ebd4841cd6ad8e43785534935bf753338",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/grep_printer-169141221869af80.sh",
+        "script_matches": false,
+        "workspace_sha256": "fd82b3c93075205a56bda3943c42cec363fbdaebf992636bb7190e5f4c333f18",
+        "package_sha256": "d95473dc6adcde5ac123b8f23cef5e3b987afb0d034122048118f68c22b3a5be",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/grep-7003f707ec26fdf3.sh",
+        "script_matches": false,
+        "workspace_sha256": "842c1d9b768636fc92bdd0315107b5a408af1f449fd74800fbce4786b458a6af",
+        "package_sha256": "58881d60e17346f4818606bbf353721296b9aab73d4139fc39b1a4031a447ef9",
+        "changed_unit_fields": [
+          "finals"
+        ]
+      },
+      {
+        "script": "/rec/test/rg-828d34cda503080d.sh",
+        "script_matches": true,
+        "workspace_sha256": "4164dea876b374f47e0ea076f61e88e2021033d3d1f7566d02a03f095dc264b1",
+        "package_sha256": "4164dea876b374f47e0ea076f61e88e2021033d3d1f7566d02a03f095dc264b1",
+        "changed_unit_fields": []
+      },
+      {
+        "script": "/rec/test/rg-af77f2eaacfbd415.sh",
+        "script_matches": true,
+        "workspace_sha256": "603b42aef147b25517bc20347a0c4fd189774096984b2e51f17f903aacb1e100",
+        "package_sha256": "603b42aef147b25517bc20347a0c4fd189774096984b2e51f17f903aacb1e100",
+        "changed_unit_fields": []
+      },
+      {
+        "script": "/rec/test/integration-e77ebd94e20ecba7.sh",
+        "script_matches": true,
+        "workspace_sha256": "80c265b5dc54e6ff187ab9bd6d5a87ced6dbbc430d7a8b6119e221cc2dbb3527",
+        "package_sha256": "80c265b5dc54e6ff187ab9bd6d5a87ced6dbbc430d7a8b6119e221cc2dbb3527",
+        "changed_unit_fields": []
+      }
+    ]
+  },
+  "module_revision_probe": {
+    "method": "Same engine and project. For each module: test a clean tree, repeat it, append only a comment to the installed main.dang and test again, then add one CLI test with new source bytes. One pair.",
+    "runs": {
+      "original": {
+        "warm": {
+          "wall_seconds": 27.05,
+          "steps_actually_run": {
+            "plan": 2,
+            "unit": 27,
+            "run": 23
+          }
+        },
+        "same": {
+          "wall_seconds": 1.26,
+          "steps_actually_run": {}
+        },
+        "revision": {
+          "wall_seconds": 27.41,
+          "steps_actually_run": {
+            "plan": 2,
+            "unit": 27,
+            "run": 23
+          }
+        },
+        "edit": {
+          "wall_seconds": 5.01,
+          "steps_actually_run": {
+            "plan": 1,
+            "unit": 3,
+            "run": 2
+          }
+        }
+      },
+      "candidate": {
+        "warm": {
+          "wall_seconds": 25.95,
+          "steps_actually_run": {
+            "plan": 2,
+            "unit": 27,
+            "run": 23
+          }
+        },
+        "same": {
+          "wall_seconds": 0.87,
+          "steps_actually_run": {}
+        },
+        "revision": {
+          "wall_seconds": 1.61,
+          "steps_actually_run": {}
+        },
+        "edit": {
+          "wall_seconds": 6.89,
+          "steps_actually_run": {
+            "plan": 1,
+            "unit": 3,
+            "run": 2
+          }
+        }
+      }
+    }
+  }
+}
