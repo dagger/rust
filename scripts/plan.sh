@@ -3,7 +3,7 @@
 # record, every workspace unit while third-party crates stay fresh.
 
 set -eu
-kind="$1"; shift
+kind="$1"; coverage="$2"; shift 2
 cp -a /view/files/. /src/
 find /src -type f \( -name '*.rs' -o -name Cargo.toml \) -exec touch {} +
 export REC=/rec/$kind
@@ -11,7 +11,21 @@ mkdir -p "$REC"
 # Whatever is written under the target directory from here on is the plan's
 # own; what is older is the dependency layer's.
 : > /tmp/plan-start
-RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl"
+unsupported() {
+  printf '{"supported":false,"units":[]}' > "$REC/plan.json"
+  tar -cf /plan.tar -T /dev/null
+  exit 0
+}
+
+# If the build script cannot use a partial view, let Cargo see the real files.
+# A successful full-source plan still runs workspace compiles per crate.
+command -v python3 >/dev/null || unsupported
+if ! RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl" \
+  || ! python3 /w/plan-inputs.py "$REC/cargo.jsonl" "$coverage" > /tmp/test-outs; then
+  if [ "$coverage" = partial ]; then touch "$REC/needs-source"; exit 0; fi
+  unsupported
+fi
+
 if [ "$kind" = test ]; then
   shift 2
   # A workspace without a library has no doctests; Cargo calls that an error.
@@ -19,12 +33,6 @@ if [ "$kind" = test ]; then
     || grep -q "no library targets found" "$REC/doctest.log" \
     || { cat "$REC/doctest.log" >&2; exit 1; }
 fi
-# Which executables are tests is Cargo's to say: a test target built
-# without the harness is compiled like any binary. Its build messages name
-# each test executable; the directory it is in identifies the unit.
-grep '"reason":"compiler-artifact"' "$REC/cargo.jsonl" | grep '"executable":"/' \
-  | grep -E '"test":true|"kind":\["test"\]' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 \
-  | while IFS= read -r exe; do dirname "$exe"; done | sort -u > /tmp/test-outs || true
 # What follows reads each recorded command once and uses the shell's own
 # string handling: a workspace of a few hundred crates has that many commands,
 # and a process started per pair of them would take minutes.
@@ -97,7 +105,7 @@ for f in $units; do
 done
 # Without an output directory per unit there is nothing to plan; the
 # module then runs one Cargo command per action.
-if ! $supported; then printf '{"supported":false,"units":[]}' > "$REC/plan.json"; tar -cf /plan.tar -T /dev/null; exit 0; fi
+if ! $supported; then unsupported; fi
 
 for f in $units; do
   out=${unit_out[$f]}; content=${unit_text[$f]}

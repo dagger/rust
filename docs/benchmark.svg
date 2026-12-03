@@ -1,263 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 966" width="1240" height="966" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Benchmark of the Dagger Rust module against plain Cargo on 5 projects">
-<rect width="1240" height="966" fill="#ffffff"/>
-<text x="40" y="58" font-size="30" font-weight="700" fill="#14212b">What a Rust developer waits for</text>
-<text x="40" y="90" font-size="15" fill="#14212b">Seconds for the whole <tspan font-family="ui-monospace, Menlo, monospace">dagger</tspan> command, with plain Cargo underneath each. Colour is the seconds lost or gained.</text>
-<text x="40" y="112" font-size="12.5" fill="#5b6b78">Medians of 3 rounds, each on a fresh engine, on an 8-core laptop. Dagger v1.0.0-beta.31, Rust 1.100.1.</text>
-<rect x="40.0" y="132" width="281.0" height="92" rx="6" fill="#f1f4f6"/>
-<text x="56.0" y="158" font-size="13.5" font-weight="600" fill="#14212b">Nothing changed</text>
-<text x="56.0" y="196" font-size="30" font-weight="700" fill="#14212b">0.67 s</text>
-<text x="56.0" y="214" font-size="12" fill="#5b6b78">Cargo is not started</text>
-<rect x="333.0" y="132" width="281.0" height="92" rx="6" fill="#f1f4f6"/>
-<text x="349.0" y="158" font-size="13.5" font-weight="600" fill="#14212b">An edit, over Cargo</text>
-<text x="349.0" y="196" font-size="30" font-weight="700" fill="#14212b">+0.9 s</text>
-<text x="349.0" y="214" font-size="12" fill="#5b6b78">median, incremental builds</text>
-<rect x="626.0" y="132" width="281.0" height="92" rx="6" fill="#f1f4f6"/>
-<text x="642.0" y="158" font-size="13.5" font-weight="600" fill="#14212b">First build, against Cargo</text>
-<text x="642.0" y="196" font-size="30" font-weight="700" fill="#14212b">1.36x</text>
-<text x="642.0" y="214" font-size="12" fill="#5b6b78">median of the projects</text>
-<rect x="919.0" y="132" width="281.0" height="92" rx="6" fill="#f1f4f6"/>
-<text x="935.0" y="158" font-size="13.5" font-weight="600" fill="#14212b">Tests, nothing changed</text>
-<text x="935.0" y="196" font-size="30" font-weight="700" fill="#14212b">0.99 s</text>
-<text x="935.0" y="214" font-size="12" fill="#5b6b78">Cargo: 2.9 s</text>
-<text x="136" y="272" font-size="15" font-weight="700" fill="#14212b">Build</text>
-<text x="195.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">First build</text>
-<text x="313.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Nothing changed</text>
-<text x="431.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Edit the top crate</text>
-<text x="549.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Edit an inner crate</text>
-<text x="667.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Edit a README</text>
-<text x="40" y="342" font-size="15" font-weight="600" fill="#14212b">ripgrep</text>
-<rect x="138" y="316" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="195.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">11 s</text>
-<text x="195.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 7.9 s</text>
-<rect x="256" y="316" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="313.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.67 s</text>
-<text x="313.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.05 s</text>
-<rect x="374" y="316" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="431.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.5 s</text>
-<text x="431.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.46 s</text>
-<rect x="492" y="316" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="549.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.7 s</text>
-<text x="549.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.75 s</text>
-<rect x="610" y="316" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="667.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.8 s</text>
-<text x="667.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.45 s</text>
-<text x="40" y="388" font-size="15" font-weight="600" fill="#14212b">fd</text>
-<rect x="138" y="362" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="195.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">51 s</text>
-<text x="195.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 49 s</text>
-<rect x="256" y="362" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="313.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.67 s</text>
-<text x="313.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.06 s</text>
-<rect x="374" y="362" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="431.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.0 s</text>
-<text x="431.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.43 s</text>
-<rect x="492" y="362" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="549.0" y="387" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="610" y="362" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="667.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.4 s</text>
-<text x="667.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.06 s</text>
-<text x="40" y="434" font-size="15" font-weight="600" fill="#14212b">bat</text>
-<rect x="138" y="408" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="195.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">35 s</text>
-<text x="195.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 28 s</text>
-<rect x="256" y="408" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="313.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.72 s</text>
-<text x="313.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.24 s</text>
-<rect x="374" y="408" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="431.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.9 s</text>
-<text x="431.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.64 s</text>
-<rect x="492" y="408" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="549.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">2.0 s</text>
-<text x="549.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.99 s</text>
-<rect x="610" y="408" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="667.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">4.7 s</text>
-<text x="667.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.15 s</text>
-<text x="40" y="480" font-size="15" font-weight="600" fill="#14212b">serde</text>
-<rect x="138" y="454" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="195.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">6.7 s</text>
-<text x="195.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 4.0 s</text>
-<rect x="256" y="454" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="313.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.67 s</text>
-<text x="313.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.03 s</text>
-<rect x="374" y="454" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="431.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.82 s</text>
-<text x="431.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.15 s</text>
-<rect x="492" y="454" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="549.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.3 s</text>
-<text x="549.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.54 s</text>
-<rect x="610" y="454" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="667.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.2 s</text>
-<text x="667.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.03 s</text>
-<text x="40" y="526" font-size="15" font-weight="600" fill="#14212b">tokio</text>
-<rect x="138" y="500" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="195.0" y="520" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">15 s</text>
-<text x="195.0" y="535" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 8.3 s</text>
-<rect x="256" y="500" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="313.0" y="520" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.77 s</text>
-<text x="313.0" y="535" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.08 s</text>
-<rect x="374" y="500" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="431.0" y="520" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">0.97 s</text>
-<text x="431.0" y="535" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.15 s</text>
-<rect x="492" y="500" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="549.0" y="520" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">2.6 s</text>
-<text x="549.0" y="535" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 1.3 s</text>
-<rect x="610" y="500" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="667.0" y="520" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">1.5 s</text>
-<text x="667.0" y="535" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 0.08 s</text>
-<text x="136" y="576" font-size="15" font-weight="700" fill="#14212b">Check</text>
-<text x="195.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">First run</text>
-<text x="313.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Nothing changed</text>
-<text x="431.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">After an edit</text>
-<text x="40" y="646" font-size="15" font-weight="600" fill="#14212b">ripgrep</text>
-<rect x="138" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="195.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="256" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="313.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="374" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="431.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<text x="40" y="692" font-size="15" font-weight="600" fill="#14212b">fd</text>
-<rect x="138" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="195.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="256" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="313.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="374" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="431.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<text x="40" y="738" font-size="15" font-weight="600" fill="#14212b">bat</text>
-<rect x="138" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="195.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="256" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="313.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="374" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="431.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<text x="40" y="784" font-size="15" font-weight="600" fill="#14212b">serde</text>
-<rect x="138" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="195.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="256" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="313.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="374" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="431.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<text x="40" y="830" font-size="15" font-weight="600" fill="#14212b">tokio</text>
-<rect x="138" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="195.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="256" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="313.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="374" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="431.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<text x="754" y="272" font-size="15" font-weight="700" fill="#14212b">Test</text>
-<text x="813.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">First run</text>
-<text x="931.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Nothing changed</text>
-<text x="1049.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">After an edit</text>
-<text x="1167.0" y="302" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">One package</text>
-<rect x="756" y="316" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="813.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">17 s</text>
-<text x="813.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 11 s</text>
-<rect x="874" y="316" width="114" height="42" rx="4" fill="#1f8f4d"/>
-<text x="931.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">1.1 s</text>
-<text x="931.0" y="351" font-size="11" text-anchor="middle" fill="#ffffff" opacity="0.85">Cargo 4.1 s</text>
-<rect x="992" y="316" width="114" height="42" rx="4" fill="#1f8f4d"/>
-<text x="1049.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">3.4 s</text>
-<text x="1049.0" y="351" font-size="11" text-anchor="middle" fill="#ffffff" opacity="0.85">Cargo 4.7 s</text>
-<rect x="1110" y="316" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="1167.0" y="336" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">3.0 s</text>
-<text x="1167.0" y="351" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 1.5 s</text>
-<rect x="756" y="362" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="813.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">7.9 s</text>
-<text x="813.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 5.9 s</text>
-<rect x="874" y="362" width="114" height="42" rx="4" fill="#1f8f4d"/>
-<text x="931.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">0.77 s</text>
-<text x="931.0" y="397" font-size="11" text-anchor="middle" fill="#ffffff" opacity="0.85">Cargo 0.79 s</text>
-<rect x="992" y="362" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="1049.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">2.2 s</text>
-<text x="1049.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 1.2 s</text>
-<rect x="1110" y="362" width="114" height="42" rx="4" fill="#a9dcb9"/>
-<text x="1167.0" y="382" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">2.2 s</text>
-<text x="1167.0" y="397" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 1.2 s</text>
-<rect x="756" y="408" width="114" height="42" rx="4" fill="#e58f6c"/>
-<text x="813.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">35 s</text>
-<text x="813.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 24 s</text>
-<rect x="874" y="408" width="114" height="42" rx="4" fill="#1f8f4d"/>
-<text x="931.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">0.87 s</text>
-<text x="931.0" y="443" font-size="11" text-anchor="middle" fill="#ffffff" opacity="0.85">Cargo 7.8 s</text>
-<rect x="992" y="408" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="1049.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">12 s</text>
-<text x="1049.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 8.5 s</text>
-<rect x="1110" y="408" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="1167.0" y="428" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">13 s</text>
-<text x="1167.0" y="443" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 8.5 s</text>
-<rect x="756" y="454" width="114" height="42" rx="4" fill="#f2c188"/>
-<text x="813.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">20 s</text>
-<text x="813.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 13 s</text>
-<rect x="874" y="454" width="114" height="42" rx="4" fill="#1f8f4d"/>
-<text x="931.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">1.2 s</text>
-<text x="931.0" y="489" font-size="11" text-anchor="middle" fill="#ffffff" opacity="0.85">Cargo 1.7 s</text>
-<rect x="992" y="454" width="114" height="42" rx="4" fill="#f3e6b3"/>
-<text x="1049.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#14212b">5.9 s</text>
-<text x="1049.0" y="489" font-size="11" text-anchor="middle" fill="#14212b" opacity="0.85">Cargo 4.4 s</text>
-<rect x="1110" y="454" width="114" height="42" rx="4" fill="#1f8f4d"/>
-<text x="1167.0" y="474" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">1.2 s</text>
-<text x="1167.0" y="489" font-size="11" text-anchor="middle" fill="#ffffff" opacity="0.85">Cargo 2.2 s</text>
-<rect x="756" y="500" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="813.0" y="525" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="874" y="500" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="931.0" y="525" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="992" y="500" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1049.0" y="525" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="1110" y="500" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1167.0" y="525" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<text x="754" y="576" font-size="15" font-weight="700" fill="#14212b">Clippy and fmt</text>
-<text x="813.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">First run</text>
-<text x="931.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Nothing changed</text>
-<text x="1049.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">After an edit</text>
-<text x="1167.0" y="606" font-size="11.5" font-weight="600" text-anchor="middle" fill="#5b6b78">Formatting check</text>
-<rect x="756" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="813.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="874" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="931.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="992" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1049.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="1110" y="620" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1167.0" y="645" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="756" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="813.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="874" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="931.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="992" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1049.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="1110" y="666" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1167.0" y="691" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="756" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="813.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="874" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="931.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="992" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1049.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="1110" y="712" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1167.0" y="737" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="756" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="813.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="874" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="931.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="992" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1049.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="1110" y="758" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1167.0" y="783" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="756" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="813.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="874" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="931.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="992" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1049.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="1110" y="804" width="114" height="42" rx="4" fill="#f1f4f6"/>
-<text x="1167.0" y="829" font-size="11.5" text-anchor="middle" fill="#5b6b78">not measured</text>
-<rect x="40" y="874" width="16" height="16" rx="3" fill="#1f8f4d"/>
-<text x="62" y="887" font-size="12.5" fill="#5b6b78">faster than Cargo</text>
-<rect x="206.4" y="874" width="16" height="16" rx="3" fill="#a9dcb9"/>
-<text x="228.4" y="887" font-size="12.5" fill="#5b6b78">within 1 s of Cargo</text>
-<rect x="387.20000000000005" y="874" width="16" height="16" rx="3" fill="#f3e6b3"/>
-<text x="409.20000000000005" y="887" font-size="12.5" fill="#5b6b78">within 3 s</text>
-<rect x="503.20000000000005" y="874" width="16" height="16" rx="3" fill="#f2c188"/>
-<text x="525.2" y="887" font-size="12.5" fill="#5b6b78">within 10 s</text>
-<rect x="626.4000000000001" y="874" width="16" height="16" rx="3" fill="#e58f6c"/>
-<text x="648.4000000000001" y="887" font-size="12.5" fill="#5b6b78">more than 10 s slower</text>
-<text x="40" y="920" font-size="12.5" fill="#5b6b78">Edits are development builds against Cargo with incremental compilation; first builds are regular builds against Cargo without it. One machine, not a guarantee for other projects.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 634" role="img" aria-labelledby="title desc" font-family="system-ui, sans-serif" fill="#14212b">
+<title id="title">Local feedback after an edit</title>
+<desc id="desc">Wall-clock seconds per command with warm local caches. Missing or invalid samples appear as a dash.</desc>
+<rect width="100%" height="100%" fill="white"/>
+<text x="32" y="49" font-size="31" font-weight="700" text-anchor="start" fill="#14212b">Local feedback after an edit</text>
+<text x="32" y="80" font-size="17" font-weight="400" text-anchor="start" fill="#14212b">Time until the command finishes. Both tools keep their local build results between edits.</text>
+<text x="32" y="109" font-size="15" font-weight="400" text-anchor="start" fill="#526370">2026-12-02  ·  One round on a shared host  ·  Dagger v1.0.0-beta.31  ·  Rust 1.100.1-bookworm</text>
+<text x="32" y="147" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">ripgrep</text>
+<text x="559" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger</text>
+<text x="718" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Cargo</text>
+<text x="942" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger − Cargo</text>
+<rect x="24" y="190" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="213" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing the top crate</text>
+<text x="559" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.62 s</text>
+<text x="718" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.40 s</text>
+<text x="942" y="213" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.22 s</text>
+<text x="35" y="247" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing a shared crate</text>
+<text x="559" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">5.19 s</text>
+<text x="718" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">2.08 s</text>
+<text x="942" y="247" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+3.11 s</text>
+<rect x="24" y="258" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="281" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing the README</text>
+<text x="559" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">5.93 s</text>
+<text x="718" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.34 s</text>
+<text x="942" y="281" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+4.60 s</text>
+<text x="35" y="315" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after committing the edits</text>
+<text x="559" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">12.29 s</text>
+<text x="718" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.26 s</text>
+<text x="942" y="315" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+12.03 s</text>
+<rect x="24" y="326" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="349" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Type-check after a code edit</text>
+<text x="559" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.28 s</text>
+<text x="718" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.46 s</text>
+<text x="942" y="349" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.81 s</text>
+<text x="35" y="383" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Run Clippy after a code edit</text>
+<text x="559" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.47 s</text>
+<text x="718" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.70 s</text>
+<text x="942" y="383" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.78 s</text>
+<rect x="24" y="394" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="417" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Check formatting after a code edit</text>
+<text x="559" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.52 s</text>
+<text x="718" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.76 s</text>
+<text x="942" y="417" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.75 s</text>
+<text x="35" y="451" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the workspace after a code edit</text>
+<text x="559" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">15.15 s</text>
+<text x="718" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">14.34 s</text>
+<text x="942" y="451" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.81 s</text>
+<rect x="24" y="462" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="485" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the edited package</text>
+<text x="559" y="485" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">12.35 s</text>
+<text x="718" y="485" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">7.37 s</text>
+<text x="942" y="485" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+4.98 s</text>
+<text x="35" y="519" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">See a failing assertion</text>
+<text x="559" y="519" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">12.59 s</text>
+<text x="718" y="519" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">2.06 s</text>
+<text x="942" y="519" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+10.54 s</text>
+<rect x="24" y="530" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="553" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Verify the repaired assertion</text>
+<text x="559" y="553" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">12.95 s</text>
+<text x="718" y="553" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">5.17 s</text>
+<text x="942" y="553" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+7.78 s</text>
+<text x="32" y="605" font-size="14" font-weight="400" text-anchor="start" fill="#526370">A positive difference means a longer wait with Dagger. A dash means a comparable timing is unavailable.</text>
 </svg>

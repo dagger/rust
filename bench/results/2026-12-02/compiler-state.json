@@ -1,0 +1,227 @@
+{
+  "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "rounds": 3,
+  "observations": [
+    {
+      "round": 0,
+      "edit": "main",
+      "seed": "HEAD",
+      "seconds": 1.5197199862450361
+    },
+    {
+      "round": 0,
+      "edit": "main",
+      "seed": "previous edit",
+      "seconds": 1.563219690695405
+    },
+    {
+      "round": 0,
+      "edit": "run",
+      "seed": "previous edit",
+      "seconds": 1.4199410378932953
+    },
+    {
+      "round": 0,
+      "edit": "run",
+      "seed": "HEAD",
+      "seconds": 1.5082577150315046
+    },
+    {
+      "round": 0,
+      "edit": "search",
+      "seed": "HEAD",
+      "seconds": 1.523216708097607
+    },
+    {
+      "round": 0,
+      "edit": "search",
+      "seed": "previous edit",
+      "seconds": 1.5687147052958608
+    },
+    {
+      "round": 0,
+      "edit": "search_parallel",
+      "seed": "previous edit",
+      "seconds": 1.4455262329429388
+    },
+    {
+      "round": 0,
+      "edit": "search_parallel",
+      "seed": "HEAD",
+      "seconds": 1.5960148139856756
+    },
+    {
+      "round": 0,
+      "edit": "files",
+      "seed": "HEAD",
+      "seconds": 1.5330392899923027
+    },
+    {
+      "round": 0,
+      "edit": "files",
+      "seed": "previous edit",
+      "seconds": 1.4911226616241038
+    },
+    {
+      "round": 0,
+      "edit": "files_parallel",
+      "seed": "previous edit",
+      "seconds": 1.4825854217633605
+    },
+    {
+      "round": 0,
+      "edit": "files_parallel",
+      "seed": "HEAD",
+      "seconds": 1.5349040101282299
+    },
+    {
+      "round": 1,
+      "edit": "main",
+      "seed": "previous edit",
+      "seconds": 1.5745378932915628
+    },
+    {
+      "round": 1,
+      "edit": "main",
+      "seed": "HEAD",
+      "seconds": 1.4232200337573886
+    },
+    {
+      "round": 1,
+      "edit": "run",
+      "seed": "HEAD",
+      "seconds": 1.5412709079682827
+    },
+    {
+      "round": 1,
+      "edit": "run",
+      "seed": "previous edit",
+      "seconds": 1.5832602917216718
+    },
+    {
+      "round": 1,
+      "edit": "search",
+      "seed": "previous edit",
+      "seconds": 1.5721998400986195
+    },
+    {
+      "round": 1,
+      "edit": "search",
+      "seed": "HEAD",
+      "seconds": 1.440588747151196
+    },
+    {
+      "round": 1,
+      "edit": "search_parallel",
+      "seed": "HEAD",
+      "seconds": 1.493737022858113
+    },
+    {
+      "round": 1,
+      "edit": "search_parallel",
+      "seed": "previous edit",
+      "seconds": 1.4135230290703475
+    },
+    {
+      "round": 1,
+      "edit": "files",
+      "seed": "previous edit",
+      "seconds": 1.5127053773030639
+    },
+    {
+      "round": 1,
+      "edit": "files",
+      "seed": "HEAD",
+      "seconds": 3.4508854039013386
+    },
+    {
+      "round": 1,
+      "edit": "files_parallel",
+      "seed": "HEAD",
+      "seconds": 1.9853603369556367
+    },
+    {
+      "round": 1,
+      "edit": "files_parallel",
+      "seed": "previous edit",
+      "seconds": 1.5496416087262332
+    },
+    {
+      "round": 2,
+      "edit": "main",
+      "seed": "HEAD",
+      "seconds": 1.5724757290445268
+    },
+    {
+      "round": 2,
+      "edit": "main",
+      "seed": "previous edit",
+      "seconds": 1.5877967709675431
+    },
+    {
+      "round": 2,
+      "edit": "run",
+      "seed": "previous edit",
+      "seconds": 1.9848957597278059
+    },
+    {
+      "round": 2,
+      "edit": "run",
+      "seed": "HEAD",
+      "seconds": 1.4124230262823403
+    },
+    {
+      "round": 2,
+      "edit": "search",
+      "seed": "HEAD",
+      "seconds": 1.4315095441415906
+    },
+    {
+      "round": 2,
+      "edit": "search",
+      "seed": "previous edit",
+      "seconds": 1.519411968998611
+    },
+    {
+      "round": 2,
+      "edit": "search_parallel",
+      "seed": "previous edit",
+      "seconds": 1.4218967850320041
+    },
+    {
+      "round": 2,
+      "edit": "search_parallel",
+      "seed": "HEAD",
+      "seconds": 1.4833651832304895
+    },
+    {
+      "round": 2,
+      "edit": "files",
+      "seed": "HEAD",
+      "seconds": 1.5810952708125114
+    },
+    {
+      "round": 2,
+      "edit": "files",
+      "seed": "previous edit",
+      "seconds": 1.4767392789945006
+    },
+    {
+      "round": 2,
+      "edit": "files_parallel",
+      "seed": "previous edit",
+      "seconds": 1.5305778528563678
+    },
+    {
+      "round": 2,
+      "edit": "files_parallel",
+      "seed": "HEAD",
+      "seconds": 1.5340167246758938
+    }
+  ],
+  "median_after_first_edit": {
+    "HEAD": 1.5330392899923027,
+    "previous edit": 1.5127053773030639
+  }
+}

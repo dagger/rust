@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Animation: the contents of Cargo's target directory become separate keyed steps on the Dagger graph, one per ripgrep crate; after an edit to globset, globset and the four crates that depend on it run again and every other step is a cache hit">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Animation: the contents of Cargo's target directory become separate keyed steps on the Dagger graph, one per ripgrep crate; after an edit to globset, globset and the four crates that depend on it run again and the other crate outputs are reused">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b9c4cd"/></marker>
 <style>@keyframes scene { 0% { opacity: 0 } 2%, 96% { opacity: 1 } 100% { opacity: 0 } }
 .scene { animation: scene 24s linear infinite }
@@ -81,7 +81,7 @@
 <text class="cap1" x="32" y="74" font-size="15" fill="#14212b">The module gives each piece a step of its own on Dagger's graph. These are ripgrep's ten crates.</text>
 <text class="cap2" x="32" y="74" font-size="15" fill="#14212b">First build: each step runs once. Its result is stored under a key made of what it read.</text>
 <text class="cap3" x="32" y="74" font-size="15" fill="#14212b">Edit globset: its key changes, and so do the keys of the four crates that depend on it. Those five run again.</text>
-<text class="cap4" x="32" y="74" font-size="15" fill="#14212b">The other five crates, the third-party crates and the plan keep their keys: answered from the cache.</text>
+<text class="cap4" x="32" y="74" font-size="15" fill="#14212b">The other five crate outputs and third-party dependencies can be reused.</text>
 <g class="scene">
 <rect x="32" y="104" width="200" height="512" rx="8" fill="none" stroke="#b9c4cd" stroke-width="1.400" stroke-dasharray="6 5"/>
 <text x="48" y="130" font-size="13.500" font-weight="600" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">target/</text>

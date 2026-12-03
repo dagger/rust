@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import zlib
@@ -102,7 +103,8 @@ def main():
     results = []
 
     # The build path holds no mutable state: every result is on the DAG.
-    assert "cacheVolume" not in (module / "main.dang").read_text()
+    for path in (module / "main.dang", module / "compiler/main.dang"):
+        assert "cacheVolume" not in path.read_text()
 
     with tempfile.TemporaryDirectory(prefix="dagger-rust-smoke-") as tmp:
         project = Path(tmp)
@@ -197,6 +199,10 @@ fn prints_the_answer() {
             write(path, repaired)
             check(label + "-repaired", name)
 
+        def shown(label, text):
+            log = (args.output / (label + ".log")).read_text(errors="replace")
+            assert text in log, (label, "does not show", text)
+
         run("matching-cli-version", ["version"])
         run("install-module", ["module", "install", "--name", "rust", str(module)])
         assert "[modules.rust]" in (project / "dagger.toml").read_text()
@@ -218,10 +224,14 @@ fn prints_the_answer() {
 
         broken("invalid-source", "check", "lib/src/lib.rs",
                LIBRARY + '\ncompile_error!("invalid source tripwire");\n', LIBRARY)
+        shown("invalid-source-fails", "invalid source tripwire")
+        shown("invalid-source-fails", "lib/src/lib.rs")
         broken("unit-test", "test", "app/src/main.rs", APP.replace("value(), 40", "value(), 41"), APP)
         broken("doctest", "test", "lib/src/lib.rs", LIBRARY.replace("value(), 40);\n/// ```", "value(), 41);\n/// ```"), LIBRARY)
         # The binary now prints 43, which only the integration test notices.
         broken("integration-test", "test", "app/src/main.rs", APP.replace("two!());", "two!() + 1);"), APP)
+        shown("integration-test-fails", "assertion")
+        shown("integration-test-fails", "app/tests/cli.rs")
         # The root file is an input of the library's crate: changing it must
         # rebuild the library and fail its test.
         write("NOTE.txt", "changed\n")
@@ -241,7 +251,14 @@ fn prints_the_answer() {
         run("other-crate-failing-test", ["check", "--rust", "--rust-crate=smoke-lib"])
         run("failing-crate-tests", ["check", "--rust", "--rust-crate=smoke-app"], False)
         write("app/src/main.rs", APP + '\ncompile_error!("only the app is broken");\n')
+        run("shared-test-build-failure", ["check", "--rust", "--check=test", "--progress=plain", "-vvv"], False)
+        shown("shared-test-build-failure", "only the app is broken")
+        trace = (args.output / "shared-test-build-failure.log").read_text()
+        trace = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", trace)
+        assert re.search(r"dag://\?\S*rust-crate=smoke-lib\b\S* (?:DONE|CACHED) \[", trace), \
+            "healthy package lost its result:\n" + "\n".join(trace.splitlines()[-50:])
         run("other-crate-compile-error", ["check", "--rust", "--rust-crate=smoke-lib"])
+        run("two-healthy-crates", ["check", "--rust", "--rust-crate=smoke-lib", "--rust-crate=smoke-macro"])
         run("broken-crate-tests", ["check", "--rust", "--rust-crate=smoke-app"], False)
         write("app/src/main.rs", APP)
         run("crate-tests-repaired", ["check", "--rust", "--rust-crate=smoke-app"])
@@ -364,6 +381,23 @@ fn prints_the_answer() {
         git("clean", "--quiet", "-fd", "ffi", "gituser", "app/examples", "lib/benches", "lib/tests/plain.rs")
         built("development-after-third-reset", "dev-artifacts", 42)
 
+        # A build script can successfully read a stub and emit a wrong value.
+        # Cargo's declared source input requires planning over the real tree.
+        write("lib/src/build_input.rs", "pub const INPUT: u32 = 40;\n")
+        write("lib/build.rs", '''fn main() {
+    println!("cargo:rerun-if-changed=src/build_input.rs");
+    let input = std::fs::read_to_string("src/build_input.rs").unwrap();
+    let value = if input.contains("40") { "40" } else { "0" };
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("value.rs"), format!("pub const BUILT: u32 = {value};")).unwrap();
+}
+''')
+        built("build-script-reads-source", "artifacts", 42)
+        write("lib/src/build_input.rs", "pub const INPUT: u32 = 0;\n")
+        built("build-script-source-edited", "artifacts", 2)
+        git("checkout", "--quiet", ".")
+        (project / "lib/src/build_input.rs").unlink()
+
         # A build script that depends on a workspace crate cannot be planned
         # over stub sources. The module notices that planning failed and runs
         # one Cargo command per action instead.
@@ -403,9 +437,6 @@ fn prints_the_answer() {
 
         # Warnings pass by default and fail with denyWarnings, with the
         # warning in the output. Changing the setting recompiles nothing.
-        def shown(label, text):
-            assert text in (args.output / (label + ".log")).read_text(errors="replace"), (label, "does not show", text)
-
         configure("locked = true")
         write("lib/src/lib.rs", LIBRARY + "\nfn unused_helper() {}\n")
         check("warning-passes", "check")

@@ -1,0 +1,20 @@
+[
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "40c425a380d5 test",
+    "tool": "dagger check test",
+    "seconds": 600.010140101891,
+    "exit_code": 124,
+    "ok": false
+  },
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "40c425a380d5 test",
+    "tool": "cargo incremental",
+    "seconds": 600.060462321,
+    "exit_code": 124,
+    "ok": false
+  }
+]
