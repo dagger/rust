@@ -105,8 +105,11 @@ under Cargo in the same container.)
   files they read, Cargo target runners, and tests that
   open fixtures outside their own package at runtime. This path starts a
   fresh Cargo build after an input change.
-- **Cargo older than 1.91** has no per-crate output directories and gets the
-  same single-command mode.
+- **Cargo’s output layout.** The per-crate cache needs a separate output
+  directory for each compiler invocation. If Cargo puts several crates in
+  the same directory, the module runs ordinary Cargo. The pinned Rust
+  1.100.1 image used separate directories on ripgrep. The Codex fixture’s
+  Rust 1.99.1 toolchain used a shared directory.
 - **A project's ignored files are not part of the build.** The module builds
   what Git tracks plus uncommitted changes, without what `.gitignore` names
   (`Cargo.lock` excepted).

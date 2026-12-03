@@ -37,12 +37,34 @@ followed tests. The source edits add a private function.
 
 **Switching selection is expensive here.** The first test of just the
 `ripgrep` application after workspace tests took 46.56 s, including 45.8 s
-inside its package check. Cargo took 2.75 s. Selecting a subset gives
-Cargo a different plan and can change dependency features. This run
-recorded no breakdown of the 45.8 s. The earlier revision took 12.35 s
+inside its package check. Cargo took 2.75 s and its log lists only
+`ripgrep` as recompiling. The module keys both dependency preparation and
+the plan by the selected packages. Switching from the workspace to
+`ripgrep` therefore requests a different set of cached steps. This trace
+did not time the individual steps. The earlier revision took 12.35 s
 on a different shared-host run. [Earlier observations](../bench/results/2026-12-02/ripgrep/observations.json)
 
+A separate verbose trace shows where to look next. On module `cb1b253`, we
+ran all ripgrep checks, added a private function in `crates/core/main.rs`,
+then ran `dagger check --rust --rust-crate=ripgrep --progress=plain -vvv`
+on the same engine with the default module settings. The package check
+took 18.3 s. Cargo spent 5.5 s in the dependency build, which compiled
+`regex-syntax` and `memchr` again, then 3.1 s preparing test dependencies.
+The full-source planning script took 0.5 s. Preparing the actual test
+binaries took 7.5 s and running them took 1.0 s. These are rounded engine
+spans from this replay. They do not partition the earlier 46.56 s sample.
+Reusing dependency outputs across selections when Cargo requests the same
+compiler inputs is a concrete optimization to test.
+
 ### Did planning only the selected packages help?
+
+Both module versions below ran only `globset`’s tests. The previous version
+asked Cargo what it would take to test every workspace member
+(`cargo test --no-run --workspace`), then used the part needed by `globset`.
+The current version starts with `cargo test --no-run --package globset`.
+Cargo includes the dependencies needed by that package. The distinction
+matters because another workspace member can enable different features on a
+shared dependency.
 
 We broke the existing `glob::tests::matchrec6` test through the public
 matcher and repaired it with fresh source bytes. Both Dagger versions and
