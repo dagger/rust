@@ -1,15 +1,15 @@
-Use Dagger’s build cache for your Cargo workspace. When you open a
-pull request, CI can reuse crates you built and tests you ran before pushing.
-Point your laptop and CI at the same Dagger cache and neither needs the
-other’s `target/` directory.
+Say your pull request changes a CLI flag. The parser library still builds
+from the same code, and its tests already passed. With Dagger’s build
+cache, CI can reuse both the compiled library and those test results.
 
-Cargo supplies the build rules. On supported workspaces the module gives
-Dagger a separate compile step for each crate. Independent crates can build
-in parallel, on a local or remote engine.
+Run `dagger check --rust` from your checkout and in CI against a shared
+Dagger engine. The module reads your existing Cargo workspace. On supported
+projects, Dagger can compile independent crates in parallel and reuse each
+crate’s output and each test program’s result when its inputs match.
 
-<img src="docs/demo-check.gif" alt="A ripgrep matcher edit breaks three package tests. After the fix all 15 workspace checks pass." width="900">
+<img src="docs/demo-check.gif?v=globset-test" alt="A developer runs the Rust checks on ripgrep, adds a path-matching test to globset, and runs the same checks again." width="900">
 
-*Watch a ripgrep edit break a test, fix it, then check the whole workspace. Pauses are shortened.*
+*One new test in ripgrep. Watch the live Dagger CLI run the same workspace checks before and after the edit, at real speed.* [Terminal recording (.cast)](docs/demo-check.cast)
 
 ## Try it in your project
 
@@ -76,13 +76,16 @@ results. Here’s the whole run, including the slow first switch to one package.
 
 In CI, what the runner can reuse makes a difference. We tested two ripgrep
 changes against a previously tested commit. Dagger kept the engine cache.
-Cargo restored third-party dependencies. These are whole-workspace test
-times from one run per edit.
+Cargo restored third-party dependencies. These are median whole-workspace
+test times from three rounds on one machine.
 
 | Change in the pull request | Dagger | Cargo |
 |---|---:|---:|
-| Edit the CLI | 7.45 s | 18.97 s |
-| Edit a library used by several crates | 40.24 s | 18.81 s |
+| Edit the CLI | 4.38 s | 9.77 s |
+| Edit a library used by several crates | 6.53 s | 9.37 s |
+
+The shared-library edit varied most. In the slowest round Dagger took
+28.81 s and Cargo took 9.53 s. [All three rounds](docs/benchmarks.md#what-changes-on-a-ci-runner)
 
 The earlier five-project benchmark shows how the edit loop varies across
 Rust projects on one developer machine. [Workloads, current timings and raw data](docs/benchmarks.md)

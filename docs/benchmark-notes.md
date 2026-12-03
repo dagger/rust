@@ -2,6 +2,29 @@
 
 [Benchmark results and workloads](benchmarks.md)
 
+## Why can a cached test show a long wait?
+
+Each of ripgrep’s ten package checks first asks for the binaries needed by
+the whole selection. The module waits for that shared compilation and its
+diagnostics, then fetches or runs each package’s tests. An unrelated
+package can spend time waiting even when its own tests are cache hits.
+[How the collection runs tests](../main.dang) · [Test preparation](../compiler/main.dang)
+
+After editing `grep-matcher`, the `globset` check finished at 25.9 s in
+the 28.81 s run and at 3.7 s in the 6.53 s run. The last check finished
+about two seconds after `globset` in both. This locates most of the
+difference before the first package results appeared. The original trace
+only recorded check totals.
+
+We repeated the three-round workload on fresh engines with
+`--ci-tests --trace-dagger`. Each time Dagger reran 18 compiler steps
+and reused 27. It executed 15 test binaries or doctest steps across the
+seven affected packages and reused all eight for `globset`, `ignore`
+and `grep-cli`. The complete commands took 6.28, 6.08 and 6.18 s.
+The slow round did not recur with tracing, so its extra time cannot yet
+be assigned to a particular compiler or engine operation.
+[Per-package times, step counts and cache hits](../bench/results/2026-12-02/ci-ripgrep/shared-edit-traces.json)
+
 ## Switching from the workspace to one package
 
 The first test of just the

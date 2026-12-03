@@ -213,8 +213,11 @@ materialization with `sync`. Its pinned ripgrep revision is
 ## Watch the commands
 
 Recorded with Dagger v1.0.0-beta.31 and module `2239616` on the pinned
-ripgrep checkout. The matcher edit breaks three tests. After the fix,
-the package tests and all 15 workspace checks pass. Pauses are shortened.
+ripgrep checkout. Both runs use `dagger check --rust --progress=tty` to show
+the live checks. Between them we add a test that checks whether `*.rs`
+matches `src/lib.rs`. The recording plays at the original speed, including
+the wait for the rerun. To replay it from a checkout of this module, run
+`asciinema play docs/demo-check.cast`.
 [Measured edit times](benchmarks.md#local-edits-on-ripgrep)
 
-<img src="demo-check.gif" alt="A developer runs the Rust workspace checks on ripgrep and edits the globset crate.">
+<img src="demo-check.gif?v=globset-test" alt="All 15 workspace checks pass before and after adding a globset test.">
