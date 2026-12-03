@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = json.loads((ROOT / "bench/results/summary.json").read_text())["projects"]
@@ -93,6 +94,7 @@ def main():
     for k in ("DAGGER_SESSION_PORT", "DAGGER_SESSION_TOKEN", "DAGGER_CLOUD_TOKEN", "_EXPERIMENTAL_DAGGER_RUNNER_HOST"):
         env.pop(k, None)
     rows = []
+    probe = "release_probe_" + uuid.uuid4().hex[:12]
     for name in args.only:
         with tempfile.TemporaryDirectory(prefix="rust-edits-") as temp:
             src = Path(temp) / "source"
@@ -115,14 +117,17 @@ def main():
                 original = path.read_bytes() if path and path.exists() else None
                 if path:
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    change = b"\n#[allow(dead_code)]\nfn release_probe() {}\n" if path.suffix == ".rs" else b"\nRelease probe.\n"
+                    change = (f"\n#[allow(dead_code)]\nfn {probe}() {{}}\n" if path.suffix == ".rs" else f"\n{probe}\n").encode()
                     path.write_bytes((original or b"") + change)
                 log = args.output / f"{name}-{stage}.log"
                 started = time.monotonic()
                 with log.open("w") as stream:
-                    code = subprocess.run([cli, "check", "--rust", *["--check=" + k for k in ACTIONS],
-                                           "--progress=plain", "-vvv"], env=env, cwd=src, stdout=stream,
-                                          stderr=subprocess.STDOUT, timeout=900).returncode
+                    try:
+                        code = subprocess.run([cli, "check", "--rust", *["--check=" + k for k in ACTIONS],
+                                               "--progress=plain", "-vvv"], env=env, cwd=src, stdout=stream,
+                                              stderr=subprocess.STDOUT, timeout=900).returncode
+                    except subprocess.TimeoutExpired:
+                        code = 124
                 trace = log.read_text(errors="replace")
                 ran = executed(trace)
                 failure = validate(name, stage, code, trace, ran)

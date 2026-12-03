@@ -28,6 +28,7 @@ is timed inside its container.
 import argparse
 from datetime import date
 import hashlib
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -94,13 +95,16 @@ parser.add_argument("--compare-module", type=Path, help="run the same test edits
 parser.add_argument("--package-edits", type=int, default=1, help="number of consecutive single-package edits to time")
 mode.add_argument("--globset-loop", action="store_true",
                     help="time a regression and repair in ripgrep's glob matcher, at three check scopes")
+parser.add_argument("--globset-package-only", action="store_true", help="limit the globset loop to the selected package")
 args = parser.parse_args()
 if (args.actions or args.test_packages) and not args.history:
     parser.error("--actions and --test-packages require --history")
 if args.test_packages and any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", p) for p in args.test_packages):
     parser.error("--test-packages takes Cargo package names")
-if (args.compare_module or args.package_edits != 1) and not args.test_preparation:
-    parser.error("--compare-module and --package-edits require --test-preparation")
+if args.compare_module and not (args.test_preparation or args.globset_loop):
+    parser.error("--compare-module requires --test-preparation or --globset-loop")
+if args.package_edits != 1 and not args.test_preparation:
+    parser.error("--package-edits requires --test-preparation")
 if args.package_edits < 1:
     parser.error("--package-edits must be positive")
 if args.timeout < 1:
@@ -109,6 +113,8 @@ if args.history and args.only:
     parser.error("--history selects its own project")
 if args.rounds < 1:
     parser.error("--rounds must be positive")
+if args.globset_package_only and not args.globset_loop:
+    parser.error("--globset-package-only requires --globset-loop")
 if args.globset_loop:
     if args.only and args.only != ["ripgrep"]:
         parser.error("--globset-loop uses the pinned ripgrep repository")
@@ -208,7 +214,7 @@ def completed(code, log, formatting, failure, expected_code):
                          re.search(r"\bDiff in .+:\d+:", log.read_text(errors="replace")) is not None)
 
 
-def globset_loop(source, set_source, dagger, native):
+def globset_loop(source, set_source, measure, native):
     """Break an existing globset test through production code, then repair it.
 
     Distinct edits per scope give each command a fresh changed input. The
@@ -224,10 +230,12 @@ def globset_loop(source, set_source, dagger, native):
         ("workspace tests", ["--check=test"], "--workspace --locked", "candidate_bytes"),
         ("all checks", [], None, "bytes"),
     ]:
+        if args.globset_package_only and scope != "globset":
+            continue
         tool = "dagger check " + scope
         command = ["check", "--rust", *flag]
         set_source(relative, original)
-        dagger(scope + ": baseline", tool, *command)
+        measure(scope + ": baseline", tool, *command)
         if cargo_flags:
             native(scope + ": baseline", "cargo incremental", 1, "test", cargo_flags)
         bind = f"let {variable} = &path.path;\n        ".encode()
@@ -237,7 +245,7 @@ def globset_loop(source, set_source, dagger, native):
             ("repair", matches, None),
         ]:
             set_source(relative, original.replace(body, bind + expr))
-            dagger(f"{scope}: {action}", tool, *command, failure=failure)
+            measure(f"{scope}: {action}", tool, *command, failure=failure)
             if cargo_flags:
                 native(f"{scope}: {action}", "cargo incremental", 1, "test", cargo_flags, failure=failure)
 
@@ -364,7 +372,19 @@ for round_no in range(args.rounds):
                 continue
 
             if args.globset_loop:
-                globset_loop(source, set_source, dagger, native)
+                order = count(round_no)
+
+                def measure(scenario, tool, *command, failure=None):
+                    variants = [(module, env, tool)]
+                    if comparison:
+                        variants.append((comparison, clients[1], tool.replace("dagger", "comparison", 1)))
+                    if next(order) % 2:
+                        variants.reverse()
+                    for path, client, label in variants:
+                        use_module(path)
+                        dagger(scenario, label, *command, failure=failure, client=client)
+
+                globset_loop(source, set_source, measure, native)
                 continue
 
             if args.test_preparation:
