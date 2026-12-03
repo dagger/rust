@@ -96,12 +96,11 @@ def feedback_figures(theme):
         return list(rounds.values())
 
     rounds = read_rounds("selected-plan", "scenario") + read_rounds("scoped-repeat", "scenario")
-    feedback_chart(theme, "globset-feedback", "Testing ripgrep’s glob matcher",
-                   f"Time to finish the package tests · median of {len(rounds)} rounds · December 2, 2026",
-                   [("Dagger, workspace plan", "comparison check globset", "#647986"),
-                    ("Dagger, package plan", "dagger check globset", "#246477"),
+    feedback_chart(theme, "globset-feedback", "Testing one ripgrep package after an edit",
+                   f"globset package tests · warm local caches · median of {len(rounds)} rounds · December 2, 2026",
+                   [("Dagger", "dagger check globset", "#246477"),
                     ("Cargo", "cargo incremental", "#a25429")],
-                   rounds, ("globset: regression", "globset: repair"), (0, 2, 4, 6))
+                   rounds, ("globset: regression", "globset: repair"), (0, 1, 2, 3, 4))
 
     rounds = read_rounds("elapsed", "stage")
     feedback_chart(theme, "four-tool-feedback", "Four tools run the same four Rust tests",
