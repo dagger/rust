@@ -59,34 +59,56 @@ class Figure:
 
 
 def plan(theme):
-    f = Figure(theme, 1100, 400, "The build plan is Cargo's own",
-               "Cargo runs once over stub sources. Every compiler command it issues is recorded, then replayed on the real code.",
-               "Cargo plans the build over stub sources; its compiler commands are recorded and replayed one crate per step")
-    f.box(32, 120, 230, 96, "Your workspace", "manifests, lockfile, build scripts")
-    f.text(44, 198, "Rust files replaced by stubs")
-    f.box(320, 120, 250, 96, "cargo build", "resolves features, profiles, cfgs")
-    f.text(332, 198, "and build-script output itself")
-    f.arrow(262, 168, 318, 168)
-    f.box(650, 100, 418, 40, "rustc --crate-name globset --edition=2021 …", mono=True)
-    f.box(650, 148, 418, 40, "rustc --crate-name ignore --extern globset=… …", mono=True)
-    f.box(650, 196, 418, 40, "rustc --crate-name rg --crate-type bin …", mono=True)
-    f.arrow(570, 168, 648, 168, "recorded")
-    f.box(32, 290, 230, 70, "Real sources", "one package at a time")
-    f.box(650, 290, 418, 70, "One cached step per crate", "the recorded command, replayed exactly", kind="ok")
-    f.arrow(262, 325, 648, 325, "each crate sees only its own package")
-    f.arrow(859, 238, 859, 288)
+    f = Figure(theme, 1100, 518, "From a Cargo workspace to the Dagger graph",
+               "dagger check --rust --rust-crate=cli --rust-crate=parser",
+               "Cargo records compiler commands and test executables. The parser library feeds the cli and parser tests. "
+               "Editing cli rebuilds and runs its test program while the parser library and its tests stay cached.")
+    c = f.c
+    f.parts.append('<style>@keyframes flow { to { stroke-dashoffset:-30 } } '
+                   '.flow { animation:flow 1.6s linear infinite } '
+                   '@keyframes compile { 0%,10%,50%,100% { stroke-width:1.3 } 15%,40% { stroke-width:3.4 } } '
+                   '@keyframes test { 0%,50%,95%,100% { stroke-width:1.3 } 55%,88% { stroke-width:3.4 } } '
+                   '.compile rect { animation:compile 6s linear infinite } .test rect { animation:test 6s linear infinite } '
+                   '@media (prefers-reduced-motion:reduce) { * { animation:none !important } }</style>')
+    f.text(32, 94, "Cargo equivalent    cargo test --package cli --package parser", size=13, mono=True)
+    f.text(32, 124, "What Cargo tells the module", size=15, weight="700", muted=False)
+    f.box(32, 136, 273, 57, "Workspace metadata", "Package names and target paths")
+    f.box(384, 136, 273, 57, "Compiler invocations", "Sources, flags and linked libraries")
+    f.box(738, 136, 330, 57, "Cargo artifact messages", "Which executables contain tests")
+    f.arrow(306, 164, 381, 164)
+    f.arrow(659, 164, 735, 164)
+    f.parts.append(f'<path d="M32 213 H1068" stroke="{c["line"]}"/>')
+    f.text(32, 244, "Two test programs use the same library", size=17, weight="700", muted=False)
+    f.text(32, 267, "Edit cli/src/main.rs. Orange steps run again. Green steps reuse their outputs. Arrows carry compiled files.")
+    f.box(32, 346, 225, 55, "Build the parser library", "parser/src/lib.rs defines parse()", kind="ok")
+    f.parts.append('<g class="compile">')
+    f.box(384, 302, 273, 55, "Build the CLI test program", "cli/src/main.rs contains its tests", kind="hot")
+    f.parts.append('</g><g class="test">')
+    f.box(738, 302, 330, 55, "Run the CLI tests", "Execute the program and report assertions", kind="hot")
+    f.parts.append('</g>')
+    f.box(384, 392, 273, 55, "Build the parser test program", "parser/tests/parse.rs calls parse()", kind="ok")
+    f.box(738, 392, 330, 55, "Run the parser tests", "Reuse this program’s passing result", kind="ok")
+    for y in [329, 419]:
+        f.parts.append(f'<path d="M257 373 H312 V{y} H381" fill="none" stroke="{c["line"]}" '
+                       'stroke-width="1.6" marker-end="url(#a)"/>')
+    for y in [329, 419]:
+        f.arrow(659, y, 735, y, hot=y == 329)
+    f.parts.append(f'<path class="flow" d="M659 329 H727" stroke="{c["hot"]}" '
+                   'stroke-width="3" stroke-dasharray="5 10" fill="none"/>')
+    f.text(32, 480, "Build creates an executable. Run executes its assertions. The library supplies code to both executables.")
+    f.text(32, 500, "This is an excerpt. Cargo can also request dependencies, other test programs, build scripts and doctests.")
     f.save("plan", theme)
 
 
 def cache(theme):
     f = Figure(theme, 1100, 490, "An edit rebuilds only what it reaches",
-               "ripgrep after an edit to globset: five of ten crates are recompiled; everything else is answered from the cache.",
-               "After an edit to globset, the dependency layer, the plan layer and five crates are cache hits; globset and its four dependents run again")
+               "ripgrep example. Editing globset reaches the crates shown in orange.",
+               "The dependency layer is reusable. An edit to globset reaches four dependents. Build scripts can rerun planning.")
     f.box(32, 110, 210, 56, "Dependency layer", "third-party crates")
     f.box(32, 196, 210, 56, "Plan layer", "Cargo's recorded commands")
     f.arrow(137, 166, 137, 194)
-    f.text(32, 280, "Read manifests and file names,")
-    f.text(32, 297, "never the code: untouched by the edit.")
+    f.text(32, 280, "Dependencies can stay cached.")
+    f.text(32, 297, "A build script can rerun planning.")
     crates = {"grep-matcher": (320, 130), "grep-regex": (500, 100), "grep-searcher": (500, 150), "grep-pcre2": (500, 200),
               "grep-printer": (680, 150), "globset": (320, 330), "grep-cli": (500, 300), "ignore": (500, 360),
               "grep": (830, 230), "rg": (960, 310)}
@@ -104,8 +126,7 @@ def cache(theme):
     f.box(296, 408, 16, 16, "", kind="hot")
     f.box(420, 408, 16, 16, "")
     f.text(444, 420, "cache hit", muted=False, weight="600")
-    f.text(32, 458, "Rust cannot tell an internal change from an interface change, so dependents recompile: incrementally, "
-           "from the state of your last commit's build.")
+    f.text(32, 458, "Each dependent reads the compiled output of the crate before it. Development builds reuse compiler work saved at HEAD.")
     f.save("cache", theme)
 
 
@@ -227,7 +248,7 @@ def story(theme):
         (19, 37, "The module gives each piece a step of its own on Dagger's graph. These are ripgrep's ten crates."),
         (38, 54, "First build: each step runs once. Its result is stored under a key made of what it read."),
         (55, 77, "Edit globset: its key changes, and so do the keys of the four crates that depend on it. Those five run again."),
-        (78, 96, "The other five crates, the third-party crates and the plan keep their keys: answered from the cache."),
+        (78, 96, "The other five crate outputs and third-party dependencies can be reused."),
     ]
     css = [f"@keyframes scene {{ 0% {{ opacity: 0 }} 2%, 96% {{ opacity: 1 }} 100% {{ opacity: 0 }} }}",
            f".scene {{ animation: scene {loop}s linear infinite }}",
@@ -291,7 +312,7 @@ def story(theme):
     ]
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" font-family="{FONT}" role="img" '
-        f'aria-label="Animation: the contents of Cargo\'s target directory become separate keyed steps on the Dagger graph, one per ripgrep crate; after an edit to globset, globset and the four crates that depend on it run again and every other step is a cache hit">',
+        f'aria-label="Animation: the contents of Cargo\'s target directory become separate keyed steps on the Dagger graph, one per ripgrep crate; after an edit to globset, globset and the four crates that depend on it run again and the other crate outputs are reused">',
         f'<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="{c["line"]}"/></marker>',
         "<style>" + "\n".join(css) + "</style></defs>",
         f'<rect width="{width}" height="{height}" fill="{c["bg"]}"/>',

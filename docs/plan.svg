@@ -1,32 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 400" width="1100" height="400" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Cargo plans the build over stub sources; its compiler commands are recorded and replayed one crate per step">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 518" width="1100" height="518" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Cargo records compiler commands and test executables. The parser library feeds the cli and parser tests. Editing cli rebuilds and runs its test program while the parser library and its tests stay cached.">
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b9c4cd"/></marker><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#c2410c"/></marker></defs>
-<rect width="1100" height="400" fill="#ffffff"/>
-<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">The build plan is Cargo's own</text>
-<text x="32" y="72" font-size="14" fill="#5b6b78">Cargo runs once over stub sources. Every compiler command it issues is recorded, then replayed on the real code.</text>
-<rect x="32" y="120" width="230" height="96" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
-<text x="44" y="142" font-size="13.5" font-weight="600" fill="#14212b">Your workspace</text>
-<text x="44" y="161" font-size="12" fill="#5b6b78">manifests, lockfile, build scripts</text>
-<text x="44" y="198" font-size="12.5" text-anchor="start" font-weight="400" fill="#5b6b78">Rust files replaced by stubs</text>
-<rect x="320" y="120" width="250" height="96" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
-<text x="332" y="142" font-size="13.5" font-weight="600" fill="#14212b">cargo build</text>
-<text x="332" y="161" font-size="12" fill="#5b6b78">resolves features, profiles, cfgs</text>
-<text x="332" y="198" font-size="12.5" text-anchor="start" font-weight="400" fill="#5b6b78">and build-script output itself</text>
-<line x1="262" y1="168" x2="318" y2="168" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
-<rect x="650" y="100" width="418" height="40" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
-<text x="662" y="125.0" font-size="13.5" font-weight="600" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">rustc --crate-name globset --edition=2021 …</text>
-<rect x="650" y="148" width="418" height="40" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
-<text x="662" y="173.0" font-size="13.5" font-weight="600" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">rustc --crate-name ignore --extern globset=… …</text>
-<rect x="650" y="196" width="418" height="40" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
-<text x="662" y="221.0" font-size="13.5" font-weight="600" fill="#14212b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">rustc --crate-name rg --crate-type bin …</text>
-<line x1="570" y1="168" x2="648" y2="168" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="609.0" y="161.0" font-size="12" text-anchor="middle" fill="#5b6b78">recorded</text>
-<rect x="32" y="290" width="230" height="70" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
-<text x="44" y="312" font-size="13.5" font-weight="600" fill="#14212b">Real sources</text>
-<text x="44" y="331" font-size="12" fill="#5b6b78">one package at a time</text>
-<rect x="650" y="290" width="418" height="70" rx="6" fill="#dff3e6" stroke="#1f8f4d" stroke-width="1.3"/>
-<text x="662" y="312" font-size="13.5" font-weight="600" fill="#14212b">One cached step per crate</text>
-<text x="662" y="331" font-size="12" fill="#5b6b78">the recorded command, replayed exactly</text>
-<line x1="262" y1="325" x2="648" y2="325" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
-<text x="455.0" y="318.0" font-size="12" text-anchor="middle" fill="#5b6b78">each crate sees only its own package</text>
-<line x1="859" y1="238" x2="859" y2="288" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
+<rect width="1100" height="518" fill="#ffffff"/>
+<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">From a Cargo workspace to the Dagger graph</text>
+<text x="32" y="72" font-size="14" fill="#5b6b78">dagger check --rust --rust-crate=cli --rust-crate=parser</text>
+<style>@keyframes flow { to { stroke-dashoffset:-30 } } .flow { animation:flow 1.6s linear infinite } @keyframes compile { 0%,10%,50%,100% { stroke-width:1.3 } 15%,40% { stroke-width:3.4 } } @keyframes test { 0%,50%,95%,100% { stroke-width:1.3 } 55%,88% { stroke-width:3.4 } } .compile rect { animation:compile 6s linear infinite } .test rect { animation:test 6s linear infinite } @media (prefers-reduced-motion:reduce) { * { animation:none !important } }</style>
+<text x="32" y="94" font-size="13" text-anchor="start" font-weight="400" fill="#5b6b78" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Cargo equivalent    cargo test --package cli --package parser</text>
+<text x="32" y="124" font-size="15" text-anchor="start" font-weight="700" fill="#14212b">What Cargo tells the module</text>
+<rect x="32" y="136" width="273" height="57" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
+<text x="44" y="158" font-size="13.5" font-weight="600" fill="#14212b">Workspace metadata</text>
+<text x="44" y="177" font-size="12" fill="#5b6b78">Package names and target paths</text>
+<rect x="384" y="136" width="273" height="57" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
+<text x="396" y="158" font-size="13.5" font-weight="600" fill="#14212b">Compiler invocations</text>
+<text x="396" y="177" font-size="12" fill="#5b6b78">Sources, flags and linked libraries</text>
+<rect x="738" y="136" width="330" height="57" rx="6" fill="#f1f4f6" stroke="#b9c4cd" stroke-width="1.3"/>
+<text x="750" y="158" font-size="13.5" font-weight="600" fill="#14212b">Cargo artifact messages</text>
+<text x="750" y="177" font-size="12" fill="#5b6b78">Which executables contain tests</text>
+<line x1="306" y1="164" x2="381" y2="164" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="659" y1="164" x2="735" y2="164" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M32 213 H1068" stroke="#b9c4cd"/>
+<text x="32" y="244" font-size="17" text-anchor="start" font-weight="700" fill="#14212b">Two test programs use the same library</text>
+<text x="32" y="267" font-size="12.5" text-anchor="start" font-weight="400" fill="#5b6b78">Edit cli/src/main.rs. Orange steps run again. Green steps reuse their outputs. Arrows carry compiled files.</text>
+<rect x="32" y="346" width="225" height="55" rx="6" fill="#dff3e6" stroke="#1f8f4d" stroke-width="1.3"/>
+<text x="44" y="368" font-size="13.5" font-weight="600" fill="#14212b">Build the parser library</text>
+<text x="44" y="387" font-size="12" fill="#5b6b78">parser/src/lib.rs defines parse()</text>
+<g class="compile">
+<rect x="384" y="302" width="273" height="55" rx="6" fill="#fde6d8" stroke="#c2410c" stroke-width="1.3"/>
+<text x="396" y="324" font-size="13.5" font-weight="600" fill="#14212b">Build the CLI test program</text>
+<text x="396" y="343" font-size="12" fill="#5b6b78">cli/src/main.rs contains its tests</text>
+</g><g class="test">
+<rect x="738" y="302" width="330" height="55" rx="6" fill="#fde6d8" stroke="#c2410c" stroke-width="1.3"/>
+<text x="750" y="324" font-size="13.5" font-weight="600" fill="#14212b">Run the CLI tests</text>
+<text x="750" y="343" font-size="12" fill="#5b6b78">Execute the program and report assertions</text>
+</g>
+<rect x="384" y="392" width="273" height="55" rx="6" fill="#dff3e6" stroke="#1f8f4d" stroke-width="1.3"/>
+<text x="396" y="414" font-size="13.5" font-weight="600" fill="#14212b">Build the parser test program</text>
+<text x="396" y="433" font-size="12" fill="#5b6b78">parser/tests/parse.rs calls parse()</text>
+<rect x="738" y="392" width="330" height="55" rx="6" fill="#dff3e6" stroke="#1f8f4d" stroke-width="1.3"/>
+<text x="750" y="414" font-size="13.5" font-weight="600" fill="#14212b">Run the parser tests</text>
+<text x="750" y="433" font-size="12" fill="#5b6b78">Reuse this program’s passing result</text>
+<path d="M257 373 H312 V329 H381" fill="none" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M257 373 H312 V419 H381" fill="none" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
+<line x1="659" y1="329" x2="735" y2="329" stroke="#c2410c" stroke-width="1.6" marker-end="url(#h)"/>
+<line x1="659" y1="419" x2="735" y2="419" stroke="#b9c4cd" stroke-width="1.6" marker-end="url(#a)"/>
+<path class="flow" d="M659 329 H727" stroke="#c2410c" stroke-width="3" stroke-dasharray="5 10" fill="none"/>
+<text x="32" y="480" font-size="12.5" text-anchor="start" font-weight="400" fill="#5b6b78">Build creates an executable. Run executes its assertions. The library supplies code to both executables.</text>
+<text x="32" y="500" font-size="12.5" text-anchor="start" font-weight="400" fill="#5b6b78">This is an excerpt. Cargo can also request dependencies, other test programs, build scripts and doctests.</text>
 </svg>

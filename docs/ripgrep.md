@@ -5,7 +5,7 @@ workspace crate in its own cached step and uses no cache volumes;
 `dev-artifacts` also compiles changed crates incrementally from the state of
 your `HEAD` commit.
 
-Use a matching Dagger beta.31 (or later) CLI and engine. For a local engine
+This walkthrough uses the matching Dagger v1.0.0-beta.31 CLI and engine. For a local engine
 selected by the CLI, set:
 
 ```sh
@@ -19,7 +19,7 @@ From a ripgrep checkout:
 ```sh
 cd ripgrep
 dagger init
-dagger module install --name rust https://github.com/grouville/dagger-rust
+dagger module install --name rust https://github.com/grouville/dagger-rust@fix/v1-beta-readiness
 ```
 
 The repository URL is the current host for the module. To try an unpublished
@@ -42,7 +42,7 @@ Rust does not need to be installed on the host.
 dagger check --rust --check=check     # cargo check --workspace
 dagger check --rust --check=fmt       # cargo fmt --all -- --check
 dagger check --rust --check=clippy    # cargo clippy --workspace
-dagger check --rust --check=test      # cargo test --workspace
+dagger check --rust --check=test      # tests for all packages
 dagger check --rust --check=build     # cargo build --workspace
 ```
 
@@ -145,17 +145,50 @@ unchanged when the demo environment variable is absent. Exporting copies the
 binary from the engine to the host, which can take seconds even when the build
 shows `CACHED`. Build-cache timing and export timing are separate.
 
-## Understand test timings
+## Break a matcher and catch it with an existing test
+
+Start from the pinned ripgrep revision below, with a passing package check.
+
+```sh
+dagger check --rust --rust-crate=globset
+```
+
+In `crates/globset/src/glob.rs`, edit the body of
+`GlobMatcher::is_match_candidate` to reject an empty candidate.
+
+```rust
+let path_bytes = &path.path;
+!path_bytes.is_empty() && self.re.is_match(path_bytes)
+```
+
+Run the same check. Look for `glob::tests::matchrec6` in the failure.
+The pattern `**` should match the empty string. Removing the empty-path
+guard fixes the behavior while keeping a source change relative to HEAD.
+
+```rust
+let path_bytes = &path.path;
+self.re.is_match(path_bytes)
+```
+
+```sh
+dagger check --rust --rust-crate=globset
+```
+
+For a local Cargo comparison, time `cargo test --locked --package globset`
+on the same edits with its target directory warm. For the broader workspace
+comparison, use the following commands.
 
 ```sh
 dagger check --rust --check=test
+cargo test --locked --workspace
 ```
 
-This runs `cargo test --workspace --locked`, including all ten ripgrep workspace
-packages and their doctests. Plain `cargo test` selects only the `ripgrep`
-package in this repository. A `test result: ... finished in ...` line measures
-one test executable, after compilation; the command's elapsed time includes
-all phases.
+This runs the tests and doctests of all ten ripgrep workspace packages with
+the lockfile enforced. Plain `cargo test` selects only the `ripgrep` package
+in this repository. A `test result: ... finished in ...` line measures one
+test executable after compilation. The command's elapsed time covers all
+phases. Use `dagger check --rust --rust-crate=globset` to run only `globset`'s
+tests and `dagger check -l --all --rust` to list all package checks.
 
 An unchanged source tree reuses the complete successful check. After an edit,
 each test binary and each crate's doctests are their own steps: only the crates
@@ -169,6 +202,6 @@ dagger api call rust artifacts export --path ./target/export
 ```
 
 Live export times include writing the binary to the host. The reproducible
-benchmark in `bench/erik_builds.py` separates export and verification from the
-timed build. Its pinned ripgrep revision is
+benchmark in [`bench/benchmark.py`](../bench/benchmark.py) times build
+materialization with `sync`. Its pinned ripgrep revision is
 `6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30`.

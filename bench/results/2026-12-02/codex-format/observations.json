@@ -1,0 +1,56 @@
+[
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "40c425a380d5 fmt",
+    "tool": "dagger check fmt",
+    "seconds": 85.6833188389428,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "40c425a380d5 fmt",
+    "tool": "cargo incremental",
+    "seconds": 79.834000478,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "d37436912104 fmt",
+    "tool": "dagger check fmt",
+    "seconds": 64.75820619380102,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "d37436912104 fmt",
+    "tool": "cargo incremental",
+    "seconds": 62.493174611,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "411e0f62356a fmt",
+    "tool": "dagger check fmt",
+    "seconds": 64.662475658115,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "codex",
+    "scenario": "411e0f62356a fmt",
+    "tool": "cargo incremental",
+    "seconds": 61.778771904,
+    "exit_code": 0,
+    "ok": true
+  }
+]
