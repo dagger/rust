@@ -81,6 +81,7 @@ parser.add_argument("--module", type=Path, default=Path(__file__).resolve().pare
 parser.add_argument("--checkouts", type=Path, required=True, help="directory to keep the project clones in")
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--rounds", type=int, default=3)
+parser.add_argument("--trace-dagger", action="store_true", help="include individual Dagger steps in each timed command's log")
 parser.add_argument("--only", nargs="+", choices=sorted(PROJECTS))
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--history", choices=sorted(HISTORIES),
@@ -281,10 +282,11 @@ for round_no in range(args.rounds):
 
         def dagger(scenario, tool, *command, formatting=False, failure=None, client=None):
             path = work / f"{len(rows):03}.log"
+            trace_flags = ["--progress=plain", "-vvv"] if args.trace_dagger else []
             started = time.monotonic()
             with path.open("w") as log:
                 try:
-                    code = subprocess.run([str(args.cli), *command], cwd=source, env=client or env, stdout=log,
+                    code = subprocess.run([str(args.cli), *command, *trace_flags], cwd=source, env=client or env, stdout=log,
                                           stderr=subprocess.STDOUT, timeout=args.timeout).returncode
                 except subprocess.TimeoutExpired:
                     print(f"Benchmark timeout after {args.timeout} s", file=log)
@@ -520,6 +522,8 @@ summary = {"date": date.today().isoformat(), "engine_image": ENGINE, "rust_image
                                {"repository": PROJECTS[name][0], "revision": PROJECTS[name][1]}) for name in projects},
            "dagger_timing": "Complete CLI command", "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
            "results": {}}
+if args.trace_dagger:
+    summary["dagger_timing"] += " with --progress=plain -vvv"
 if comparison:
     summary["comparison_files"] = {str(p.relative_to(comparison)): hashlib.sha256(p.read_bytes()).hexdigest()
                                    for p in sorted(comparison.rglob("*")) if p.is_file() and ".git" not in p.parts}
