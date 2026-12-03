@@ -1,0 +1,291 @@
+{
+  "date": "2026-12-02",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 1,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "40ead8b644f192dc355722e847e504d9bdbefa0d6196ddd1b40ddc0789665633",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "494647372c732d06286c2cc6d8d8d942212c65badd58c9748b4c49759cb67490",
+    "scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "scripts/plan.sh": "61a84b98f852d79dc97b4be059993b6b34463ce8986a8fc2e5eb4b73ad0e077c",
+    "scripts/record.sh": "126687309e66aac65ee9f4c94b013207dce1818f85c1a39dadbd27de9ac8588e",
+    "scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "scripts/run.sh": "6cb3a62caabb71071f9ea730be597dc9343ed29feff7db74f3403296416951f0",
+    "scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "scripts/unit.sh": "97ceef9a992cfe32e614bd96f4d1d588cd5f9f99405fef6e83838675529dca19"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "ripgrep": {
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "subdirectory": "",
+      "test_packages": [],
+      "revisions": [
+        "2d4fa85141d91c411352bae3c516608684aeeacc",
+        "1752fb78f1735e517f731944707a79eb064e8669",
+        "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
+      ],
+      "actions": [
+        "build",
+        "test",
+        "check",
+        "clippy",
+        "fmt"
+      ]
+    }
+  },
+  "dagger_timing": "Complete CLI command with --progress=plain -vvv",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "results": {
+    "ripgrep": {
+      "2d4fa85141d9 build": {
+        "dagger check build": {
+          "samples": [
+            13.60012883786112
+          ],
+          "failures": 0,
+          "median": 13.60012883786112
+        },
+        "cargo incremental": {
+          "samples": [
+            9.54872629
+          ],
+          "failures": 0,
+          "median": 9.54872629
+        }
+      },
+      "2d4fa85141d9 test": {
+        "dagger check test": {
+          "samples": [
+            17.77062514098361
+          ],
+          "failures": 0,
+          "median": 17.77062514098361
+        },
+        "cargo incremental": {
+          "samples": [
+            11.726128367
+          ],
+          "failures": 0,
+          "median": 11.726128367
+        }
+      },
+      "2d4fa85141d9 check": {
+        "dagger check check": {
+          "samples": [
+            6.126838260795921
+          ],
+          "failures": 0,
+          "median": 6.126838260795921
+        },
+        "cargo incremental": {
+          "samples": [
+            4.216522293
+          ],
+          "failures": 0,
+          "median": 4.216522293
+        }
+      },
+      "2d4fa85141d9 clippy": {
+        "dagger check clippy": {
+          "samples": [
+            3.621233752928674
+          ],
+          "failures": 0,
+          "median": 3.621233752928674
+        },
+        "cargo incremental": {
+          "samples": [
+            1.393056607
+          ],
+          "failures": 0,
+          "median": 1.393056607
+        }
+      },
+      "2d4fa85141d9 fmt": {
+        "dagger check fmt": {
+          "samples": [
+            1.4173177410848439
+          ],
+          "failures": 0,
+          "median": 1.4173177410848439
+        },
+        "cargo incremental": {
+          "samples": [
+            0.365741677
+          ],
+          "failures": 0,
+          "median": 0.365741677
+        }
+      },
+      "1752fb78f173 build": {
+        "dagger check build": {
+          "samples": [
+            3.522186355665326
+          ],
+          "failures": 0,
+          "median": 3.522186355665326
+        },
+        "cargo incremental": {
+          "samples": [
+            2.051231745
+          ],
+          "failures": 0,
+          "median": 2.051231745
+        }
+      },
+      "1752fb78f173 test": {
+        "dagger check test": {
+          "samples": [
+            7.691725698299706
+          ],
+          "failures": 0,
+          "median": 7.691725698299706
+        },
+        "cargo incremental": {
+          "samples": [
+            5.82911091
+          ],
+          "failures": 0,
+          "median": 5.82911091
+        }
+      },
+      "1752fb78f173 check": {
+        "dagger check check": {
+          "samples": [
+            1.9191233720630407
+          ],
+          "failures": 0,
+          "median": 1.9191233720630407
+        },
+        "cargo incremental": {
+          "samples": [
+            0.700926079
+          ],
+          "failures": 0,
+          "median": 0.700926079
+        }
+      },
+      "1752fb78f173 clippy": {
+        "dagger check clippy": {
+          "samples": [
+            2.268520617391914
+          ],
+          "failures": 0,
+          "median": 2.268520617391914
+        },
+        "cargo incremental": {
+          "samples": [
+            0.842878593
+          ],
+          "failures": 0,
+          "median": 0.842878593
+        }
+      },
+      "1752fb78f173 fmt": {
+        "dagger check fmt": {
+          "samples": [
+            0.8662512730807066
+          ],
+          "failures": 0,
+          "median": 0.8662512730807066
+        },
+        "cargo incremental": {
+          "samples": [
+            0.365473158
+          ],
+          "failures": 0,
+          "median": 0.365473158
+        }
+      },
+      "6892bc2b7efe build": {
+        "dagger check build": {
+          "samples": [
+            6.227141458075494
+          ],
+          "failures": 0,
+          "median": 6.227141458075494
+        },
+        "cargo incremental": {
+          "samples": [
+            1.312496938
+          ],
+          "failures": 0,
+          "median": 1.312496938
+        }
+      },
+      "6892bc2b7efe test": {
+        "dagger check test": {
+          "samples": [
+            41.00182870728895
+          ],
+          "failures": 0,
+          "median": 41.00182870728895
+        },
+        "cargo incremental": {
+          "samples": [
+            5.196404432
+          ],
+          "failures": 0,
+          "median": 5.196404432
+        }
+      },
+      "6892bc2b7efe check": {
+        "dagger check check": {
+          "samples": [
+            2.5194974788464606
+          ],
+          "failures": 0,
+          "median": 2.5194974788464606
+        },
+        "cargo incremental": {
+          "samples": [
+            0.342455263
+          ],
+          "failures": 0,
+          "median": 0.342455263
+        }
+      },
+      "6892bc2b7efe clippy": {
+        "dagger check clippy": {
+          "samples": [
+            2.9708651369437575
+          ],
+          "failures": 0,
+          "median": 2.9708651369437575
+        },
+        "cargo incremental": {
+          "samples": [
+            0.503597251
+          ],
+          "failures": 0,
+          "median": 0.503597251
+        }
+      },
+      "6892bc2b7efe fmt": {
+        "dagger check fmt": {
+          "samples": [
+            0.8657794501632452
+          ],
+          "failures": 0,
+          "median": 0.8657794501632452
+        },
+        "cargo incremental": {
+          "samples": [
+            0.368446384
+          ],
+          "failures": 0,
+          "median": 0.368446384
+        }
+      }
+    }
+  }
+}

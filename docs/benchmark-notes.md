@@ -2,6 +2,22 @@
 
 [Benchmark results and workloads](benchmarks.md)
 
+## Why did one workspace test run take 15.51 seconds?
+
+We changed the ripgrep CLI and asked for the whole workspace’s tests.
+Each round rebuilt the same three targets and ran the same two test programs.
+
+| Time after the CLI edit | Round 1 | Round 2 | Round 3 |
+|---|---:|---:|---:|
+| Dagger, whole command | 4.53 s | 4.53 s | 15.51 s |
+| Time from the first compiler starting to the last finishing | 1.13 s | 1.10 s | 11.12 s |
+| Time spent running the two test programs | 0.96 s | 0.97 s | 0.95 s |
+| Cargo, whole command | 4.75 s | 4.78 s | 5.14 s |
+
+About ten seconds of the extra wait happened while compiling. This run
+recorded start and finish times only, so the cause of the compiler slowdown
+is still open. [Engine timings by target](../bench/results/2026-12-02/ripgrep-dev-loop/diagnostics.json)
+
 ## Why can a cached test show a long wait?
 
 Each of ripgrep’s ten package checks first asks for the binaries needed by
@@ -16,37 +32,59 @@ about two seconds after `globset` in both. This locates most of the
 difference before the first package results appeared. The original trace
 only recorded check totals.
 
-We repeated the three-round workload on fresh engines with
-`--ci-tests --trace-dagger`. Each time Dagger reran 18 compiler steps
-and reused 27. It executed 15 test binaries or doctest steps across the
-seven affected packages and reused all eight for `globset`, `ignore`
-and `grep-cli`. The complete commands took 6.28, 6.08 and 6.18 s.
-The slow round did not recur with tracing, so its extra time cannot yet
-be assigned to a particular compiler or engine operation.
-[Per-package times, step counts and cache hits](../bench/results/2026-12-02/ci-ripgrep/shared-edit-traces.json)
+Across seven traced replays on fresh engines, Dagger took 6.08–6.53 s.
+Each replay ran 18 compiler steps and reused 27. All 15 test programs or
+doctest steps in the seven affected packages ran. All eight in the three
+other packages came from cache. The 28.81 s run had only check totals.
+Its first package finished 22 seconds later than in the 6.53 s run, but
+we cannot tell which operation delayed it. None of the seven replays
+reproduced that delay. [First three traces](../bench/results/2026-12-02/ci-ripgrep/shared-edit-traces.json) · [Four additional traces and host CPU samples](../bench/results/2026-12-02/cache-audit.json)
 
 ## Switching from the workspace to one package
 
-The first test of just the
-`ripgrep` application after workspace tests took 46.56 s, including 45.8 s
-inside its package check. Cargo took 2.75 s and its log lists only
-`ripgrep` as recompiling. The module keys both dependency preparation and
-the plan by the selected packages. Switching from the workspace to
-`ripgrep` therefore requests a different set of cached steps. This trace
-did not time the individual steps. The earlier revision took 12.35 s
-on a different shared-host run. [Earlier observations](../bench/results/2026-12-02/ripgrep/observations.json)
+On module `0f2560b`, switching to the application package took a median
+of 16.52 s with Dagger and 1.51 s with Cargo. In the first round, Dagger
+spent 6.07 s preparing dependencies. It then compiled 11 targets from the
+base commit and three from the edited tree over 7.19 s. Running the tests
+took 0.94 s. [All three rounds](../bench/results/2026-12-02/ripgrep-dev-loop/diagnostics.json)
 
-A separate verbose trace shows where to look next. On module `cb1b253`, we
-ran all ripgrep checks, added a private function in `crates/core/main.rs`,
-then ran `dagger check --rust --rust-crate=ripgrep --progress=plain -vvv`
-on the same engine with the default module settings. The package check
-took 18.3 s. Cargo spent 5.5 s in the dependency build, which compiled
-`regex-syntax` and `memchr` again, then 3.1 s preparing test dependencies.
-The full-source planning script took 0.5 s. Preparing the actual test
-binaries took 7.5 s and running them took 1.0 s. These are rounded engine
-spans from this replay. They do not partition the earlier 46.56 s sample.
-Reusing dependency outputs across selections when Cargo requests the same
-compiler inputs is a concrete optimization to test.
+The previous local chart had three rows where Dagger took over three
+seconds longer than Cargo. We repeated the same sequence on the same
+implementation and recorded when each engine command started and finished.
+
+| Action in ripgrep | Previous Dagger / Cargo | Traced replay | Where the time went in the replay |
+|---|---:|---:|---|
+| Edit the CLI again and switch to testing only the application | 46.56 / 2.75 s | 18.81 / 1.61 s | Dependency preparation took about 8.5 s. Compiling the baseline and changed targets occupied another 7.2 s. Cargo recompiled only the application. |
+| Commit edits already built, then build again | 10.20 / 0.07 s | 4.12 / 0.04 s | The module uses the current commit as the starting point for incremental builds. Seven compiler commands rebuilt that starting point. Cargo kept using the build from before the commit. |
+| Repair a failing test and rerun the application tests | 7.39 / 3.14 s | 3.52 / 1.49 s | Dagger spent 0.49 s planning, about 1.10 s compiling three targets and 0.94 s executing two test programs. Cargo compiled in 0.57 s and its integration tests took 0.89 s. |
+
+The earlier samples had no timings for individual steps. The replay shows
+which work recurred. Its faster times also show why we cannot assign
+all 46.56 seconds of the earlier run to planning. [Timing windows and compiler counts](../bench/results/2026-12-02/cache-audit.json)
+
+**Why should asking for fewer tests change a build?** On exactly the same
+ripgrep source, Cargo gave us 36 entries when testing the workspace and
+11 when testing only the application. All 11 compiler argument lists
+stayed the same. For eight libraries Cargo removed an environment
+variable, `CARGO_PRIMARY_PACKAGE`, because they were now dependencies.
+A Rust program can observe that difference with `option_env!`. The
+application's other three recorded commands were byte-identical. To reuse
+their outputs safely, their source and dependency files must match too.
+[Compared commands and hashes](../bench/results/2026-12-02/cache-audit.json) · [Cargo’s environment variables](https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-crates)
+
+The Go module plans the selected packages together, then gives each
+compiler invocation its own script and dependency archives. Our Rust
+compiler steps still inherit the dependency container and an archive for
+the entire selection. A new selection can therefore miss the cache for
+a crate whose own inputs stayed the same. Sharing those inputs across
+selections is still open. [Go compiler inputs](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L204-L300)
+
+**Upgrading the Rust module is a separate case.** With ripgrep untouched,
+adding only a comment to the old module reran 27 compiler steps and all
+23 test steps. The toolchain now takes each helper script by its contents.
+Repeating the module edit on the same engine ran zero compiler or test
+steps (1.61 s versus 27.41 s). Both versions ran the two application test
+programs when we then added a test to ripgrep itself. [Controlled upgrade experiment](../bench/results/2026-12-02/cache-audit.json)
 
 ### Did planning only the selected packages help?
 
@@ -80,7 +118,7 @@ workspace-wide improvement.
 
 ## Where the extra time goes
 
-In the current ripgrep sample, Cargo's type-check took 0.23 s, Clippy
+In the earlier single round on module `b04461e`, Cargo's type-check took 0.23 s, Clippy
 0.34 s and formatting 0.38 s. Dagger took 1.57 s, 1.52 s and 0.97 s.
 These end-to-end numbers include the tools and dispatch. The traces below
 were collected on the previous implementation, before package-scoped planning.
