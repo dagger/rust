@@ -96,8 +96,8 @@ def feedback_figures(theme):
         return list(rounds.values())
 
     rounds = read_rounds("selected-plan", "scenario") + read_rounds("scoped-repeat", "scenario")
-    feedback_chart(theme, "globset-feedback", "Testing one ripgrep package after an edit",
-                   f"globset package tests · warm local caches · median of {len(rounds)} rounds · December 2, 2026",
+    feedback_chart(theme, "globset-feedback", "How long to catch a failing test and check the fix?",
+                   f"ripgrep’s globset package · one developer machine · warm caches · median of {len(rounds)} rounds · December 2, 2026",
                    [("Dagger", "dagger check globset", "#246477"),
                     ("Cargo", "cargo incremental", "#a25429")],
                    rounds, ("globset: regression", "globset: repair"), (0, 1, 2, 3, 4))

@@ -212,7 +212,9 @@ materialization with `sync`. Its pinned ripgrep revision is
 
 ## Watch the commands
 
-This recording shows the CLI on an earlier revision of the module. See the
-benchmark guide for measured edit times.
+Recorded with Dagger v1.0.0-beta.31 and module `2239616` on the pinned
+ripgrep checkout. The matcher edit breaks three tests. After the fix,
+the package tests and all 15 workspace checks pass. Pauses are shortened.
+[Measured edit times](benchmarks.md#local-edits-on-ripgrep)
 
 <img src="demo-check.gif" alt="A developer runs the Rust workspace checks on ripgrep and edits the globset crate.">
