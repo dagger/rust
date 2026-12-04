@@ -1,11 +1,7 @@
 # Replay one recorded compiler command against the mounted sources.
-#   unit.sh <script> <out> <mode> <incremental> <tolerate-outside> <base-dir> <package-dir> <dependency-outputs...>
-#   mode strict:   fail with the compiler's own output.
-#   mode tolerant: always succeed. Used for the base tree.
+#   unit.sh <script> <out> <tolerate-outside> <package-dir> <dependency-outputs...>
 # The diagnostics and the status file belong to the cached result, so
 # warning policy can be applied without recompiling.
-#   incremental=1 adds rustc's incremental directory at /incr.
-#   base-dir, when not empty, is filled from /view/base.tar first.
 #
 # A crate may read files outside its own package (include!, #[path], a
 # symlink). Only its package is mounted, and no stub stands in for anything
@@ -15,8 +11,8 @@
 # compiling. The module adds the packages that own those paths to this
 # package's inputs and builds again (settle in main.dang).
 
-script="$1"; out="$2"; mode="$3"; incremental="$4"; tolerate="$5"; base="$6"; own="$7"
-shift 7
+script="$1"; out="$2"; tolerate="$3"; own="$4"
+shift 4
 id=${script##*/}
 status="/res/${id%.sh}.status"
 mkdir -p /res "$out"
@@ -24,19 +20,12 @@ passed_on=false
 for dep in "$@"; do [ -e "$dep/.outside" ] && passed_on=true; done
 if $passed_on; then
   : > "$out/.outside"; : > "$status"
-  printf '0\n' > /res/exit
   exit 0
 fi
-if [ -n "$base" ]; then mkdir -p "$base"; tar -xf /view/base.tar -C "$base"; fi
 if [ -f /view/inputs.tar ]; then tar -xf /view/inputs.tar -C / || exit 1; fi
 # The command is replayed exactly as Cargo issued it: even its message
 # format is part of what rustc builds a crate's identity from. Cargo asks
 # for JSON messages; their rendered text is printed here instead.
-if [ "$incremental" = 1 ]; then
-  mkdir -p /incr
-  sed '$ s#$# -C incremental=/incr#' "$script" > /tmp/unit.sh
-  script=/tmp/unit.sh
-fi
 render() {
   while IFS= read -r line; do
     case "$line" in
@@ -69,12 +58,10 @@ if [ $code != 0 ] && [ "$tolerate" = 1 ]; then
   if [ -s /tmp/outside ]; then
     cp /tmp/outside "$status"
     : > "$out/.outside"
-    printf '0\n' > /res/exit
     exit 0
   fi
 fi
 render < /tmp/unit.err > /res/log 2>&1
-printf '%s\n' "$code" > /res/exit
 if [ -s /res/log ]; then cat /res/log >&2; fi
 case "$own" in
   /src|/src/*)
@@ -82,4 +69,4 @@ case "$own" in
     printf 'warnings=%s\n' "$warnings" > "$status";;
   *) : > "$status";;
 esac
-if [ "$mode" = strict ] && [ $code != 0 ]; then exit "$code"; fi
+exit "$code"

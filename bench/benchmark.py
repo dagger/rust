@@ -10,7 +10,7 @@ cached at the start. The scenarios follow a working session:
   edit: top crate  a one-line change in the crate nothing depends on
   edit: internal   a one-line change in a crate others depend on
   edit: README     a non-Rust file
-  commit           the edits become HEAD; development builds get a new base
+  commit           commit the already-built edit and measure reuse
   tests            the whole test suite, then again after an edit
   feedback         one package, from an edit to its failing assertion and
                    from a second edit to the passing result
@@ -599,9 +599,7 @@ for round_no in range(args.rounds):
                 commit("CI base")
                 ci_edits()
 
-            # The other checks, each with the Cargo command it stands for. They
-            # start from a clean tree, as CI does: with uncommitted changes, a
-            # first run also compiles HEAD's version of each changed crate.
+            # Start the other checks with all earlier changes committed, as CI does.
             commit("before the checks")
             sh("docker", "exec", cargo, "sh", "-c", "cd /src && rustup component add clippy rustfmt > /dev/null 2>&1")
             for kind in ("check", "clippy", "fmt"):

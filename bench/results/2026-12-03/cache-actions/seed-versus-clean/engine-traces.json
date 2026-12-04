@@ -1,0 +1,371 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.25,
+        "phases": {
+          "Setup": [
+            [
+              0.427,
+              0.48
+            ],
+            [
+              0.718,
+              0.73
+            ]
+          ],
+          "HEAD compiles": [
+            [
+              0.8,
+              2.929
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 0.771,
+        "phases": {}
+      }
+    ]
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.931,
+        "phases": {
+          "Cargo planning": [
+            [
+              0.389,
+              2.628
+            ]
+          ],
+          "Setup": [
+            [
+              2.764,
+              2.776
+            ]
+          ],
+          "Compiles": [
+            [
+              3.179,
+              3.638
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 5.049,
+        "phases": {
+          "Cargo planning": [
+            [
+              0.387,
+              2.639
+            ]
+          ],
+          "Setup": [
+            [
+              2.736,
+              2.76
+            ]
+          ],
+          "Compiles": [
+            [
+              3.136,
+              4.745
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.455,
+        "phases": {
+          "Setup": [
+            [
+              0.578,
+              0.688
+            ],
+            [
+              0.956,
+              0.968
+            ]
+          ],
+          "HEAD compiles": [
+            [
+              1.043,
+              3.157
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 0.854,
+        "phases": {}
+      }
+    ]
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 5.158,
+        "phases": {
+          "Setup": [
+            [
+              1.058,
+              1.108
+            ],
+            [
+              1.549,
+              1.567
+            ]
+          ],
+          "HEAD compiles": [
+            [
+              1.647,
+              4.556
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 1.008,
+        "phases": {}
+      }
+    ]
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 4.013,
+        "phases": {
+          "Cargo planning": [
+            [
+              0.466,
+              2.699
+            ]
+          ],
+          "Setup": [
+            [
+              2.819,
+              2.831
+            ]
+          ],
+          "Compiles": [
+            [
+              3.253,
+              3.72
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 13.773,
+        "phases": {
+          "Cargo planning": [
+            [
+              0.482,
+              6.194
+            ]
+          ],
+          "Setup": [
+            [
+              6.296,
+              6.308
+            ]
+          ],
+          "Compiles": [
+            [
+              11.877,
+              13.477
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.444,
+        "phases": {
+          "Setup": [
+            [
+              0.618,
+              0.727
+            ],
+            [
+              0.957,
+              0.975
+            ]
+          ],
+          "HEAD compiles": [
+            [
+              1.051,
+              3.16
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 0.875,
+        "phases": {}
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.203,
+        "phases": {
+          "Setup": [
+            [
+              0.428,
+              0.459
+            ],
+            [
+              0.691,
+              0.703
+            ]
+          ],
+          "HEAD compiles": [
+            [
+              0.773,
+              2.884
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 0.847,
+        "phases": {}
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.997,
+        "phases": {
+          "Cargo planning": [
+            [
+              0.429,
+              2.686
+            ]
+          ],
+          "Setup": [
+            [
+              2.83,
+              2.842
+            ]
+          ],
+          "Compiles": [
+            [
+              3.25,
+              3.714
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 5.107,
+        "phases": {
+          "Cargo planning": [
+            [
+              0.401,
+              2.679
+            ]
+          ],
+          "Setup": [
+            [
+              2.791,
+              2.803
+            ]
+          ],
+          "Compiles": [
+            [
+              3.191,
+              4.807
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "rows": [
+      {
+        "tool": "dagger dev-artifacts",
+        "seconds": 3.222,
+        "phases": {
+          "Setup": [
+            [
+              0.451,
+              0.51
+            ],
+            [
+              0.725,
+              0.736
+            ]
+          ],
+          "HEAD compiles": [
+            [
+              0.806,
+              2.921
+            ]
+          ]
+        }
+      },
+      {
+        "tool": "baseline dev-artifacts",
+        "seconds": 0.832,
+        "phases": {}
+      }
+    ]
+  }
+]

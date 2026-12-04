@@ -2,7 +2,6 @@ pub description = "Cargo checks, tests and builds for a Cargo workspace, cached 
 
 # Cargo plans the workspace over stub files. Workspace compiler invocations
 # are replayed against real package sources and immutable dependency outputs.
-# Development builds seed rustc's incremental state from the HEAD tree.
 
 # What the module reads of `cargo metadata`.
 type CargoPackage {
@@ -152,17 +151,6 @@ type Rust {
     }
   }
 
-  # The HEAD commit's tree, filtered like the working tree: checked out from
-  # the project's .git directory by git itself, inside a step. Nothing is
-  # fetched, so it works on a shallow clone, and submodules stay the empty
-  # directories they are in a plain clone. The step runs again only when .git
-  # changes. Null when the project has no commit yet or no .git directory.
-  let baseTree(ws: Workspace!): Directory {
-    let checkout = "mkdir -p /in && GIT_INDEX_FILE=/tmp/index git -c safe.directory=* --git-dir=/git/.git --work-tree=/in checkout -f HEAD -- . && rm -rf /in/target /in/dagger.toml /in/dagger.lock"
-    let git = ws.directory("/.git", exclude: ["index", "logs", "hooks", "*_HEAD", "COMMIT_EDITMSG"])
-    (exec(toolchain.withMountedDirectory("/git/.git", git), ["sh", "-c", checkout]).directory("/in").sync) rescue null
-  }
-
   # What decides the third-party crates: Cargo manifests, the lockfile, and
   # Cargo and toolchain configuration.
   let manifests(source: Directory!): Directory! {
@@ -258,13 +246,13 @@ type Rust {
     perCrate and ((planOf(source, kind, packages).supported) rescue false)
   }
 
-  let compile(source: Directory!, base: Directory, kind: String!, packages: [String!]! = []): Compiler! {
+  let compile(source: Directory!, kind: String!, packages: [String!]! = []): Compiler! {
     let members = metadata(source).packages.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { actionToolchain(source, kind) } else { null }
     compiler(toolchain: projectToolchain(source), clippyToolchain: lint, built: planLayer(source, kind, packages), source: source,
-      base: base, denyWarnings: denyWarnings, workspaceMembers: members)
+      denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # One Cargo command over the whole source tree: for perCrate = false, and
@@ -293,7 +281,7 @@ type Rust {
   let action(ws: Workspace!, kind: String!): Void {
     let source = projectSource(ws)
     if (plansPerCrate(source, kind)) {
-      compile(source, null, kind).validate
+      compile(source, kind).validate
     } else {
       oneCommand(source, [kind], if (kind == "clippy") { ["clippy"] } else { [] }).sync
     }
@@ -305,7 +293,7 @@ type Rust {
     # Preserve the workspace-wide cache key when every package is selected.
     let scope: [String!]! = if (packages.isEmpty or packages.length == metadata(source).packages.length) { [] } else { packages }
     if (plansPerCrate(source, "test", scope)) {
-      let build = compile(source, null, "test", scope)
+      let build = compile(source, "test", scope)
       let results = build.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
         build.prepareTests([package!]).run(package)
@@ -380,22 +368,18 @@ type Rust {
 
   """
   Build the workspace and return its final artifacts (binaries, libraries).
-  Every crate is compiled from scratch without incremental state, so identical
-  sources give identical files.
+  Each compiler step reuses its cached result when its inputs are unchanged.
   """
   pub artifacts(ws: Workspace!): Directory! {
     let source = projectSource(ws)
-    if (plansPerCrate(source, "build")) { compile(source, null, "build").artifacts } else { published(oneCommand(source, ["build"])) }
+    if (plansPerCrate(source, "build")) { compile(source, "build").artifacts } else { published(oneCommand(source, ["build"])) }
   }
 
   """
-  Build the workspace for development and return its final artifacts. Crates
-  changed since the HEAD commit are recompiled incrementally from the state of
-  HEAD's build.
+  Build and return the same cached artifacts as `artifacts`.
   """
   pub devArtifacts(ws: Workspace!): Directory! {
-    let source = projectSource(ws)
-    if (plansPerCrate(source, "build")) { compile(source, baseTree(ws), "build").artifacts } else { published(oneCommand(source, ["build"])) }
+    artifacts(ws)
   }
 
   """

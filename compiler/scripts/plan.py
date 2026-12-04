@@ -278,7 +278,7 @@ def final_plan(records, commands, messages):
                 helpers.append(artifact_input(out, filename, path))
         unit.update(deps=sorted(compiled_edges.keys() | {h["output"] for h in helpers}),
                     inputs=[artifact_input(p, f) for p, names in sorted(compiled_edges.items()) for f in sorted(names)],
-                    files=sorted(files.get(command.out, ())), helpers=helpers,
+                    helpers=helpers,
                     view=archive(records, generated), runner="", executable="", runtime=[], runtimeView="", runtimeTmp="")
         if unit["kind"] == "test":
             executable = tests[command.out]

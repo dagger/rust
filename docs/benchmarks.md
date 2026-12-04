@@ -96,14 +96,24 @@ It reduced the package switch from 15.30 s to 9.84 s at the median. The
 first `globset` run went from 8.79 s to 17.86 s because it compiled unused
 dependencies. [Paired switch and cold-start samples](../bench/results/2026-12-03/workspace-seed/)
 
-**Committing.** `dev-artifacts` uses the current Git commit as the source
-of its incremental state. After committing, creating the new seed ran
-one compiler step for about 2.2 s. As a control, we also warmed regular
-`artifacts` before the commit. It took 0.72 s after committing, with zero
-compiler steps. Cargo kept the local output it had just built. An isolated
-replay measured 3.04 s for development artifacts, 0.56 s for regular
-artifacts and 0.04 s for warm Cargo after the commit.
-[Isolated commit timings](../bench/results/2026-12-03/commit-trace/)
+**Committing.** We tested a narrower seed that compiled only the ripgrep
+executable at `HEAD`. In three paired rounds we warmed regular artifacts
+on each engine, then built for development, edited the executable, and
+built again after committing the edit. These are median command times.
+
+| Development build | Git seed | Clean compiler actions |
+|---|---:|---:|
+| Start from a warmed regular build | 3.25 s | 0.85 s |
+| Build after the edit | 4.00 s | 5.11 s |
+| Build after committing the same bytes | 3.44 s | 0.85 s |
+| Total wait for the three commands | 10.63 s | 6.79 s |
+
+The warm seed saved time on the edit. The clean build reused its result
+after the commit and was faster over the median cycle. One clean edit took
+13.77 s. Its only compiler invocation ran for 1.60 s. Planning took 5.71 s,
+with about 5.6 s between setup finishing and the compiler starting.
+Both artifact commands now use the clean action cache.
+[All paired samples and engine traces](../bench/results/2026-12-03/cache-actions/seed-versus-clean/)
 
 **Failing and fixing a test.** Dagger took about 0.6 s to plan and
 1.1–1.2 s to compile three targets on the failing edit. The failing unit
@@ -179,7 +189,9 @@ python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkou
 python3 bench/figure.py bench/results/2026-12-02/ripgrep-dev-loop/summary.json docs/benchmark.svg \
   --switch-summary bench/results/2026-12-03/ripgrep-feedback/summary.json \
   --switch-trace bench/results/2026-12-03/selection-trace \
-  --paired-switch bench/results/2026-12-03/cache-actions/selection-repeat/summary.json
+  --paired-switch bench/results/2026-12-03/cache-actions/selection-repeat/summary.json \
+  --engine-trace bench/results/2026-12-03/cache-actions/fd-phases.json \
+  --engine-trace bench/results/2026-12-03/cache-actions/serde-phases.json
 ```
 
 Use `--focus=assertion` to measure only a failing test and its repair, or
@@ -188,6 +200,8 @@ record the first time the relevant diagnostic appears as well as the time
 until exit. `--compare-fallback` adds an isolated engine running ordinary
 Cargo. `--trace-dagger` records which steps ran. Use ordinary CLI output
 for latency measurements and trace mode to investigate a slow run.
+`bench/trace_compare.py` reads the saved engine logs and aligns the actual
+container runs with each command.
 
 For a performance change, run at least five paired rounds with
 `--compare-module`. First compare the same module revision on both engines
