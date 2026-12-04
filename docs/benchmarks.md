@@ -117,32 +117,34 @@ programs. Cargo reported 170 unit tests and 126 integration tests. The
 test programs finished in under a second in the profiled run.
 [Compiler records](../bench/results/2026-12-04/fd-command-reuse/test-dispatch.json)
 
-We then matched Cargo’s target directory and disabled incremental
-compilation in both tools. In the middle Dagger run of three, the whole
-command took **14.64 s** with Dagger and **5.76 s** with Cargo.
+We tested a scheduler that requests all required compiles together. Each
+compile waits for its own inputs. In all three rounds the two Dagger
+versions ran the same compiler commands and tests. Each tool warmed its
+own build cache first. Incremental compilation was off throughout.
 
-![Start and finish times for the same compiler jobs on fd in Cargo and Dagger](fd-test-schedule.svg)
+| First test after build | Round 1 | Round 2 | Round 3 | Median |
+|---|---:|---:|---:|---:|
+| Cargo | 5.62 s | 5.66 s | 5.81 s | 5.66 s |
+| Dagger before (`dbd10af`) | 15.83 s | 14.61 s | 14.81 s | 14.81 s |
+| Dagger, one module call per compiler (`3dbea18`) | 37.04 s | 11.51 s | 10.96 s | 11.51 s |
 
-- **Before compilation.** Dagger’s first ordinary Rust compiler started at 3.79 s. Discovering the test plan, carrying forward build-script results and running the real planning pass took 2.06 s. In a separate profile, looking up files accounted for 0.97 s on the critical path around the hand-off to compilation. [Command timeline](../bench/results/2026-12-04/fd-scheduling/timeline.json) · [Engine profile](../bench/results/2026-12-04/fd-command-reuse/profile.json)
-- **During compilation.** `diff` had no compiler dependencies. Cargo started it at 0.16 s. Dagger reached it at 9.69 s because the module requested its output while preparing a later test target. Cargo also started `test-case-core` at 2.15 s when `syn` had produced its metadata. `syn` finished at 2.57 s. The module waits for complete compiler outputs. [Jobs and their prerequisites](../bench/results/2026-12-04/fd-scheduling/timeline.json)
-- **After compilation.** Dagger’s last compile finished at 13.22 s. The test programs ran from 13.36 s to 14.17 s. The CLI exited another 0.47 s later. [Test and command completion times](../bench/results/2026-12-04/fd-scheduling/dispatch.json)
+![Compiler start and finish times on fd in the second round](fd-test-schedule.svg)
 
-**Can the module close the gap by starting compilers sooner?** We tried
-two changes. Each row gives the medians from a separate three-round
-comparison. The project, toolchain, compiler commands and two test
-programs stayed the same within each comparison.
+`diff` has no compiler dependencies. In the second round, it started
+at 0.12 s in Cargo, 9.68 s in the old Dagger graph and 3.15 s with the
+new scheduler. The old graph requested it while preparing a later test
+target. Cargo can also start a dependent when `rustc` emits metadata.
+Dagger’s jobs wait for the complete compiler output.
+[Three paired rounds and compiler timelines](../bench/results/2026-12-04/fd-scheduling/dependency-order/dispatch.json) · [Earlier scheduling experiments](../bench/results/2026-12-04/fd-scheduling/ready/dispatch.json)
 
-| Change to the module | Current module | Experiment | Cargo |
-|---|---:|---:|---:|
-| Request the final executable and test programs together | 14.64 s | 13.77 s | 5.76 s |
-| Also request newly needed crates as early as their group allows | 14.84 s | 13.17 s | 5.70 s |
-
-The second change helped in every pair. In the first pair, `diff` started
-at 3.76 s instead of 9.57 s. But grouping jobs still held back another
-crate. `terminal_size` had its last input at 5.28 s and started at 6.26 s,
-after `syn` finished on a different branch. The Go module lets each job
-start as soon as its own inputs and a worker are available.
-[Final-program experiment](../bench/results/2026-12-04/fd-scheduling/dispatch.json) · [Earlier-crate experiment](../bench/results/2026-12-04/fd-scheduling/ready/dispatch.json) · [Go’s scheduler](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L170-L310)
+**Why did one run take 37 seconds?** The first compiler started at
+10.55 s. For 17.98 s between the first and last compile, no Rust
+compiler was running. The longest gap was 10.27 s while the engine
+handled module calls and keyed files by content. `syn` started at
+29.96 s, with all its compiler dependencies already cached. It compiled
+in 2.28 s. The engine initialized 71 clients and removed zero snapshots.
+The two faster runs also initialized 71 clients, so the count alone
+cannot explain the stall. [Trace timings](../bench/results/2026-12-04/fd-scheduling/dependency-order/dispatch.json)
 
 **How much time does one Dagger command add?** We ran ordinary `cargo test`
 as a single Dagger step, three times. Each run started from the same snapshot
@@ -210,13 +212,15 @@ targets. Each tool used its own default compiler and linker settings.
 | Tool | globset, failure / repair | Serde, failure / repair |
 |---|---:|---:|
 | Cargo | 0.40 / 0.42 s | 0.59 / 0.60 s |
-| Buck2 | 1.30 / 1.30 s | 1.35 / 1.40 s |
-| Bazel | 1.95 / 1.97 s | 1.94 / 1.92 s |
-| Dagger | 2.37 / 2.29 s | 3.15 / 2.99 s |
+| Buck2 | 1.29 / 1.29 s | 1.35 / 1.40 s |
+| Bazel | 1.54 / 1.51 s | 1.94 / 1.92 s |
+| Dagger | 2.36 / 2.36 s | 3.15 / 2.99 s |
 
 ![Time to the globset assertion and to a passing repair](four-tool-feedback.svg)
 
-In a saved globset repair trace, Bazel compiled one test executable in
+The globset timings use `3dbea18` from December 4. The Serde timings
+come from the December 3 comparison. In the earlier globset repair
+trace, Bazel compiled one test executable in
 1.29 s. Buck2 recorded one Rust compile-and-link action in 1.09 s.
 Both then ran globset’s tests. These rules declare the test target’s
 sources and dependencies up front. [Actions from the same edit](../bench/results/2026-12-03/globset-four-tool/repair-actions.json) · [Rules and toolchains](../bench/results/2026-12-03/globset-four-tool/fixture.json)
@@ -229,7 +233,7 @@ package check started. On a failing run the test had already failed at
 2.75 s, but the assertion appeared at 4.58 s. The engine spent 1.37 s
 flushing telemetry during that interval. These are observed overlaps.
 The logs cannot attribute every millisecond of the wait.
-[globset samples](../bench/results/2026-12-03/cache-actions/clean-baseline/globset/) · [Serde samples and engine events](../bench/results/2026-12-03/cache-actions/clean-baseline/serde/)
+[globset samples](../bench/results/2026-12-04/globset-four-tool/observations.json) · [Serde samples and engine events](../bench/results/2026-12-03/cache-actions/clean-baseline/serde/)
 
 ## Earlier experiments
 

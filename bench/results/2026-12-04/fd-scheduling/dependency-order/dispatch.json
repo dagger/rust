@@ -1,0 +1,735 @@
+{
+  "baseline": "dbd10af",
+  "workload": "First workspace test after building the same locked fd tree. Each tool starts with its own warmed build outputs. Same pinned image, target /t, configuration and CARGO_INCREMENTAL=0. Order rotates across rounds. See summary.json for the matched module file hashes and checkout.",
+  "change": "Describe the graph first, then request every compile at the same time. Dagger waits for the recorded dependency files on each job.",
+  "validation": "Both Dagger modules ran identical compiler and test commands in each pair. Neither repeated any measured compile from its preceding build. Both test executable filenames match native Cargo's disambiguating hashes. Cargo ran 170 unit tests and 126 integration tests.",
+  "chart_round": 1,
+  "rounds": [
+    {
+      "round": 0,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.617774306796491,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "tests_passed": [
+            170,
+            126
+          ],
+          "first_compile": 0.13,
+          "last_compile": 4.84,
+          "chart_jobs": {
+            "syn": [
+              0.13,
+              2.49
+            ],
+            "diff": [
+              0.14,
+              0.26
+            ],
+            "rustix": [
+              0.33,
+              1.68
+            ],
+            "terminal_size": [
+              1.57,
+              1.63
+            ],
+            "clap_builder": [
+              1.61,
+              3.35
+            ],
+            "fd integration tests": [
+              3.68,
+              4.17
+            ],
+            "fd executable": [
+              3.68,
+              4.84
+            ],
+            "fd unit tests": [
+              3.68,
+              4.82
+            ]
+          },
+          "cargo_timing_sha256": "c35265b83a29d699177dbdd13abcf5bc26e0bbdd2771a01f84e82e33bf8a517a"
+        },
+        "Dagger before": {
+          "seconds": 15.829,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "first_compile": 3.834,
+          "last_compile": 13.64,
+          "planning_steps": {
+            "Cargo planning": [
+              [
+                0.451,
+                0.972
+              ],
+              [
+                1.247,
+                2.552
+              ]
+            ],
+            "Index Cargo build-script units": [
+              [
+                1.013,
+                1.084
+              ]
+            ],
+            "Restore Cargo build-script units": [
+              [
+                1.098,
+                1.236
+              ]
+            ]
+          },
+          "compiler_span_ms": 9806,
+          "idle_between_compiles_ms": 1236,
+          "critical_path_ms_assuming_free_dispatch": 5222,
+          "test_interval": [
+            13.896,
+            15.354
+          ],
+          "max_overlapping_compiler_jobs": 4,
+          "chart_jobs": {
+            "rustix": [
+              3.838,
+              5.151
+            ],
+            "terminal_size": [
+              5.234,
+              5.282
+            ],
+            "syn": [
+              5.322,
+              7.496
+            ],
+            "clap_builder": [
+              7.588,
+              9.225
+            ],
+            "diff": [
+              9.779,
+              9.913
+            ],
+            "fd executable": [
+              10.259,
+              11.331
+            ],
+            "fd unit tests": [
+              11.515,
+              12.538
+            ],
+            "fd integration tests": [
+              12.9,
+              13.64
+            ]
+          },
+          "wait_ms_after_prerequisites": {
+            "rustix": 4,
+            "terminal_size": 83,
+            "syn": 1488,
+            "clap_builder": 2306,
+            "diff": 5945,
+            "fd executable": 105,
+            "fd unit tests": 1361,
+            "fd integration tests": 1569
+          },
+          "engine_activity": {
+            "compiler_output_file_sync_requests": 331,
+            "distinct_output_sync_request_texts": 234,
+            "engine_client_initializations": 5,
+            "compile_unit_calls_completed": 0,
+            "snapshots_removed": 0
+          },
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        },
+        "Dagger": {
+          "seconds": 37.041,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "first_compile": 10.55,
+          "last_compile": 35.665,
+          "planning_steps": {
+            "Cargo planning": [
+              [
+                1.196,
+                2.983
+              ],
+              [
+                3.28,
+                5.181
+              ]
+            ],
+            "Index Cargo build-script units": [
+              [
+                3.036,
+                3.107
+              ]
+            ],
+            "Restore Cargo build-script units": [
+              [
+                3.122,
+                3.268
+              ]
+            ]
+          },
+          "compiler_span_ms": 25115,
+          "idle_between_compiles_ms": 17982,
+          "critical_path_ms_assuming_free_dispatch": 5198,
+          "test_interval": [
+            35.838,
+            36.622
+          ],
+          "max_overlapping_compiler_jobs": 2,
+          "chart_jobs": {
+            "diff": [
+              11.375,
+              11.491
+            ],
+            "rustix": [
+              22.645,
+              24.001
+            ],
+            "terminal_size": [
+              29.103,
+              29.166
+            ],
+            "syn": [
+              29.964,
+              32.244
+            ],
+            "clap_builder": [
+              30.002,
+              31.587
+            ],
+            "fd unit tests": [
+              33.703,
+              34.881
+            ],
+            "fd executable": [
+              33.706,
+              34.917
+            ],
+            "fd integration tests": [
+              35.124,
+              35.665
+            ]
+          },
+          "wait_ms_after_prerequisites": {
+            "diff": 825,
+            "rustix": 12095,
+            "terminal_size": 5102,
+            "syn": 19414,
+            "clap_builder": 836,
+            "fd unit tests": 143,
+            "fd executable": 146,
+            "fd integration tests": 207
+          },
+          "engine_activity": {
+            "compiler_output_file_sync_requests": 331,
+            "distinct_output_sync_request_texts": 105,
+            "engine_client_initializations": 71,
+            "compile_unit_calls_completed": 66,
+            "snapshots_removed": 0
+          },
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        }
+      }
+    },
+    {
+      "round": 1,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.655857435893267,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "tests_passed": [
+            170,
+            126
+          ],
+          "first_compile": 0.11,
+          "last_compile": 4.88,
+          "chart_jobs": {
+            "syn": [
+              0.11,
+              2.56
+            ],
+            "diff": [
+              0.12,
+              0.24
+            ],
+            "rustix": [
+              0.3,
+              1.63
+            ],
+            "terminal_size": [
+              1.51,
+              1.57
+            ],
+            "clap_builder": [
+              1.54,
+              3.35
+            ],
+            "fd integration tests": [
+              3.71,
+              4.23
+            ],
+            "fd executable": [
+              3.71,
+              4.88
+            ],
+            "fd unit tests": [
+              3.71,
+              4.8
+            ]
+          },
+          "cargo_timing_sha256": "a7ce6b5da88881bfe7591bd70550b3bb07eed6a0c0bf7b0f3e7a862571f1a14f"
+        },
+        "Dagger": {
+          "seconds": 11.514,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "first_compile": 3.105,
+          "last_compile": 10.096,
+          "planning_steps": {
+            "Cargo planning": [
+              [
+                0.421,
+                0.995
+              ],
+              [
+                1.409,
+                2.826
+              ]
+            ],
+            "Index Cargo build-script units": [
+              [
+                1.051,
+                1.15
+              ]
+            ],
+            "Restore Cargo build-script units": [
+              [
+                1.239,
+                1.397
+              ]
+            ]
+          },
+          "compiler_span_ms": 6991,
+          "idle_between_compiles_ms": 471,
+          "critical_path_ms_assuming_free_dispatch": 5353,
+          "test_interval": [
+            10.266,
+            11.054
+          ],
+          "max_overlapping_compiler_jobs": 3,
+          "chart_jobs": {
+            "diff": [
+              3.151,
+              3.345
+            ],
+            "rustix": [
+              3.361,
+              4.771
+            ],
+            "syn": [
+              4.272,
+              6.689
+            ],
+            "terminal_size": [
+              4.83,
+              4.896
+            ],
+            "clap_builder": [
+              4.935,
+              6.554
+            ],
+            "fd executable": [
+              8.149,
+              9.377
+            ],
+            "fd unit tests": [
+              8.167,
+              9.355
+            ],
+            "fd integration tests": [
+              9.582,
+              10.096
+            ]
+          },
+          "wait_ms_after_prerequisites": {
+            "diff": 46,
+            "rustix": 256,
+            "syn": 1167,
+            "terminal_size": 59,
+            "clap_builder": 39,
+            "fd executable": 114,
+            "fd unit tests": 132,
+            "fd integration tests": 205
+          },
+          "engine_activity": {
+            "compiler_output_file_sync_requests": 331,
+            "distinct_output_sync_request_texts": 105,
+            "engine_client_initializations": 71,
+            "compile_unit_calls_completed": 66,
+            "snapshots_removed": 355
+          },
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        },
+        "Dagger before": {
+          "seconds": 14.607,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "first_compile": 3.795,
+          "last_compile": 13.156,
+          "planning_steps": {
+            "Cargo planning": [
+              [
+                0.424,
+                0.892
+              ],
+              [
+                1.182,
+                2.512
+              ]
+            ],
+            "Index Cargo build-script units": [
+              [
+                0.935,
+                1.015
+              ]
+            ],
+            "Restore Cargo build-script units": [
+              [
+                1.031,
+                1.171
+              ]
+            ]
+          },
+          "compiler_span_ms": 9361,
+          "idle_between_compiles_ms": 1063,
+          "critical_path_ms_assuming_free_dispatch": 4963,
+          "test_interval": [
+            13.274,
+            14.063
+          ],
+          "max_overlapping_compiler_jobs": 5,
+          "chart_jobs": {
+            "rustix": [
+              3.798,
+              5.117
+            ],
+            "terminal_size": [
+              5.182,
+              5.23
+            ],
+            "syn": [
+              5.283,
+              7.391
+            ],
+            "clap_builder": [
+              7.483,
+              9.134
+            ],
+            "diff": [
+              9.681,
+              9.821
+            ],
+            "fd executable": [
+              10.165,
+              11.218
+            ],
+            "fd unit tests": [
+              11.425,
+              12.461
+            ],
+            "fd integration tests": [
+              12.638,
+              13.156
+            ]
+          },
+          "wait_ms_after_prerequisites": {
+            "rustix": 3,
+            "terminal_size": 65,
+            "syn": 1488,
+            "clap_builder": 2253,
+            "diff": 5886,
+            "fd executable": 105,
+            "fd unit tests": 1365,
+            "fd integration tests": 1420
+          },
+          "engine_activity": {
+            "compiler_output_file_sync_requests": 331,
+            "distinct_output_sync_request_texts": 236,
+            "engine_client_initializations": 5,
+            "compile_unit_calls_completed": 0,
+            "snapshots_removed": 0
+          },
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        }
+      }
+    },
+    {
+      "round": 2,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.8106283149681985,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "tests_passed": [
+            170,
+            126
+          ],
+          "first_compile": 0.13,
+          "last_compile": 5.02,
+          "chart_jobs": {
+            "syn": [
+              0.13,
+              2.67
+            ],
+            "diff": [
+              0.13,
+              0.27
+            ],
+            "rustix": [
+              0.35,
+              1.84
+            ],
+            "terminal_size": [
+              1.71,
+              1.78
+            ],
+            "clap_builder": [
+              1.76,
+              3.56
+            ],
+            "fd integration tests": [
+              3.83,
+              4.35
+            ],
+            "fd executable": [
+              3.83,
+              5.02
+            ],
+            "fd unit tests": [
+              3.83,
+              4.97
+            ]
+          },
+          "cargo_timing_sha256": "e2bde5efb38c3f62ffd47b9ac706dacbd758e48b37c1439859015ce8402bb814"
+        },
+        "Dagger before": {
+          "seconds": 14.814,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "first_compile": 4.028,
+          "last_compile": 13.496,
+          "planning_steps": {
+            "Cargo planning": [
+              [
+                0.417,
+                0.949
+              ],
+              [
+                1.236,
+                2.655
+              ]
+            ],
+            "Index Cargo build-script units": [
+              [
+                0.993,
+                1.067
+              ]
+            ],
+            "Restore Cargo build-script units": [
+              [
+                1.08,
+                1.225
+              ]
+            ]
+          },
+          "compiler_span_ms": 9468,
+          "idle_between_compiles_ms": 1093,
+          "critical_path_ms_assuming_free_dispatch": 5015,
+          "test_interval": [
+            13.634,
+            14.428
+          ],
+          "max_overlapping_compiler_jobs": 5,
+          "chart_jobs": {
+            "rustix": [
+              4.043,
+              5.392
+            ],
+            "terminal_size": [
+              5.462,
+              5.513
+            ],
+            "syn": [
+              5.558,
+              7.737
+            ],
+            "clap_builder": [
+              7.829,
+              9.417
+            ],
+            "diff": [
+              9.996,
+              10.138
+            ],
+            "fd executable": [
+              10.478,
+              11.554
+            ],
+            "fd unit tests": [
+              11.761,
+              12.791
+            ],
+            "fd integration tests": [
+              12.972,
+              13.496
+            ]
+          },
+          "wait_ms_after_prerequisites": {
+            "rustix": 15,
+            "terminal_size": 70,
+            "syn": 1530,
+            "clap_builder": 2316,
+            "diff": 5968,
+            "fd executable": 104,
+            "fd unit tests": 1387,
+            "fd integration tests": 1418
+          },
+          "engine_activity": {
+            "compiler_output_file_sync_requests": 331,
+            "distinct_output_sync_request_texts": 219,
+            "engine_client_initializations": 5,
+            "compile_unit_calls_completed": 0,
+            "snapshots_removed": 0
+          },
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        },
+        "Dagger": {
+          "seconds": 10.957,
+          "rust_compiles": 18,
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "first_compile": 2.905,
+          "last_compile": 9.553,
+          "planning_steps": {
+            "Cargo planning": [
+              [
+                0.439,
+                0.914
+              ],
+              [
+                1.206,
+                2.531
+              ]
+            ],
+            "Index Cargo build-script units": [
+              [
+                0.957,
+                1.029
+              ]
+            ],
+            "Restore Cargo build-script units": [
+              [
+                1.044,
+                1.194
+              ]
+            ]
+          },
+          "compiler_span_ms": 6648,
+          "idle_between_compiles_ms": 918,
+          "critical_path_ms_assuming_free_dispatch": 5414,
+          "test_interval": [
+            9.724,
+            10.511
+          ],
+          "max_overlapping_compiler_jobs": 4,
+          "chart_jobs": {
+            "diff": [
+              2.969,
+              3.113
+            ],
+            "rustix": [
+              3.615,
+              5.037
+            ],
+            "syn": [
+              3.651,
+              6.025
+            ],
+            "terminal_size": [
+              5.08,
+              5.135
+            ],
+            "clap_builder": [
+              5.178,
+              7.001
+            ],
+            "fd executable": [
+              7.639,
+              8.839
+            ],
+            "fd unit tests": [
+              7.669,
+              8.819
+            ],
+            "fd integration tests": [
+              9.022,
+              9.553
+            ]
+          },
+          "wait_ms_after_prerequisites": {
+            "diff": 64,
+            "rustix": 710,
+            "syn": 746,
+            "terminal_size": 43,
+            "clap_builder": 43,
+            "fd executable": 126,
+            "fd unit tests": 156,
+            "fd integration tests": 183
+          },
+          "engine_activity": {
+            "compiler_output_file_sync_requests": 331,
+            "distinct_output_sync_request_texts": 105,
+            "engine_client_initializations": 71,
+            "compile_unit_calls_completed": 66,
+            "snapshots_removed": 0
+          },
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        }
+      }
+    }
+  ]
+}

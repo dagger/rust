@@ -4,6 +4,7 @@
     python3 bench/figures.py docs
 """
 import json
+from math import ceil
 from pathlib import Path
 from statistics import median
 import sys
@@ -84,7 +85,7 @@ def feedback_chart(name, title, subtitle, tools, rounds, stages, ticks):
 
 
 def feedback_figures():
-    data = Path(__file__).resolve().parent / "results/2026-12-03/cache-actions/clean-baseline/globset"
+    data = Path(__file__).resolve().parent / "results/2026-12-04/globset-four-tool"
     rounds = {}
     for row in json.loads((data / "observations.json").read_text()):
         if not row["ok"]:
@@ -92,7 +93,7 @@ def feedback_figures():
         metric = "first_diagnostic_seconds" if row["scenario"] == "regression" else "seconds"
         rounds.setdefault(row["round"], {})[row["scenario"], row["tool"]] = row[metric]
     samples = list(rounds.values())
-    subtitle = f"ripgrep’s 292 globset unit tests · warm caches · median of {len(samples)} rounds on one machine · December 3, 2026"
+    subtitle = f"ripgrep’s 292 globset unit tests · warm caches · median of {len(samples)} rounds on one machine · December 4, 2026"
     stages = ("regression", "repair")
     ticks = (0, 1, 2, 3)
     feedback_chart("globset-feedback", "How long to catch a failing test and check the fix?",
@@ -106,42 +107,36 @@ def feedback_figures():
 
 
 def fd_compilers():
-    source = Path(__file__).resolve().parent / "results/2026-12-04/fd-scheduling/timeline.json"
+    source = Path(__file__).resolve().parent / "results/2026-12-04/fd-scheduling/dependency-order/dispatch.json"
     data = json.loads(source.read_text())
-    cargo = {(u["package"], u["target"]): (u["start"], u["end"]) for u in data["cargo_units"]}
-    test_ids = {u["unit"] for u in data["test_programs"]}
-    dagger = {}
-    for unit in data["dagger_compilers"]["units"]:
-        name = unit["unit"].rsplit("-", 1)[0]
-        if name == "fd":
-            name = 'fd "bin" (test)' if unit["unit"] in test_ids else 'fd "bin"'
-        elif name == "tests":
-            name = 'tests "test" (test)'
-        dagger[name] = (unit["start_ms"] / 1000, unit["end_ms"] / 1000)
-    jobs = [("syn", "syn", ""), ("rustix", "rustix", ""), ("diff", "diff", ""),
-            ("clap_builder", "clap_builder", ""), ("fd executable", "fd-find", 'fd "bin"'),
-            ("fd unit tests", "fd-find", 'fd "bin" (test)'),
-            ("fd integration tests", "fd-find", 'tests "test" (test)')]
-    f = Figure(960, 495, "When each compiler started on fd",
-               "First workspace test after a build · same checkout · incremental compilation off · selected jobs from one paired round",
-               "Cargo starts independent crates early and compiles the three fd programs together. The current Dagger scheduler starts them in sequence.")
-    left, scale = 185, 51
-    for x, label, color in [(32, "Cargo", "#a25429"), (127, "Dagger", "#246477")]:
+    tools = next(run["tools"] for run in data["rounds"] if run["round"] == data["chart_round"])
+    series = [(32, "Cargo", "Cargo", "#a25429"), (127, "Dagger", "Dagger per-job requests", "#246477"),
+              (346, "Dagger before", "Dagger before", "#65778b")]
+    jobs = ["diff", "syn", "rustix", "terminal_size", "clap_builder",
+            "fd executable", "fd unit tests", "fd integration tests"]
+    f = Figure(980, 575, "When each compiler started on fd",
+               f"First workspace test after a build · selected jobs from round {data['chart_round'] + 1} of {len(data['rounds'])}",
+               "After the scheduling change, Dagger starts independent crates such as diff earlier. "
+               "All three runs compiled the same 18 Rust targets.")
+    left = 197
+    last_tick = 2 * ceil(max(tool["last_compile"] for tool in tools.values()) / 2)
+    scale = (940 - left) / last_tick
+    for x, _, label, color in series:
         f.parts.append(f'<rect x="{x}" y="92" width="17" height="9" rx="2" fill="{color}"/>')
         f.text(x + 23, 102, label, size=14, weight="600", muted=False)
-    for tick in range(0, 15, 2):
+    for tick in range(0, last_tick + 1, 2):
         x = left + scale * tick
-        f.parts.append(f'<path d="M{x} 130 V439" stroke="{f.c["line"]}" stroke-opacity="0.55"/>')
+        f.parts.append(f'<path d="M{x:.2f} 130 V531" stroke="{f.c["line"]}" stroke-opacity="0.55"/>')
         f.text(x, 123, f"{tick} s", anchor="middle")
-    for i, (title, package, target_name) in enumerate(jobs):
-        y = 139 + 44 * i
-        f.text(32, y + 17, title, size=14, weight="600", muted=False)
-        native, replay = cargo[package, target_name], dagger[target_name or package]
-        for dy, (start, end), color in ((0, native, "#a25429"), (12, replay, "#246477")):
-            f.parts.append(f'<rect x="{left + scale * start:.2f}" y="{y + dy}" width="{scale * (end - start):.2f}" '
-                           f'height="9" rx="2" fill="{color}"><title>{start:.2f}–{end:.2f} s</title></rect>')
-    f.text(32, 460, "Each bar spans one compiler job. Its left edge is the time since that tool’s command started.", size=14)
-    f.text(32, 481, "Both tools compiled 18 Rust targets. The bars for the fd tests show compilation of their executables.", size=13)
+    for i, job in enumerate(jobs):
+        y = 139 + 50 * i
+        f.text(32, y + 20, job, size=14, weight="600", muted=False)
+        for j, (_, tool, label, color) in enumerate(series):
+            start, finish = tools[tool]["chart_jobs"][job]
+            f.parts.append(f'<rect x="{left + scale * start:.2f}" y="{y + 12 * j}" width="{scale * (finish - start):.2f}" '
+                           f'height="9" rx="2" fill="{color}"><title>{label} · {start:.2f}–{finish:.2f} s</title></rect>')
+    f.text(32, 549, "Each bar spans one compiler job. Times start at the beginning of each command.", size=14)
+    f.text(32, 568, "All three runs compiled the same 18 targets with incremental compilation off.", size=13)
     f.save("fd-test-schedule")
 
 
