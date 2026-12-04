@@ -27,6 +27,7 @@ for a changed action can return the wrong answer.
 | Check | What makes it fail |
 |---|---|
 | Cache contract | A fresh Cargo run sees different compiler inputs, dependencies, test targets or failures. Editing an unselected workspace member runs the root package’s compiler or tests again. |
+| Scheduling | A ready compiler waits for an unrelated branch, or a compiler starts without its required output. |
 | Smoke | The public commands mishandle a fixture, including features, build scripts, profiles, test targets, or a toolchain that uses the fallback. |
 | Impact | A fixture edit runs too many or too few compiler or test steps. The trace checks the set of affected crates, including a commit and switches between overlapping test selections. |
 | Soundness | A generated workspace produces the wrong output after edits, commits or reversions. A warm test returns the wrong verdict or misses the expected assertion. |
@@ -149,12 +150,10 @@ and an unmodified checkout as `--compare-module`. Run the benchmark with
 `--only fd --rounds 3 --command-sequence build test --no-cargo-incremental`.
 [Final test programs](../bench/results/2026-12-04/fd-scheduling/request-test-programs.patch) · [Earlier compiler starts](../bench/results/2026-12-04/fd-scheduling/ready/request-ready-units.patch)
 
-A scheduler test can exercise the distinction without a stopwatch. Hold
-one compiler’s output pending, make an independent compiler’s inputs
-available, and check that the second one starts. A job that actually reads
-the pending output must still wait. The existing impact suite checks which
-jobs executed. This additional property would catch a new wait between
-unrelated jobs.
+Run `dagger check --check=scheduling` to check the order of execution.
+One branch waits for an independent compile before publishing its output.
+The independent compile must start and release it. The dependent compile
+must receive that output. A timeout only bounds a deadlock. [Scheduling check](../tests/dispatch.dang)
 
 ### What the Rust rules and the Go module do
 
@@ -186,14 +185,13 @@ code, compiles can reuse the export data and the linker receives the
 object code. The walker also writes the command into the compiler action
 directly, saving a trip to the engine to fetch the script. [Go plan](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/plan.go#L124-L153) · [Job scheduling and output files](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L170-L310)
 
-Our Rust walker resolves dependency files inside each consumer as it
-walks the graph by depth. The three final fd compiles refer to 58 distinct
-dependency output directories 165 times. The closest Rust equivalent is
-for a compiler job to publish each file its consumers requested once.
-Give a consumer Cargo’s recorded file, including metadata, an archive or
-a proc-macro library, and let it start as soon as its inputs are ready.
-Starting dependents from metadata even earlier is a separate experiment.
-An integration test also needs the binary it will run. For fd only its
-path is used at compile time, but Rust code can read that file during
-compilation, so the module currently supplies it at both stages.
+The Rust module now describes all compiler jobs before requesting them
+together. Each job waits for the files Cargo told it to read. It mounts
+metadata, archives and proc-macro libraries by content. Each consumer
+requests the files it needs. In the original fd trace,
+the three final compiles requested 165 references to 58 output directories.
+Go resolves an archive once at its producer. That remains a difference
+to measure in Rust, along with getting metadata before a compile finishes.
+The Rust module supplies helper binaries at compile time and test time
+because either can read them.
 [Measured fd graph](../bench/results/2026-12-04/fd-scheduling/timeline.json) · [Cargo’s compiler timings](https://doc.rust-lang.org/cargo/reference/timings.html#reading-the-graphs)

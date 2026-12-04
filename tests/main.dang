@@ -19,6 +19,11 @@ type Tests {
     null
   }
 
+  """Start a ready compile while an independent branch is still running."""
+  pub scheduling(scripts: Directory! @defaultPath(path: "/compiler/scripts")): Void @check {
+    verifyCompilerDispatch(scripts)
+  }
+
   # A fresh Dagger engine, run as a Dagger service. Its state lives in a cache
   # volume per release and test: the inner engine stays fast (no
   # overlay-on-overlay) and each test isolates its own projects.
