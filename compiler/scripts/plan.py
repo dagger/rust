@@ -123,6 +123,8 @@ def bootstrap(commands, messages):
         pending.extend(ancestors(outputs[out], outputs))
     BOOTSTRAP.mkdir(exist_ok=True)
     (BOOTSTRAP / "required").write_text("".join(f"{p}\n" for p in sorted(required)))
+    runs = sorted({m["out_dir"] for m in messages if m["reason"] == "build-script-executed"})
+    (BOOTSTRAP / "script-runs").write_text("".join(f"{p}\n" for p in runs))
     if any(Path(message["manifest_path"]).is_relative_to(SOURCE) for message in build_scripts):
         (BOOTSTRAP / "workspace-scripts").touch()
     # A build-script dependency may read any of its own Rust sources.
