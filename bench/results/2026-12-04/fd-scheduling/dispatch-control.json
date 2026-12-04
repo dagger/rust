@@ -1,0 +1,115 @@
+{
+  "module": "8fb5e01",
+  "engine_version": "v1.0.0-beta.31",
+  "fd": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+  "commands": {
+    "core query": [
+      "api",
+      "query",
+      "--no-load-module"
+    ],
+    "workspace query": [
+      "api",
+      "query"
+    ],
+    "cached test": [
+      "check",
+      "--rust",
+      "--check=test"
+    ]
+  },
+  "query": "{ defaultPlatform }",
+  "workload": "Six rotating rounds with the same persistent local engine and unchanged fd checkout. Each command warmed once before measurement. Time starts before launching the CLI and ends at successful exit. The query requests a scalar from the core API. The complete test check can reuse its result. This measures a warm end-to-end path, not the cost of executing an uncached compiler.",
+  "observations": [
+    {
+      "round": 0,
+      "command": "core query",
+      "seconds": 0.8377
+    },
+    {
+      "round": 0,
+      "command": "workspace query",
+      "seconds": 0.4455
+    },
+    {
+      "round": 0,
+      "command": "cached test",
+      "seconds": 2.1847
+    },
+    {
+      "round": 1,
+      "command": "workspace query",
+      "seconds": 0.4424
+    },
+    {
+      "round": 1,
+      "command": "cached test",
+      "seconds": 4.979
+    },
+    {
+      "round": 1,
+      "command": "core query",
+      "seconds": 0.4823
+    },
+    {
+      "round": 2,
+      "command": "cached test",
+      "seconds": 1.268
+    },
+    {
+      "round": 2,
+      "command": "core query",
+      "seconds": 0.4819
+    },
+    {
+      "round": 2,
+      "command": "workspace query",
+      "seconds": 0.4941
+    },
+    {
+      "round": 3,
+      "command": "core query",
+      "seconds": 0.5019
+    },
+    {
+      "round": 3,
+      "command": "workspace query",
+      "seconds": 0.4997
+    },
+    {
+      "round": 3,
+      "command": "cached test",
+      "seconds": 1.1562
+    },
+    {
+      "round": 4,
+      "command": "workspace query",
+      "seconds": 0.4793
+    },
+    {
+      "round": 4,
+      "command": "cached test",
+      "seconds": 1.0677
+    },
+    {
+      "round": 4,
+      "command": "core query",
+      "seconds": 0.466
+    },
+    {
+      "round": 5,
+      "command": "cached test",
+      "seconds": 1.0832
+    },
+    {
+      "round": 5,
+      "command": "core query",
+      "seconds": 0.4743
+    },
+    {
+      "round": 5,
+      "command": "workspace query",
+      "seconds": 0.4909
+    }
+  ]
+}

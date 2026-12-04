@@ -96,19 +96,33 @@ end-to-end timings. Count build-script executions as well. Cargo’s
 Cargo can report previously generated build-script outputs in its JSON
 messages even when the script stayed cached.
 
-On fd the current planner builds jemalloc four times. Local Cargo builds
-it once. The performance target is one execution on that same unedited
-sequence. A reusable build-script result includes both the files in
-`OUT_DIR` and the ordered instructions the script printed for Cargo.
-[Measured executions and output hashes](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
+For a command-by-command profile on fd, run the benchmark with
+`--only fd --rounds 1 --command-sequence build test check clippy --wcprof --script-timings`.
+It keeps a wcprof dump for each Dagger command and Cargo’s timing reports.
+The fd regression target is one jemalloc build across all four commands.
+To see when each ordinary compiler started on both tools, read the same run
+with `bench/trace_compare.py RUN --single --project fd --scenario '2 test' --compiler-schedule`.
+The report identifies which compiler commands also appeared in the preceding
+build. For a scheduling comparison, add `--no-cargo-incremental` to the
+benchmark so native Cargo uses the module’s incremental setting and target path.
+[Before and after](benchmarks.md#switching-commands-on-fd)
 
-The cache contract also builds a small C library. Its value depends on a
-header and a Cargo feature. Selecting a package switches the feature.
-Editing only the header makes fresh Cargo and Dagger report the same
-failing assertion, and both executables must print the new value. This
-also covers a change to a tracked environment variable. The C compiler
-gets the original inputs, but a new `cargo:rustc-env` instruction must
-change what the Rust executable prints.
+The cache contract builds a small C library, edits a header and switches a
+Cargo feature. It also changes a `cargo:rustc-env` instruction while the C
+archive stays identical. Each executable must print the same value as fresh
+Cargo. Each build script writes a unique ID to stderr, so the test can
+compare which executions both tools reused. A workspace member’s build
+script, for example, can get its own Clippy unit. A separate case exercises a
+normal dependency that reads `CLIPPY_ARGS` with `option_env!`. Switching from
+check to Clippy must surface the same compile error as a clean Cargo build.
+
+An experiment with incremental compilation should count old-revision
+compiler jobs as well as time the edit. One fd edit launched 56 compiles
+to recreate the previous revision’s state before compiling the change.
+On Serde a test run launched 57 old-revision compiles. A design that uses
+previously saved compiler state should also exercise a missing state, a
+toolchain or feature change, and committing the already-built bytes.
+[fd trace](../bench/results/2026-12-03/cache-actions/fd-phases.json) · [Serde trace](../bench/results/2026-12-03/cache-actions/serde-phases.json)
 
 Go’s module gets the native compiler commands for a cgo package from
 the Go toolchain’s dry run. It executes them in that package’s cached
@@ -117,3 +131,69 @@ module proxy supplies versioned source downloads. Cargo build scripts
 can discover flags and generate files while they run, so those executions
 need a place in the Rust graph too.
 [Go’s cgo example](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/plan_test.go#L100-L133) · [Go compiler graph](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L269-L299) · [Go source proxy](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/proxy.go#L18-L35)
+
+### Checking the compiler schedule
+
+Two builds can reuse exactly the same files and still finish seconds apart.
+On an unchanged build followed by tests, add `--dependency-waits` to the
+trace command above. It reports each compiler’s start time, which of its
+prerequisites actually ran, and how long it waited after those finished.
+For a crate whose inputs were already built, the clock starts at the first
+Rust compile. The report also finds the longest chain of measured compiles
+if local file lookup and dispatch were free and enough workers were
+available. Compare that estimate with a real run before claiming a speedup.
+
+To reproduce either fd scheduling experiment, apply the matching patch
+to a disposable checkout of `8fb5e01`. Use that checkout as `--module`
+and an unmodified checkout as `--compare-module`. Run the benchmark with
+`--only fd --rounds 3 --command-sequence build test --no-cargo-incremental`.
+[Final test programs](../bench/results/2026-12-04/fd-scheduling/request-test-programs.patch) · [Earlier compiler starts](../bench/results/2026-12-04/fd-scheduling/ready/request-ready-units.patch)
+
+A scheduler test can exercise the distinction without a stopwatch. Hold
+one compiler’s output pending, make an independent compiler’s inputs
+available, and check that the second one starts. A job that actually reads
+the pending output must still wait. The existing impact suite checks which
+jobs executed. This additional property would catch a new wait between
+unrelated jobs.
+
+### What the Rust rules and the Go module do
+
+Bazel’s `rules_rust` 0.74.0 declares a `Rustc` action with the tool,
+arguments, environment, input artifacts and output names. A build script
+has a separate action that publishes its generated files, compiler flags,
+linker flags and environment. Those outputs feed its consumers. The
+optional `RustcMetadata` action gives dependents a library’s metadata
+before its full archive. It costs another compiler invocation. Our fixture
+used the default, which disables it. [Compiler actions](https://github.com/bazelbuild/rules_rust/blob/0.74.0/rust/private/rustc.bzl#L1958-L1995) · [Build-script outputs](https://github.com/bazelbuild/rules_rust/blob/0.74.0/cargo/private/cargo_build_script.bzl#L703-L740) · [Pipelining default](https://github.com/bazelbuild/rules_rust/blob/0.74.0/rust/settings/settings.bzl#L104-L116)
+
+Buck2 also gets its actions from declared targets. Its daemon can reuse
+that graph between commands. Our globset rules for both tools already
+name the test sources and its dependencies. The Rust module has to learn
+them from Cargo so a project can use it without writing a second set of
+build rules. [Benchmark targets](../bench/results/2026-12-03/globset-four-tool/fixture.json) · [Buck2 actions and artifacts](https://buck2.build/docs/concepts/glossary/#action) · [Buck2 daemon](https://buck2.build/docs/concepts/daemon/)
+
+Native Go uses one key to look up a compilation and another to identify
+the output bytes. Bazel’s action cache also maps the command and its inputs
+to a set of output file hashes. This distinction matters after a rebuild.
+If a dependent reads identical files, it can keep its cached result.
+[Go’s cache keys](https://go.dev/src/cmd/go/internal/cache/cache.go#L28) · [Bazel’s action cache](https://bazel.build/remote/caching#overview)
+
+Erik’s Dagger module asks Go for its build plan and turns each package
+into a job. A job waits for its own imports and a worker slot. Each producer
+resolves its archive by content once and hands the same file to every
+importer. Where the Go compiler produces separate export data and object
+code, compiles can reuse the export data and the linker receives the
+object code. The walker also writes the command into the compiler action
+directly, saving a trip to the engine to fetch the script. [Go plan](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/plan.go#L124-L153) · [Job scheduling and output files](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L170-L310)
+
+Our Rust walker resolves dependency files inside each consumer as it
+walks the graph by depth. The three final fd compiles refer to 58 distinct
+dependency output directories 165 times. The closest Rust equivalent is
+for a compiler job to publish each file its consumers requested once.
+Give a consumer Cargo’s recorded file, including metadata, an archive or
+a proc-macro library, and let it start as soon as its inputs are ready.
+Starting dependents from metadata even earlier is a separate experiment.
+An integration test also needs the binary it will run. For fd only its
+path is used at compile time, but Rust code can read that file during
+compilation, so the module currently supplies it at both stages.
+[Measured fd graph](../bench/results/2026-12-04/fd-scheduling/timeline.json) · [Cargo’s compiler timings](https://doc.rust-lang.org/cargo/reference/timings.html#reading-the-graphs)

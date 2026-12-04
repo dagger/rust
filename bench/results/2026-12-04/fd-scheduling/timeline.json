@@ -1,0 +1,763 @@
+{
+  "round": 0,
+  "selection": "Paired round with the median current-module test duration (14.64 s).",
+  "time_origin": "Start of each tool\u2019s own command, in seconds unless the field ends in _ms. Native times are rounded by Cargo. Counts of prerequisites refer to compiler output directories in the recorded commands.",
+  "model": "The critical path is the longest chain of recorded Rust compile durations. It charges zero for warm outputs, file lookups, and dispatch, assumes an unlimited number of workers and keeps the measured durations fixed. It includes the helper binary dependency. This is a lower bound in that model, not a measured command time. For jobs with no newly built prerequisites, the wait is counted from the first Rust compile.",
+  "dagger_seconds": 14.635,
+  "test_programs": [
+    {
+      "package": "fd-find",
+      "unit": "fd-a8834cb3895aebe7",
+      "start": 13.355,
+      "end": 13.41
+    },
+    {
+      "package": "fd-find",
+      "unit": "tests-63619cd46803f6ec",
+      "start": 13.355,
+      "end": 14.171
+    }
+  ],
+  "planning": {
+    "Cargo planning": [
+      [
+        0.362,
+        0.843
+      ],
+      [
+        1.133,
+        2.504
+      ]
+    ],
+    "Index Cargo build-script units": [
+      [
+        0.897,
+        0.969
+      ]
+    ],
+    "Restore Cargo build-script units": [
+      [
+        0.982,
+        1.122
+      ]
+    ]
+  },
+  "final_target_inputs": {
+    "references": 165,
+    "distinct_output_directories": 58
+  },
+  "dagger_compilers": {
+    "first_compile_ms": 3787,
+    "observed_compiler_span_ms": 9437,
+    "critical_path_ms": 4994,
+    "critical_path": [
+      "syn-fa1df841e3dd82e8",
+      "clap_derive-049c026b0d45b510",
+      "clap-544d59ef9dfb408d",
+      "clap_complete-51c11942660c2a4a",
+      "fd-2af02ecbe23e8380",
+      "tests-63619cd46803f6ec"
+    ],
+    "units": [
+      {
+        "unit": "fastrand-bbaea297714d7a5f",
+        "dependencies": [],
+        "ran_during_test": [],
+        "start_ms": 3787,
+        "end_ms": 3912,
+        "ms_after_last_prerequisite": 0,
+        "earliest_start_ms_from_first_compile": 0
+      },
+      {
+        "unit": "getrandom-c83caa16021c3a2e",
+        "dependencies": [
+          "cfg_if-3cffaa557641e3b1",
+          "libc-079a1edd199212db"
+        ],
+        "ran_during_test": [],
+        "start_ms": 3792,
+        "end_ms": 3879,
+        "ms_after_last_prerequisite": 5,
+        "earliest_start_ms_from_first_compile": 0
+      },
+      {
+        "unit": "rustix-ddcc3a9306d8600f",
+        "dependencies": [
+          "bitflags-cc249a73b20fd79a",
+          "linux_raw_sys-accd4978ec72cd78"
+        ],
+        "ran_during_test": [],
+        "start_ms": 3792,
+        "end_ms": 5124,
+        "ms_after_last_prerequisite": 5,
+        "earliest_start_ms_from_first_compile": 0
+      },
+      {
+        "unit": "terminal_size-1560127684c942ea",
+        "dependencies": [
+          "bitflags-cc249a73b20fd79a",
+          "linux_raw_sys-accd4978ec72cd78",
+          "rustix-ddcc3a9306d8600f"
+        ],
+        "ran_during_test": [
+          "rustix-ddcc3a9306d8600f"
+        ],
+        "start_ms": 5189,
+        "end_ms": 5237,
+        "ms_after_last_prerequisite": 65,
+        "earliest_start_ms_from_first_compile": 1332
+      },
+      {
+        "unit": "syn-fa1df841e3dd82e8",
+        "dependencies": [
+          "proc_macro2-23c349ebaff7ef90",
+          "quote-9bfdae31441112e3",
+          "unicode_ident-4f8496e21f971570"
+        ],
+        "ran_during_test": [],
+        "start_ms": 5278,
+        "end_ms": 7416,
+        "ms_after_last_prerequisite": 1491,
+        "earliest_start_ms_from_first_compile": 0
+      },
+      {
+        "unit": "clap_derive-049c026b0d45b510",
+        "dependencies": [
+          "heck-fbcf9e2d4a355b6d",
+          "proc_macro2-23c349ebaff7ef90",
+          "quote-9bfdae31441112e3",
+          "syn-fa1df841e3dd82e8",
+          "unicode_ident-4f8496e21f971570"
+        ],
+        "ran_during_test": [
+          "syn-fa1df841e3dd82e8"
+        ],
+        "start_ms": 7495,
+        "end_ms": 8359,
+        "ms_after_last_prerequisite": 79,
+        "earliest_start_ms_from_first_compile": 2138
+      },
+      {
+        "unit": "test_case_core-643bb6a7e3603c22",
+        "dependencies": [
+          "cfg_if-3cffaa557641e3b1",
+          "proc_macro2-23c349ebaff7ef90",
+          "quote-9bfdae31441112e3",
+          "syn-fa1df841e3dd82e8",
+          "unicode_ident-4f8496e21f971570"
+        ],
+        "ran_during_test": [
+          "syn-fa1df841e3dd82e8"
+        ],
+        "start_ms": 7499,
+        "end_ms": 7922,
+        "ms_after_last_prerequisite": 83,
+        "earliest_start_ms_from_first_compile": 2138
+      },
+      {
+        "unit": "clap_builder-6e095257903719c8",
+        "dependencies": [
+          "anstream-d8f4df58494b2793",
+          "anstyle_parse-bcef48e2af440dc4",
+          "anstyle_query-04ce3bb4240dfbec",
+          "anstyle-d9f056521ef3fa91",
+          "bitflags-cc249a73b20fd79a",
+          "clap_lex-bf68545451403831",
+          "colorchoice-429500272f19d74a",
+          "is_terminal_polyfill-ee57a3c108f4f489",
+          "linux_raw_sys-accd4978ec72cd78",
+          "rustix-ddcc3a9306d8600f",
+          "strsim-a8b0f84926ae77fe",
+          "terminal_size-1560127684c942ea",
+          "utf8parse-201a6a35baf12866"
+        ],
+        "ran_during_test": [
+          "rustix-ddcc3a9306d8600f",
+          "terminal_size-1560127684c942ea"
+        ],
+        "start_ms": 7507,
+        "end_ms": 9106,
+        "ms_after_last_prerequisite": 2270,
+        "earliest_start_ms_from_first_compile": 1380
+      },
+      {
+        "unit": "test_case_macros-e5835f6a5c743b2e",
+        "dependencies": [
+          "cfg_if-3cffaa557641e3b1",
+          "proc_macro2-23c349ebaff7ef90",
+          "quote-9bfdae31441112e3",
+          "syn-fa1df841e3dd82e8",
+          "test_case_core-643bb6a7e3603c22",
+          "unicode_ident-4f8496e21f971570"
+        ],
+        "ran_during_test": [
+          "syn-fa1df841e3dd82e8",
+          "test_case_core-643bb6a7e3603c22"
+        ],
+        "start_ms": 9157,
+        "end_ms": 9329,
+        "ms_after_last_prerequisite": 1235,
+        "earliest_start_ms_from_first_compile": 2561
+      },
+      {
+        "unit": "clap-544d59ef9dfb408d",
+        "dependencies": [
+          "anstream-d8f4df58494b2793",
+          "anstyle_parse-bcef48e2af440dc4",
+          "anstyle_query-04ce3bb4240dfbec",
+          "anstyle-d9f056521ef3fa91",
+          "bitflags-cc249a73b20fd79a",
+          "clap_builder-6e095257903719c8",
+          "clap_derive-049c026b0d45b510",
+          "clap_lex-bf68545451403831",
+          "colorchoice-429500272f19d74a",
+          "is_terminal_polyfill-ee57a3c108f4f489",
+          "linux_raw_sys-accd4978ec72cd78",
+          "rustix-ddcc3a9306d8600f",
+          "strsim-a8b0f84926ae77fe",
+          "terminal_size-1560127684c942ea",
+          "utf8parse-201a6a35baf12866"
+        ],
+        "ran_during_test": [
+          "clap_builder-6e095257903719c8",
+          "clap_derive-049c026b0d45b510",
+          "rustix-ddcc3a9306d8600f",
+          "terminal_size-1560127684c942ea"
+        ],
+        "start_ms": 9170,
+        "end_ms": 9207,
+        "ms_after_last_prerequisite": 64,
+        "earliest_start_ms_from_first_compile": 3002
+      },
+      {
+        "unit": "diff-c5755e946906a1e5",
+        "dependencies": [],
+        "ran_during_test": [],
+        "start_ms": 9689,
+        "end_ms": 9819,
+        "ms_after_last_prerequisite": 5902,
+        "earliest_start_ms_from_first_compile": 0
+      },
+      {
+        "unit": "test_case-23b75232b7a5e4da",
+        "dependencies": [
+          "test_case_macros-e5835f6a5c743b2e"
+        ],
+        "ran_during_test": [
+          "test_case_macros-e5835f6a5c743b2e"
+        ],
+        "start_ms": 9693,
+        "end_ms": 9732,
+        "ms_after_last_prerequisite": 364,
+        "earliest_start_ms_from_first_compile": 2733
+      },
+      {
+        "unit": "filetime-c3392cf1660436b5",
+        "dependencies": [
+          "cfg_if-3cffaa557641e3b1",
+          "libc-079a1edd199212db"
+        ],
+        "ran_during_test": [],
+        "start_ms": 9694,
+        "end_ms": 9802,
+        "ms_after_last_prerequisite": 5907,
+        "earliest_start_ms_from_first_compile": 0
+      },
+      {
+        "unit": "tempfile-45f50d2154a486f9",
+        "dependencies": [
+          "bitflags-cc249a73b20fd79a",
+          "cfg_if-3cffaa557641e3b1",
+          "fastrand-bbaea297714d7a5f",
+          "getrandom-c83caa16021c3a2e",
+          "libc-079a1edd199212db",
+          "linux_raw_sys-accd4978ec72cd78",
+          "once_cell-4449ca4f49ed5474",
+          "rustix-ddcc3a9306d8600f"
+        ],
+        "ran_during_test": [
+          "fastrand-bbaea297714d7a5f",
+          "getrandom-c83caa16021c3a2e",
+          "rustix-ddcc3a9306d8600f"
+        ],
+        "start_ms": 9706,
+        "end_ms": 9919,
+        "ms_after_last_prerequisite": 4582,
+        "earliest_start_ms_from_first_compile": 1332
+      },
+      {
+        "unit": "clap_complete-51c11942660c2a4a",
+        "dependencies": [
+          "anstream-d8f4df58494b2793",
+          "anstyle_parse-bcef48e2af440dc4",
+          "anstyle_query-04ce3bb4240dfbec",
+          "anstyle-d9f056521ef3fa91",
+          "bitflags-cc249a73b20fd79a",
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_derive-049c026b0d45b510",
+          "clap_lex-bf68545451403831",
+          "colorchoice-429500272f19d74a",
+          "is_terminal_polyfill-ee57a3c108f4f489",
+          "linux_raw_sys-accd4978ec72cd78",
+          "rustix-ddcc3a9306d8600f",
+          "strsim-a8b0f84926ae77fe",
+          "terminal_size-1560127684c942ea",
+          "utf8parse-201a6a35baf12866"
+        ],
+        "ran_during_test": [
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_derive-049c026b0d45b510",
+          "rustix-ddcc3a9306d8600f",
+          "terminal_size-1560127684c942ea"
+        ],
+        "start_ms": 9728,
+        "end_ms": 10049,
+        "ms_after_last_prerequisite": 521,
+        "earliest_start_ms_from_first_compile": 3039
+      },
+      {
+        "unit": "fd-2af02ecbe23e8380",
+        "dependencies": [
+          "aho_corasick-8ae24da90cd681aa",
+          "anstream-d8f4df58494b2793",
+          "anstyle_parse-bcef48e2af440dc4",
+          "anstyle_query-04ce3bb4240dfbec",
+          "anstyle-d9f056521ef3fa91",
+          "anyhow-5f0410570a6df032",
+          "argmax-c30fee6cb29774ae",
+          "bitflags-2dc4f4a77f3ec428",
+          "bitflags-cc249a73b20fd79a",
+          "bstr-93b673dc2099ea8d",
+          "cfg_if-3cffaa557641e3b1",
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_complete-51c11942660c2a4a",
+          "clap_derive-049c026b0d45b510",
+          "clap_lex-bf68545451403831",
+          "colorchoice-429500272f19d74a",
+          "crossbeam_channel-41e61a111a85d7f0",
+          "crossbeam_deque-8d3a581ea2ecedb0",
+          "crossbeam_epoch-1f14951ba8bce7f8",
+          "crossbeam_utils-dd12a65020380915",
+          "ctrlc-8b13e567c56480bd",
+          "etcetera-f4b5980b96129cae",
+          "faccess-a33cd1c2dcc22a08",
+          "globset-4d9a1c13392af6d3",
+          "ignore-05856d915d62401a",
+          "is_terminal_polyfill-ee57a3c108f4f489",
+          "jiff_core-d219ee19a248db55",
+          "jiff-6e9285c8e0992b1d",
+          "libc-079a1edd199212db",
+          "linux_raw_sys-accd4978ec72cd78",
+          "log-ec3fa64fde472e7d",
+          "lscolors-8762c40fc556b2fe",
+          "memchr-43a09b05731a8c1a",
+          "nix-48102ddc4a33aa9e",
+          "nix-8d10a58e2b2a918c",
+          "normpath-37ebb0d90773188d",
+          "nu_ansi_term-84ee6686f4bbe532",
+          "once_cell-4449ca4f49ed5474",
+          "regex_automata-1e9fd9995113dee9",
+          "regex_syntax-e7407d0224426a07",
+          "regex-3a968808e7185501",
+          "rustix-ddcc3a9306d8600f",
+          "same_file-6f9385eea3180336",
+          "strsim-a8b0f84926ae77fe",
+          "terminal_size-1560127684c942ea",
+          "tikv_jemalloc_sys-97d4f8427d2db253",
+          "tikv_jemallocator-c69351bac6056a67",
+          "utf8parse-201a6a35baf12866",
+          "walkdir-bfd1d1fc531d13ef"
+        ],
+        "ran_during_test": [
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_complete-51c11942660c2a4a",
+          "clap_derive-049c026b0d45b510",
+          "rustix-ddcc3a9306d8600f",
+          "terminal_size-1560127684c942ea"
+        ],
+        "start_ms": 10159,
+        "end_ms": 11266,
+        "ms_after_last_prerequisite": 110,
+        "earliest_start_ms_from_first_compile": 3360
+      },
+      {
+        "unit": "fd-a8834cb3895aebe7",
+        "dependencies": [
+          "aho_corasick-8ae24da90cd681aa",
+          "anstream-d8f4df58494b2793",
+          "anstyle_parse-bcef48e2af440dc4",
+          "anstyle_query-04ce3bb4240dfbec",
+          "anstyle-d9f056521ef3fa91",
+          "anyhow-5f0410570a6df032",
+          "argmax-c30fee6cb29774ae",
+          "bitflags-2dc4f4a77f3ec428",
+          "bitflags-cc249a73b20fd79a",
+          "bstr-93b673dc2099ea8d",
+          "cfg_if-3cffaa557641e3b1",
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_complete-51c11942660c2a4a",
+          "clap_derive-049c026b0d45b510",
+          "clap_lex-bf68545451403831",
+          "colorchoice-429500272f19d74a",
+          "crossbeam_channel-41e61a111a85d7f0",
+          "crossbeam_deque-8d3a581ea2ecedb0",
+          "crossbeam_epoch-1f14951ba8bce7f8",
+          "crossbeam_utils-dd12a65020380915",
+          "ctrlc-8b13e567c56480bd",
+          "diff-c5755e946906a1e5",
+          "etcetera-f4b5980b96129cae",
+          "faccess-a33cd1c2dcc22a08",
+          "fastrand-bbaea297714d7a5f",
+          "filetime-c3392cf1660436b5",
+          "getrandom-c83caa16021c3a2e",
+          "globset-4d9a1c13392af6d3",
+          "ignore-05856d915d62401a",
+          "is_terminal_polyfill-ee57a3c108f4f489",
+          "jiff_core-d219ee19a248db55",
+          "jiff-6e9285c8e0992b1d",
+          "libc-079a1edd199212db",
+          "linux_raw_sys-accd4978ec72cd78",
+          "log-ec3fa64fde472e7d",
+          "lscolors-8762c40fc556b2fe",
+          "memchr-43a09b05731a8c1a",
+          "nix-48102ddc4a33aa9e",
+          "nix-8d10a58e2b2a918c",
+          "normpath-37ebb0d90773188d",
+          "nu_ansi_term-84ee6686f4bbe532",
+          "once_cell-4449ca4f49ed5474",
+          "regex_automata-1e9fd9995113dee9",
+          "regex_syntax-e7407d0224426a07",
+          "regex-3a968808e7185501",
+          "rustix-ddcc3a9306d8600f",
+          "same_file-6f9385eea3180336",
+          "strsim-a8b0f84926ae77fe",
+          "tempfile-45f50d2154a486f9",
+          "terminal_size-1560127684c942ea",
+          "test_case_macros-e5835f6a5c743b2e",
+          "test_case-23b75232b7a5e4da",
+          "tikv_jemalloc_sys-97d4f8427d2db253",
+          "tikv_jemallocator-c69351bac6056a67",
+          "utf8parse-201a6a35baf12866",
+          "walkdir-bfd1d1fc531d13ef"
+        ],
+        "ran_during_test": [
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_complete-51c11942660c2a4a",
+          "clap_derive-049c026b0d45b510",
+          "diff-c5755e946906a1e5",
+          "fastrand-bbaea297714d7a5f",
+          "filetime-c3392cf1660436b5",
+          "getrandom-c83caa16021c3a2e",
+          "rustix-ddcc3a9306d8600f",
+          "tempfile-45f50d2154a486f9",
+          "terminal_size-1560127684c942ea",
+          "test_case_macros-e5835f6a5c743b2e",
+          "test_case-23b75232b7a5e4da"
+        ],
+        "start_ms": 11477,
+        "end_ms": 12514,
+        "ms_after_last_prerequisite": 1428,
+        "earliest_start_ms_from_first_compile": 3360
+      },
+      {
+        "unit": "tests-63619cd46803f6ec",
+        "dependencies": [
+          "aho_corasick-8ae24da90cd681aa",
+          "anstream-d8f4df58494b2793",
+          "anstyle_parse-bcef48e2af440dc4",
+          "anstyle_query-04ce3bb4240dfbec",
+          "anstyle-d9f056521ef3fa91",
+          "anyhow-5f0410570a6df032",
+          "argmax-c30fee6cb29774ae",
+          "bitflags-2dc4f4a77f3ec428",
+          "bitflags-cc249a73b20fd79a",
+          "bstr-93b673dc2099ea8d",
+          "cfg_if-3cffaa557641e3b1",
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_complete-51c11942660c2a4a",
+          "clap_derive-049c026b0d45b510",
+          "clap_lex-bf68545451403831",
+          "colorchoice-429500272f19d74a",
+          "crossbeam_channel-41e61a111a85d7f0",
+          "crossbeam_deque-8d3a581ea2ecedb0",
+          "crossbeam_epoch-1f14951ba8bce7f8",
+          "crossbeam_utils-dd12a65020380915",
+          "ctrlc-8b13e567c56480bd",
+          "diff-c5755e946906a1e5",
+          "etcetera-f4b5980b96129cae",
+          "faccess-a33cd1c2dcc22a08",
+          "fastrand-bbaea297714d7a5f",
+          "fd-2af02ecbe23e8380",
+          "filetime-c3392cf1660436b5",
+          "getrandom-c83caa16021c3a2e",
+          "globset-4d9a1c13392af6d3",
+          "ignore-05856d915d62401a",
+          "is_terminal_polyfill-ee57a3c108f4f489",
+          "jiff_core-d219ee19a248db55",
+          "jiff-6e9285c8e0992b1d",
+          "libc-079a1edd199212db",
+          "linux_raw_sys-accd4978ec72cd78",
+          "log-ec3fa64fde472e7d",
+          "lscolors-8762c40fc556b2fe",
+          "memchr-43a09b05731a8c1a",
+          "nix-48102ddc4a33aa9e",
+          "nix-8d10a58e2b2a918c",
+          "normpath-37ebb0d90773188d",
+          "nu_ansi_term-84ee6686f4bbe532",
+          "once_cell-4449ca4f49ed5474",
+          "regex_automata-1e9fd9995113dee9",
+          "regex_syntax-e7407d0224426a07",
+          "regex-3a968808e7185501",
+          "rustix-ddcc3a9306d8600f",
+          "same_file-6f9385eea3180336",
+          "strsim-a8b0f84926ae77fe",
+          "tempfile-45f50d2154a486f9",
+          "terminal_size-1560127684c942ea",
+          "test_case_macros-e5835f6a5c743b2e",
+          "test_case-23b75232b7a5e4da",
+          "tikv_jemalloc_sys-97d4f8427d2db253",
+          "tikv_jemallocator-c69351bac6056a67",
+          "utf8parse-201a6a35baf12866",
+          "walkdir-bfd1d1fc531d13ef"
+        ],
+        "ran_during_test": [
+          "clap-544d59ef9dfb408d",
+          "clap_builder-6e095257903719c8",
+          "clap_complete-51c11942660c2a4a",
+          "clap_derive-049c026b0d45b510",
+          "diff-c5755e946906a1e5",
+          "fastrand-bbaea297714d7a5f",
+          "fd-2af02ecbe23e8380",
+          "filetime-c3392cf1660436b5",
+          "getrandom-c83caa16021c3a2e",
+          "rustix-ddcc3a9306d8600f",
+          "tempfile-45f50d2154a486f9",
+          "terminal_size-1560127684c942ea",
+          "test_case_macros-e5835f6a5c743b2e",
+          "test_case-23b75232b7a5e4da"
+        ],
+        "start_ms": 12697,
+        "end_ms": 13224,
+        "ms_after_last_prerequisite": 1431,
+        "earliest_start_ms_from_first_compile": 4467
+      }
+    ]
+  },
+  "cargo_units": [
+    {
+      "package": "syn",
+      "target": "",
+      "mode": "todo",
+      "start": 0.15,
+      "end": 2.57,
+      "metadata_unblocked": [
+        {
+          "package": "test-case-core",
+          "target": "",
+          "start": 2.15
+        }
+      ]
+    },
+    {
+      "package": "rustix",
+      "target": "build-script",
+      "mode": "todo",
+      "start": 0.15,
+      "end": 0.32
+    },
+    {
+      "package": "getrandom",
+      "target": "build-script",
+      "mode": "todo",
+      "start": 0.15,
+      "end": 0.28
+    },
+    {
+      "package": "diff",
+      "target": "",
+      "mode": "todo",
+      "start": 0.16,
+      "end": 0.29
+    },
+    {
+      "package": "fastrand",
+      "target": "",
+      "mode": "todo",
+      "start": 0.16,
+      "end": 0.31
+    },
+    {
+      "package": "filetime",
+      "target": "",
+      "mode": "todo",
+      "start": 0.16,
+      "end": 0.29
+    },
+    {
+      "package": "getrandom",
+      "target": "build-script (run)",
+      "mode": "run-custom-build",
+      "start": 0.28,
+      "end": 0.28
+    },
+    {
+      "package": "getrandom",
+      "target": "",
+      "mode": "todo",
+      "start": 0.29,
+      "end": 0.37
+    },
+    {
+      "package": "rustix",
+      "target": "build-script (run)",
+      "mode": "run-custom-build",
+      "start": 0.32,
+      "end": 0.36
+    },
+    {
+      "package": "rustix",
+      "target": "",
+      "mode": "todo",
+      "start": 0.36,
+      "end": 1.79,
+      "metadata_unblocked": [
+        {
+          "package": "tempfile",
+          "target": "",
+          "start": 1.67
+        },
+        {
+          "package": "terminal_size",
+          "target": "",
+          "start": 1.67
+        }
+      ]
+    },
+    {
+      "package": "terminal_size",
+      "target": "",
+      "mode": "todo",
+      "start": 1.67,
+      "end": 1.73,
+      "metadata_unblocked": [
+        {
+          "package": "clap_builder",
+          "target": "",
+          "start": 1.7
+        }
+      ]
+    },
+    {
+      "package": "tempfile",
+      "target": "",
+      "mode": "todo",
+      "start": 1.67,
+      "end": 1.87
+    },
+    {
+      "package": "clap_builder",
+      "target": "",
+      "mode": "todo",
+      "start": 1.7,
+      "end": 3.53
+    },
+    {
+      "package": "test-case-core",
+      "target": "",
+      "mode": "todo",
+      "start": 2.15,
+      "end": 2.67
+    },
+    {
+      "package": "clap_derive",
+      "target": "",
+      "mode": "todo",
+      "start": 2.57,
+      "end": 3.48
+    },
+    {
+      "package": "test-case-macros",
+      "target": "",
+      "mode": "todo",
+      "start": 2.67,
+      "end": 2.84
+    },
+    {
+      "package": "test-case",
+      "target": "",
+      "mode": "todo",
+      "start": 2.84,
+      "end": 2.86
+    },
+    {
+      "package": "clap",
+      "target": "",
+      "mode": "todo",
+      "start": 3.48,
+      "end": 3.5,
+      "metadata_unblocked": [
+        {
+          "package": "clap_complete",
+          "target": "",
+          "start": 3.5
+        }
+      ]
+    },
+    {
+      "package": "clap_complete",
+      "target": "",
+      "mode": "todo",
+      "start": 3.5,
+      "end": 3.79
+    },
+    {
+      "package": "fd-find",
+      "target": "tests \"test\" (test)",
+      "mode": "todo",
+      "start": 3.8,
+      "end": 4.32
+    },
+    {
+      "package": "fd-find",
+      "target": "fd \"bin\"",
+      "mode": "todo",
+      "start": 3.8,
+      "end": 4.98
+    },
+    {
+      "package": "fd-find",
+      "target": "fd \"bin\" (test)",
+      "mode": "todo",
+      "start": 3.8,
+      "end": 4.97
+    }
+  ],
+  "cargo_syn_features": {
+    "build": [
+      "clone-impls",
+      "default",
+      "derive",
+      "full",
+      "parsing",
+      "printing",
+      "proc-macro"
+    ],
+    "test": [
+      "clone-impls",
+      "default",
+      "derive",
+      "extra-traits",
+      "full",
+      "parsing",
+      "printing",
+      "proc-macro"
+    ]
+  }
+}

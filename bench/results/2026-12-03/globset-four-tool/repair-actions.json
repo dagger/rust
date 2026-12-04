@@ -1,0 +1,64 @@
+{
+  "workload": "Fifth repair (round 4) of the pinned standalone globset unit-test fixture. Each tool ran the same 292 tests. This is an edit, with each tool’s own warm cache and compiler settings. The fd command-switch experiment is a different workload.",
+  "round": 4,
+  "scenario": "repair",
+  "seconds": {
+    "buck2": 1.2799416431225836,
+    "bazel": 1.4851422822102904,
+    "dagger": 2.5286787929944694,
+    "cargo": 0.42882612766698003
+  },
+  "bazel": {
+    "version": "release 9.3.3",
+    "invocation": "fdb10a21-3170-4f05-8bc7-2bf457909415",
+    "profile_sha256": "b4e2837063d24b82a561852dd2527ba7ecefb68076f94e3df566ab2423ff716a",
+    "action_processing": [
+      {
+        "category": "BazelWorkspaceStatusAction",
+        "label": "BazelWorkspaceStatusAction stable-status.txt",
+        "seconds": 0.001
+      },
+      {
+        "category": "Rustc",
+        "label": "Compiling Rust bin globset_test (5 files)",
+        "seconds": 1.292
+      },
+      {
+        "category": "RunfilesTree",
+        "label": "RunfilesTree globset_test.runfiles",
+        "seconds": 0.0
+      },
+      {
+        "category": "TestRunner",
+        "label": "Testing //:globset_test",
+        "seconds": 0.07
+      }
+    ]
+  },
+  "buck2": {
+    "invocation": "8155728b-cd53-4a9b-b2d3-342ae4896a5f",
+    "event_log_sha256": "7d840c49ad277e2ae1809258cff3f9497165aa20e078f4313a2b722dfaddd513",
+    "actions": [
+      {
+        "category": "symlinked_dir",
+        "identifier": "__srcs",
+        "command_execution_kind": 4,
+        "seconds": 0.0
+      },
+      {
+        "category": "write",
+        "identifier": "XIPL/globset-link-diag.args",
+        "command_execution_kind": 4,
+        "seconds": 0.000251
+      },
+      {
+        "category": "rustc",
+        "identifier": "link [pic]",
+        "command_execution_kind": 1,
+        "seconds": 1.090722
+      }
+    ],
+    "test_run_events": 1
+  },
+  "method": "Bazel Chrome trace action processing intervals and Buck2 ActionExecution end events from buck2 log show. Durations cover different boundaries in the two tools. The whole command times are the matching rows in observations.json."
+}

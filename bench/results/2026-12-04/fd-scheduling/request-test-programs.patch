@@ -1,0 +1,36 @@
+--- a/compiler/inputs.dang
++++ b/compiler/inputs.dang
+@@ -82,8 +82,11 @@
+   let from: Container!
+   let inputs: [CompilerInput!]!
+   let command: [String!]!
++  let testProgram: Boolean!
+
+   let compiled: Container! {
+-    mountInputs(from, inputs).withExec(command, disableDaggerInDagger: true, noInit: true)
++    let result = mountInputs(from, inputs).withExec(command, disableDaggerInDagger: true, noInit: true)
++    if (testProgram) { result.sync }
++    result
+   }
+ }
+--- a/compiler/main.dang
++++ b/compiler/main.dang
+@@ -146,6 +146,9 @@
+     let statusFiles: [File!]! = []
+     let logs: Map[File!]! = [:]
+     let required = requiredUnits(plan, only)
++    let programs = required.filter { u =>
++      run and u.kind == "test" and (only.isEmpty or only.contains(u.package))
++    }.reduce(noExtras) { found, u => found + [u.out] + u.helpers.map { h => h.output } }.uniq
+     let compiles = required.filter { u => u.kind != "doctest" }
+     compiles.map { u => u.wave }.uniq.each { wave =>
+       let jobs = compiles.filter { u => u.wave == wave }.map { u =>
+@@ -154,7 +157,7 @@
+         let input = actionBase(u.script, u.view, script, u.clippy)
+         let sourced = withSources(input, u, source, members, reads)
+         let command = ["bash", "/w/unit.sh", script, u.out, lenient, u.dir] + u.deps
+-        CompileJob(unit: u, from: sourced, inputs: compileInputs(u, outs), command: command)
++        CompileJob(unit: u, from: sourced, inputs: compileInputs(u, outs), command: command, testProgram: programs.contains(u.out))
+       }
+       # Hashes may need to wait for producers. Resolve independent actions
+       # together so the Dang evaluator does not serialize those compiles.

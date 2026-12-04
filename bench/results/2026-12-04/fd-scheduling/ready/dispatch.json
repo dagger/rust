@@ -1,0 +1,487 @@
+{
+  "project": "fd",
+  "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+  "module": "8fb5e01",
+  "workload": "First workspace test after a successful workspace build, with no file changes. Each tool kept its own build results. Eight logical CPUs. Same locked fd checkout, Rust image, target directory /t, default Cargo features/profile and CARGO_INCREMENTAL=0. The Dagger execution order alternates and Cargo occupies each of the three positions. Native Cargo writes --timings. Dagger is timed from outside the CLI. Cargo is timed inside the same image, excluding Docker exec startup.",
+  "schedule_change": "Read output-directory names from the normal build plan already available when restoring build scripts. Use them only as a scheduling hint. Group test compiler jobs by how many successive new compiles they depend on, request each new group together, and still run the usual content-keyed lookup for every action. The compiler, projected sources, command flags, helper binary edge and runner are preserved. Each module warmed its own independent engine. This experiment still waits for a whole group before starting the next.",
+  "validation": "Both Dagger runs executed the same sorted compiler and test container commands within each round. The two test program filenames matched native Cargo, including its disambiguating hashes. The Cargo test programs reported 170 and 126 passing tests.",
+  "rounds": [
+    {
+      "round": 0,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.558881341014057,
+          "targets": {
+            "Integration tests": [
+              3.66,
+              4.15
+            ],
+            "Executable": [
+              3.66,
+              4.79
+            ],
+            "Unit tests": [
+              3.66,
+              4.76
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "test_counts": [
+            170,
+            126
+          ],
+          "ordinary_rust_compiles": 18,
+          "targets_ready": 4.79,
+          "cargo_timings_sha256": "83b71e7424982adb545650a1a80c61d6f0ef335824ceba8608369e01955675ab"
+        },
+        "Dagger": {
+          "seconds": 14.511,
+          "targets": {
+            "Executable": [
+              10.039,
+              11.124
+            ],
+            "Unit tests": [
+              11.308,
+              12.337
+            ],
+            "Integration tests": [
+              12.519,
+              13.056
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.73,
+          "last_compile": 13.056,
+          "test_interval": [
+            13.198,
+            14.129
+          ],
+          "compiler_span_ms": 9326,
+          "critical_path_ms_if_free_dispatch": 4945,
+          "launches": {
+            "rustix": {
+              "start_ms": 3732,
+              "end_ms": 5075,
+              "ms_after_last_prerequisite": 2
+            },
+            "terminal_size": {
+              "start_ms": 5143,
+              "end_ms": 5191,
+              "ms_after_last_prerequisite": 68
+            },
+            "syn": {
+              "start_ms": 5233,
+              "end_ms": 7328,
+              "ms_after_last_prerequisite": 1503
+            },
+            "clap_derive": {
+              "start_ms": 7408,
+              "end_ms": 8260,
+              "ms_after_last_prerequisite": 80
+            },
+            "clap_builder": {
+              "start_ms": 7423,
+              "end_ms": 9002,
+              "ms_after_last_prerequisite": 2232
+            },
+            "diff": {
+              "start_ms": 9567,
+              "end_ms": 9696,
+              "ms_after_last_prerequisite": 5837
+            }
+          }
+        },
+        "Dagger scheduling experiment": {
+          "seconds": 13.171,
+          "targets": {
+            "Unit tests": [
+              9.697,
+              10.874
+            ],
+            "Executable": [
+              9.676,
+              10.901
+            ],
+            "Integration tests": [
+              11.1,
+              11.627
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.762,
+          "last_compile": 11.627,
+          "test_interval": [
+            11.826,
+            12.638
+          ],
+          "compiler_span_ms": 7865,
+          "critical_path_ms_if_free_dispatch": 5368,
+          "launches": {
+            "diff": {
+              "start_ms": 3762,
+              "end_ms": 3935,
+              "ms_after_last_prerequisite": 0
+            },
+            "rustix": {
+              "start_ms": 3775,
+              "end_ms": 5276,
+              "ms_after_last_prerequisite": 13
+            },
+            "syn": {
+              "start_ms": 3777,
+              "end_ms": 6190,
+              "ms_after_last_prerequisite": 15
+            },
+            "terminal_size": {
+              "start_ms": 6261,
+              "end_ms": 6340,
+              "ms_after_last_prerequisite": 985
+            },
+            "clap_derive": {
+              "start_ms": 6298,
+              "end_ms": 7176,
+              "ms_after_last_prerequisite": 108
+            },
+            "clap_builder": {
+              "start_ms": 7244,
+              "end_ms": 8742,
+              "ms_after_last_prerequisite": 904
+            }
+          }
+        }
+      }
+    },
+    {
+      "round": 1,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.696649865247309,
+          "targets": {
+            "Integration tests": [
+              3.68,
+              4.24
+            ],
+            "Executable": [
+              3.68,
+              4.91
+            ],
+            "Unit tests": [
+              3.68,
+              4.9
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "test_counts": [
+            170,
+            126
+          ],
+          "ordinary_rust_compiles": 18,
+          "targets_ready": 4.91,
+          "cargo_timings_sha256": "fbb9f235d7559269e8ae8247fd097643e9c524114bd329e5bd998850234b31d6"
+        },
+        "Dagger scheduling experiment": {
+          "seconds": 13.602,
+          "targets": {
+            "Executable": [
+              9.934,
+              11.201
+            ],
+            "Unit tests": [
+              9.96,
+              11.214
+            ],
+            "Integration tests": [
+              11.552,
+              12.099
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.754,
+          "last_compile": 12.099,
+          "test_interval": [
+            12.317,
+            13.132
+          ],
+          "compiler_span_ms": 8345,
+          "critical_path_ms_if_free_dispatch": 5375,
+          "launches": {
+            "diff": {
+              "start_ms": 3754,
+              "end_ms": 3912,
+              "ms_after_last_prerequisite": 0
+            },
+            "rustix": {
+              "start_ms": 3766,
+              "end_ms": 5214,
+              "ms_after_last_prerequisite": 12
+            },
+            "syn": {
+              "start_ms": 3770,
+              "end_ms": 6112,
+              "ms_after_last_prerequisite": 16
+            },
+            "terminal_size": {
+              "start_ms": 6287,
+              "end_ms": 6358,
+              "ms_after_last_prerequisite": 1073
+            },
+            "clap_derive": {
+              "start_ms": 6327,
+              "end_ms": 7158,
+              "ms_after_last_prerequisite": 215
+            },
+            "clap_builder": {
+              "start_ms": 7248,
+              "end_ms": 8939,
+              "ms_after_last_prerequisite": 890
+            }
+          }
+        },
+        "Dagger": {
+          "seconds": 15.106,
+          "targets": {
+            "Executable": [
+              10.695,
+              11.766
+            ],
+            "Unit tests": [
+              11.966,
+              13.021
+            ],
+            "Integration tests": [
+              13.21,
+              13.727
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 4.412,
+          "last_compile": 13.727,
+          "test_interval": [
+            13.839,
+            14.616
+          ],
+          "compiler_span_ms": 9315,
+          "critical_path_ms_if_free_dispatch": 4906,
+          "launches": {
+            "rustix": {
+              "start_ms": 4416,
+              "end_ms": 5731,
+              "ms_after_last_prerequisite": 4
+            },
+            "terminal_size": {
+              "start_ms": 5796,
+              "end_ms": 5844,
+              "ms_after_last_prerequisite": 65
+            },
+            "syn": {
+              "start_ms": 5899,
+              "end_ms": 8012,
+              "ms_after_last_prerequisite": 1487
+            },
+            "clap_derive": {
+              "start_ms": 8087,
+              "end_ms": 8936,
+              "ms_after_last_prerequisite": 75
+            },
+            "clap_builder": {
+              "start_ms": 8102,
+              "end_ms": 9666,
+              "ms_after_last_prerequisite": 2258
+            },
+            "diff": {
+              "start_ms": 10212,
+              "end_ms": 10383,
+              "ms_after_last_prerequisite": 5800
+            }
+          }
+        }
+      }
+    },
+    {
+      "round": 2,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.784292027819902,
+          "targets": {
+            "Integration tests": [
+              3.79,
+              4.32
+            ],
+            "Executable": [
+              3.79,
+              4.99
+            ],
+            "Unit tests": [
+              3.79,
+              4.93
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "test_counts": [
+            170,
+            126
+          ],
+          "ordinary_rust_compiles": 18,
+          "targets_ready": 4.98,
+          "cargo_timings_sha256": "9278c2d4713af49518b005b21dd686c581a6b4f7ef35b90b444a2c9886ea3d19"
+        },
+        "Dagger": {
+          "seconds": 14.837,
+          "targets": {
+            "Executable": [
+              10.36,
+              11.45
+            ],
+            "Unit tests": [
+              11.633,
+              12.667
+            ],
+            "Integration tests": [
+              12.869,
+              13.391
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 4.009,
+          "last_compile": 13.391,
+          "test_interval": [
+            13.502,
+            14.374
+          ],
+          "compiler_span_ms": 9382,
+          "critical_path_ms_if_free_dispatch": 4955,
+          "launches": {
+            "rustix": {
+              "start_ms": 4014,
+              "end_ms": 5332,
+              "ms_after_last_prerequisite": 5
+            },
+            "terminal_size": {
+              "start_ms": 5399,
+              "end_ms": 5447,
+              "ms_after_last_prerequisite": 67
+            },
+            "syn": {
+              "start_ms": 5490,
+              "end_ms": 7611,
+              "ms_after_last_prerequisite": 1481
+            },
+            "clap_derive": {
+              "start_ms": 7688,
+              "end_ms": 8559,
+              "ms_after_last_prerequisite": 77
+            },
+            "clap_builder": {
+              "start_ms": 7713,
+              "end_ms": 9311,
+              "ms_after_last_prerequisite": 2266
+            },
+            "diff": {
+              "start_ms": 9887,
+              "end_ms": 10021,
+              "ms_after_last_prerequisite": 5878
+            }
+          }
+        },
+        "Dagger scheduling experiment": {
+          "seconds": 13.021,
+          "targets": {
+            "Unit tests": [
+              9.629,
+              10.79
+            ],
+            "Executable": [
+              9.638,
+              10.857
+            ],
+            "Integration tests": [
+              11.081,
+              11.617
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.945,
+          "last_compile": 11.617,
+          "test_interval": [
+            11.804,
+            12.597
+          ],
+          "compiler_span_ms": 7672,
+          "critical_path_ms_if_free_dispatch": 5188,
+          "launches": {
+            "diff": {
+              "start_ms": 3947,
+              "end_ms": 4118,
+              "ms_after_last_prerequisite": 2
+            },
+            "rustix": {
+              "start_ms": 3954,
+              "end_ms": 5398,
+              "ms_after_last_prerequisite": 9
+            },
+            "syn": {
+              "start_ms": 3962,
+              "end_ms": 6258,
+              "ms_after_last_prerequisite": 17
+            },
+            "terminal_size": {
+              "start_ms": 6343,
+              "end_ms": 6403,
+              "ms_after_last_prerequisite": 945
+            },
+            "clap_derive": {
+              "start_ms": 6370,
+              "end_ms": 7191,
+              "ms_after_last_prerequisite": 112
+            },
+            "clap_builder": {
+              "start_ms": 7256,
+              "end_ms": 8734,
+              "ms_after_last_prerequisite": 853
+            }
+          }
+        }
+      }
+    }
+  ]
+}
