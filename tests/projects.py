@@ -51,7 +51,7 @@ def executed(log):
             else:
                 result["cargo"].add(parts[1])
         elif parts[1] == "/w/plan.sh":
-            result["plans"].add(" ".join(parts[2:4]))
+            result["plans"].add(f"{parts[2]} {parts[4]}")
         elif parts[1] == "/w/run.sh":
             result["test"].add(parts[2])
         elif parts[1] == "/w/unit.sh":

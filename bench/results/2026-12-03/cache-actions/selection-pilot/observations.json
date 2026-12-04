@@ -1,0 +1,109 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "dagger check test",
+    "seconds": 56.57145127700642,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1,
+      "plan": 2,
+      "unit": 61,
+      "run": 23
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "comparison check test",
+    "seconds": 26.212655218783766,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 2,
+      "plan": 2,
+      "unit": 27,
+      "run": 23
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "cargo incremental",
+    "seconds": 18.599711704067886,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "comparison check test",
+    "seconds": 18.49565061694011,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1,
+      "plan": 2,
+      "unit": 11,
+      "run": 2
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "dagger check test",
+    "seconds": 31.222851602826267,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 2,
+      "plan": 1,
+      "unit": 13,
+      "run": 2
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "cargo incremental",
+    "seconds": 0.9426334328018129,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "dagger check test",
+    "seconds": 0.8572060698643327,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "comparison check test",
+    "seconds": 0.7549709319137037,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "cargo incremental",
+    "seconds": 0.9444702081382275,
+    "exit_code": 0,
+    "ok": true
+  }
+]

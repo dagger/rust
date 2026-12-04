@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the local edit benchmarks in a saved summary as an SVG."""
+"""Render local edit and package-selection benchmarks from saved observations."""
 import argparse
 from html import escape
 import json
@@ -15,9 +15,13 @@ ROWS = [
     ("Run Clippy after a code edit", "clippy: after top edit", "dagger check clippy"),
     ("Check formatting after a code edit", "fmt: after top edit", "dagger check fmt"),
     ("Test the workspace after a code edit", "tests: after top edit", "dagger check test"),
-    ("Switch from workspace tests to one package", "tests: one package", "dagger check test"),
-    ("See a failing assertion", "feedback: failing test", "dagger check test"),
+    ("Edit the top crate and test one package", "tests: one package", "dagger check test"),
+    ("Run tests after introducing a failing assertion", "feedback: failing test", "dagger check test"),
     ("Verify the repaired assertion", "feedback: repaired test", "dagger check test"),
+]
+SWITCH_ROWS = [
+    ("Switch from workspace tests to the application", "switch to one package"),
+    ("Test the application again", "same package again"),
 ]
 
 
@@ -26,7 +30,13 @@ def timing(cells, tool):
     return None if not cell or cell["failures"] else cell["median"]
 
 
-def render(summary):
+def switch_rows(summary, tools):
+    scenarios = summary["results"]["ripgrep"]
+    return [(name, [timing(scenarios[scenario], tool) for tool in tools], "")
+            for name, scenario in SWITCH_ROWS]
+
+
+def render(summary, switch=None, trace=None, paired=None, engine_traces=()):
     projects = summary["results"]
     sections = []
     for project, scenarios in projects.items():
@@ -42,59 +52,146 @@ def render(summary):
                 if any(max(values) - min(values) >= 3 for values in samples):
                     values = [" / ".join(f"{v:.2f}" for v in series) for series in samples]
                     spread = f"All runs in seconds     Dagger  {values[0]}     ·     Cargo  {values[1]}"
-            rows.append((label, dagger, cargo, spread))
+            delta = None if dagger is None or cargo is None else f"{dagger - cargo:+.2f} s"
+            rows.append((label, [dagger, cargo, delta], spread))
         sections.append((project, rows))
 
-    width = 980
-    height = 142 + sum(66 + sum(55 if spread else 34 for *_, spread in rows) for _, rows in sections) + 52
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-labelledby="title desc" '
-           'font-family="system-ui, sans-serif" fill="#14212b">',
-           '<title id="title">Local feedback after an edit</title>',
-           '<desc id="desc">Wall-clock seconds per command with warm local caches. Missing or invalid samples appear as a dash.</desc>',
+    svg = ['<title id="title">Local Rust feedback</title>',
+           '<desc id="desc">Command times with warm caches for edits and switches between package selections.</desc>',
            '<rect width="100%" height="100%" fill="white"/>']
 
     def label(x, y, words, *, size=15, weight=400, end=False, color="#14212b"):
         svg.append(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" '
                    f'text-anchor="{"end" if end else "start"}" fill="{color}">{escape(words)}</text>')
 
-    label(32, 49, "Local feedback after an edit", size=31, weight=700)
-    label(32, 80, "Edits are in the Rust project. Both tools keep their build results. Times cover the whole command.", size=17)
+    def table(y, columns, rows):
+        for x, title in columns:
+            label(x, y, title, weight=600, end=True)
+        y += 10
+        for i, (action, values, detail) in enumerate(rows):
+            row_height = 55 if detail else 34
+            if i % 2 == 0:
+                svg.append(f'<rect x="24" y="{y}" width="932" height="{row_height}" rx="4" fill="#f0f4f6"/>')
+            label(35, y + 23, action)
+            for (x, _), value in zip(columns, values):
+                seconds = f"{value:.2f} s" if isinstance(value, (int, float)) else value
+                label(x, y + 23, seconds if seconds is not None else "—", end=True)
+            if detail:
+                label(35, y + 44, detail, size=14, color="#526370")
+            y += row_height
+        return y
+
+    label(32, 49, "Local Rust feedback", size=31, weight=700)
+    label(32, 80, "Both tools keep their caches between commands. Timings cover each command through exit.", size=17)
     rounds = summary["rounds"]
     cohort = "One round on a shared host" if rounds == 1 else f"Medians of {rounds} rounds on one shared host"
     version = summary["engine_image"].rsplit(":", 1)[-1]
     rust = summary["rust_image"].split("@")[0].rsplit(":", 1)[-1]
     label(32, 109, f'{summary["date"]}  ·  {cohort}  ·  Dagger {version}  ·  Rust {rust}', color="#526370")
-    y = 142
+    y = 147
     for project, rows in sections:
-        label(32, y + 5, project, size=21, weight=700)
-        y += 38
-        for x, title in ((559, "Dagger"), (718, "Cargo"), (942, "Dagger − Cargo")):
-            label(x, y, title, weight=600, end=True)
-        y += 10
-        for i, (action, dagger, cargo, spread) in enumerate(rows):
-            row_height = 55 if spread else 34
-            if i % 2 == 0:
-                svg.append(f'<rect x="24" y="{y}" width="932" height="{row_height}" rx="4" fill="#f0f4f6"/>')
-            label(35, y + 23, action)
-            for x, value in ((559, dagger), (718, cargo)):
-                label(x, y + 23, "—" if value is None else f"{value:.2f} s", end=True)
-            delta = "—" if dagger is None or cargo is None else f"{dagger - cargo:+.2f} s"
-            label(942, y + 23, delta, end=True, weight=600)
-            if spread:
-                label(35, y + 44, spread, size=14, color="#526370")
-            y += row_height
+        label(32, y, f"{project} after an edit", size=21, weight=700)
+        y = table(y + 33, [(559, "Dagger"), (718, "Cargo"), (942, "Dagger − Cargo")], rows) + 24
+
+    if switch or trace:
+        label(32, y + 18, "Switching test scope without editing ripgrep", size=21, weight=700)
+        y += 44
+    if switch:
+        label(32, y, f'{switch["date"]}  ·  Median of {switch["rounds"]} rounds on one shared host', color="#526370")
+        rows = switch_rows(switch, ["dagger check test", "cargo incremental"])
+        y = table(y + 29, [(559, "Dagger"), (942, "Local Cargo")], rows) + 30
+    if trace:
+        traced, diagnosis = trace
+        label(32, y, f'{traced["date"]}  ·  One round with detailed Dagger tracing', color="#526370")
+        rows = switch_rows(traced, ["dagger check test", "dagger fallback check test", "cargo incremental"])
+        y = table(y + 29, [(559, "Dagger"), (750, "Cargo inside Dagger"), (942, "Local Cargo")], rows) + 28
+
+        switch_time = rows[0][1][0]
+        spans = diagnosis["engine_spans_seconds"]
+        if switch_time is None:
+            raise ValueError("The traced package switch needs a passing Dagger observation")
+        label(32, y, f"Inside the {switch_time:.2f} s Dagger run", size=17, weight=700)
+        stages = [
+            ("Prepare dependencies", f'{spans["dependency_preparation"]:.1f} s'),
+            ("Plan the build twice", f'{spans["partial_plan"] + spans["full_plan"]:.1f} s'),
+            (f'Prepare {diagnosis["compiler_steps"]} compiler targets', f'{spans["prepare_test_binaries"]:.1f} s'),
+            ("Run both test programs", f'{spans["unit_test"]:.1f} s and {spans["integration_test"]:.1f} s'),
+        ]
+        for i, (title, seconds) in enumerate(stages):
+            x = 32 + i * 232
+            label(x, y + 30, title, size=14, color="#526370")
+            label(x, y + 55, seconds, size=17, weight=600)
+        label(32, y + 83, "Timings are measured inside the engine. Some steps overlap.", size=14, color="#526370")
+        y += 93
+
+    if paired:
+        label(32, y + 18, "Cache experiment on the same ripgrep checkout", size=21, weight=700)
+        y += 44
+        label(32, y, f'{paired["rounds"]} paired rounds on one host. The first row starts with empty build caches.',
+              color="#526370")
+        scenarios = paired["results"]["ripgrep"]
+        tools = ("comparison check test", "dagger check test", "cargo incremental")
+        rows = [("Workspace tests from empty caches",
+                 [timing(scenarios["warm workspace tests"], tool) for tool in tools], "")]
+        rows += switch_rows(paired, tools)
+        y = table(y + 28, [(559, "Saved module"), (750, "Cache experiment"), (942, "Local Cargo")], rows) + 25
+
+    if engine_traces:
+        colors = {"Cargo planning": "#526f9c", "HEAD compiles": "#ab5a27",
+                  "Compiles": "#287a86", "Tests": "#4f804c", "Setup": "#798994"}
+        label(32, y + 18, "Where these earlier runs spent their time", size=21, weight=700)
+        y += 45
+        for column, (phase, color) in enumerate(colors.items()):
+            x = 32 + 184 * column
+            svg.append(f'<rect x="{x}" y="{y - 11}" width="13" height="13" rx="2" fill="{color}"/>')
+            label(x + 20, y, phase, size=14)
+        y += 35
+        for case in engine_traces:
+            label(32, y, f'{case["project"]} · {case["scenario"]}', size=17, weight=600)
+            y += 24
+            scale = 678 / max(row["seconds"] for row in case["rows"])
+            for index, row in enumerate(case["rows"]):
+                label(32, y + 17, ("Candidate" if index == 0 else "Saved module"), size=14)
+                svg.append(f'<rect x="178" y="{y}" width="{row["seconds"] * scale:.2f}" height="25" rx="3" fill="#f0f4f6"/>')
+                for lane, (phase, color) in enumerate(colors.items()):
+                    windows = row["phases"].get(phase, [])
+                    for start, finish in windows:
+                        x = 178 + start * scale
+                        width = max(1, (finish - start) * scale)
+                        svg.append(f'<rect x="{x:.2f}" y="{y + 5 * lane}" width="{width:.2f}" '
+                                   f'height="4" fill="{color}"><title>{phase} {start:.2f}–{finish:.2f} s</title></rect>')
+                label(942, y + 17, f'{row["seconds"]:.2f} s', weight=600, end=True)
+                counts = " · ".join(f"{len(windows)} {phase.lower()}" for phase, windows in row["phases"].items())
+                label(178, y + 43, counts, size=13, color="#526370")
+                y += 53
+            y += 25
+        label(32, y, "Bars show actual container executions. The two runs in each example share a time scale.",
+              size=14, color="#526370")
         y += 18
-    label(32, y + 23, "A positive difference means a longer wait with Dagger. A dash means a comparable timing is unavailable.",
-          size=14, color="#526370")
-    svg.append("</svg>")
-    return "\n".join(svg) + "\n"
+
+    if any(value is None for _, rows in sections for _, values, _ in rows for value in values):
+        label(32, y + 10, "A dash means a comparable timing is unavailable.", size=14, color="#526370")
+        y += 16
+    header = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 {y + 12}" role="img" '
+              'aria-labelledby="title desc" font-family="system-ui, sans-serif" fill="#14212b">')
+    return "\n".join([header, *svg, "</svg>"]) + "\n"
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path)
     parser.add_argument("output", type=Path, help="SVG file or directory")
+    parser.add_argument("--switch-summary", type=Path, help="summary of the no-edit package switch benchmark")
+    parser.add_argument("--switch-trace", type=Path, help="directory holding the traced switch summary and diagnostics")
+    parser.add_argument("--paired-switch", type=Path, help="summary from the paired cache experiment")
+    parser.add_argument("--engine-trace", type=Path, action="append", default=[], help="JSON from trace_compare.py")
     args = parser.parse_args()
     target = args.output if args.output.suffix == ".svg" else args.output / "benchmark.svg"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render(json.loads(args.summary.read_text())))
+    switch = json.loads(args.switch_summary.read_text()) if args.switch_summary else None
+    trace = None
+    if args.switch_trace:
+        trace = [json.loads((args.switch_trace / file).read_text()) for file in ("summary.json", "diagnostics.json")]
+    paired = json.loads(args.paired_switch.read_text()) if args.paired_switch else None
+    engine_traces = [case for file in args.engine_trace for case in json.loads(file.read_text())]
+    target.write_text(render(json.loads(args.summary.read_text()), switch, trace, paired, engine_traces))

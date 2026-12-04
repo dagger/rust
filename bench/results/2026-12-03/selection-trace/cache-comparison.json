@@ -1,0 +1,669 @@
+{
+  "project": "ripgrep",
+  "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+  "dagger": "v1.0.0-beta.31",
+  "rust": "1.100.1",
+  "workload": "One additional replay. The source tree and its HEAD commit stay the same. Run the workspace tests, select the application package, then repeat that package selection.",
+  "whole_command_seconds": {
+    "workspace": 43.4,
+    "switch": 28.6,
+    "repeat": 1.1
+  },
+  "wcprof_exec_run_counts": {
+    "switch": 18,
+    "repeat": 0
+  },
+  "new_exec_cache_entries": [
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--no-run",
+        "--locked",
+        "--package",
+        "ripgrep"
+      ],
+      "recipe": "xxh3:f18d07dd6464377a",
+      "container_input": "xxh3:019039e3999aa2e3"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/plan.sh",
+        "test",
+        "no-doctests",
+        "partial",
+        "test",
+        "--no-run",
+        "--locked",
+        "--package",
+        "ripgrep"
+      ],
+      "recipe": "xxh3:634eee70dcc11776",
+      "container_input": "xxh3:3918d7ff25dddb8e"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/plan.sh",
+        "test",
+        "no-doctests",
+        "full",
+        "test",
+        "--no-run",
+        "--locked",
+        "--package",
+        "ripgrep"
+      ],
+      "recipe": "xxh3:09f99138401a3e0c",
+      "container_input": "xxh3:8b7063b46e241feb"
+    },
+    {
+      "command": [
+        "sh",
+        "-c",
+        "tar -xf /view/plan.tar -C / && find /src -type f -name '*.rs' -delete"
+      ],
+      "recipe": "xxh3:420b0d8608f9e8f5",
+      "container_input": "xxh3:a65500d4ac346ebf"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/grep_matcher-ee56ad7703d76749.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/matcher",
+        "/src/crates/matcher"
+      ],
+      "recipe": "xxh3:11afb92d86404b6b",
+      "container_input": "xxh3:db1c751f266b2140"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/globset-697c8522f6de3484.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/globset",
+        "/src/crates/globset"
+      ],
+      "recipe": "xxh3:26bf005946aa3efd",
+      "container_input": "xxh3:cd93b60ad7557fb8"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/grep_regex-5be4cde1046764ad.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/regex",
+        "/src/crates/regex",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out"
+      ],
+      "recipe": "xxh3:aadbf61de71a7426",
+      "container_input": "xxh3:5591ff4d9ffee51b"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/grep_cli-544d40a68b927428.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/cli",
+        "/src/crates/cli",
+        "/t/debug/build/globset/697c8522f6de3484/out"
+      ],
+      "recipe": "xxh3:d2e1bc3ec54cec1a",
+      "container_input": "xxh3:b4a61fe5809e2bcd"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/grep_searcher-eb4edc690bfde61c.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/searcher",
+        "/src/crates/searcher",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out"
+      ],
+      "recipe": "xxh3:0f0ada24dc86f8be",
+      "container_input": "xxh3:976fa6d7112677f5"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/ignore-3a5a00f9d5cc535c.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/ignore",
+        "/src/crates/ignore",
+        "/t/debug/build/globset/697c8522f6de3484/out"
+      ],
+      "recipe": "xxh3:e9c827dbcfacd228",
+      "container_input": "xxh3:e592d14564ee95fb"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/grep_printer-169141221869af80.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/printer",
+        "/src/crates/printer",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out"
+      ],
+      "recipe": "xxh3:a804073818a49e29",
+      "container_input": "xxh3:0754b6a5560adc13"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/grep-7003f707ec26fdf3.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src/crates/grep",
+        "/src/crates/grep",
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out"
+      ],
+      "recipe": "xxh3:f3152e56907b0605",
+      "container_input": "xxh3:05cafb6e83ea9979"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/rg-af77f2eaacfbd415.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src",
+        "/src",
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "recipe": "xxh3:cc6174f80229f81e",
+      "container_input": "xxh3:957a0575e880285c"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/rg-828d34cda503080d.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src",
+        "/src",
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "recipe": "xxh3:31622f87c4efbdb3",
+      "container_input": "xxh3:957a0575e880285c"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/unit.sh",
+        "/rec/test/integration-e77ebd94e20ecba7.sh",
+        "tolerant",
+        "1",
+        "1",
+        "/src",
+        "/src",
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out",
+        "/t/debug/build/ripgrep/828d34cda503080d/out"
+      ],
+      "recipe": "xxh3:87fedda48a8a7924",
+      "container_input": "xxh3:24b411578c85741c"
+    },
+    {
+      "command": [
+        "sh",
+        "/w/report.sh",
+        "0"
+      ],
+      "recipe": "xxh3:7bbd15fa3d0e2fdc",
+      "container_input": "xxh3:d04de2b8b89d4c98"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/run.sh",
+        "ripgrep",
+        "test",
+        "/rec/test/rg-af77f2eaacfbd415.sh",
+        "/t/debug/build/ripgrep/af77f2eaacfbd415/out",
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "recipe": "xxh3:83d6cb3bee331ef2",
+      "container_input": "xxh3:dd88136425ed64d5"
+    },
+    {
+      "command": [
+        "bash",
+        "/w/run.sh",
+        "ripgrep",
+        "test",
+        "/rec/test/integration-e77ebd94e20ecba7.sh",
+        "/t/debug/build/ripgrep/e77ebd94e20ecba7/out",
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out",
+        "/t/debug/build/ripgrep/828d34cda503080d/out"
+      ],
+      "recipe": "xxh3:0e4f8dca06f8dc99",
+      "container_input": "xxh3:b7a6d6346b78a60e"
+    }
+  ],
+  "observed_registry_inputs": {
+    "files_compared": 51,
+    "files_with_different_bytes": 0
+  },
+  "units": [
+    {
+      "package": "globset",
+      "crate": "globset",
+      "kind": "lib",
+      "script": "globset-697c8522f6de3484.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [],
+      "selected_dependency_dirs": [],
+      "changed_dependency_files": [],
+      "dependency_files": 10,
+      "changed_outputs": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "grep-cli",
+      "crate": "grep_cli",
+      "kind": "lib",
+      "script": "grep_cli-544d40a68b927428.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib"
+      ],
+      "dependency_files": 17,
+      "changed_outputs": [
+        "/t/debug/build/grep-cli/544d40a68b927428/out/libgrep_cli-544d40a68b927428.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "grep-matcher",
+      "crate": "grep_matcher",
+      "kind": "lib",
+      "script": "grep_matcher-ee56ad7703d76749.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [],
+      "selected_dependency_dirs": [],
+      "changed_dependency_files": [],
+      "dependency_files": 1,
+      "changed_outputs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "grep-regex",
+      "crate": "grep_regex",
+      "kind": "lib",
+      "script": "grep_regex-5be4cde1046764ad.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib"
+      ],
+      "dependency_files": 13,
+      "changed_outputs": [
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out/libgrep_regex-5be4cde1046764ad.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "grep-searcher",
+      "crate": "grep_searcher",
+      "kind": "lib",
+      "script": "grep_searcher-eb4edc690bfde61c.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib"
+      ],
+      "dependency_files": 21,
+      "changed_outputs": [
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out/libgrep_searcher-eb4edc690bfde61c.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "ignore",
+      "crate": "ignore",
+      "kind": "lib",
+      "script": "ignore-3a5a00f9d5cc535c.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib"
+      ],
+      "dependency_files": 23,
+      "changed_outputs": [
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out/libignore-3a5a00f9d5cc535c.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "grep-printer",
+      "crate": "grep_printer",
+      "kind": "lib",
+      "script": "grep_printer-169141221869af80.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out/libgrep_searcher-eb4edc690bfde61c.rlib"
+      ],
+      "dependency_files": 37,
+      "changed_outputs": [
+        "/t/debug/build/grep-printer/169141221869af80/out/libgrep_printer-169141221869af80.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "grep",
+      "crate": "grep",
+      "kind": "lib",
+      "script": "grep-7003f707ec26fdf3.sh",
+      "command_unchanged": false,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [
+        "CARGO_PRIMARY_PACKAGE"
+      ],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib",
+        "/t/debug/build/grep-cli/544d40a68b927428/out/libgrep_cli-544d40a68b927428.rlib",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib",
+        "/t/debug/build/grep-printer/169141221869af80/out/libgrep_printer-169141221869af80.rlib",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out/libgrep_regex-5be4cde1046764ad.rlib",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out/libgrep_searcher-eb4edc690bfde61c.rlib"
+      ],
+      "dependency_files": 52,
+      "changed_outputs": [
+        "/t/debug/build/grep/7003f707ec26fdf3/out/libgrep-7003f707ec26fdf3.rlib"
+      ],
+      "output_files": 3
+    },
+    {
+      "package": "ripgrep",
+      "crate": "rg",
+      "kind": "lib",
+      "script": "rg-828d34cda503080d.sh",
+      "command_unchanged": true,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib",
+        "/t/debug/build/grep-cli/544d40a68b927428/out/libgrep_cli-544d40a68b927428.rlib",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib",
+        "/t/debug/build/grep-printer/169141221869af80/out/libgrep_printer-169141221869af80.rlib",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out/libgrep_regex-5be4cde1046764ad.rlib",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out/libgrep_searcher-eb4edc690bfde61c.rlib",
+        "/t/debug/build/grep/7003f707ec26fdf3/out/libgrep-7003f707ec26fdf3.rlib",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out/libignore-3a5a00f9d5cc535c.rlib"
+      ],
+      "dependency_files": 71,
+      "changed_outputs": [],
+      "output_files": 2
+    },
+    {
+      "package": "ripgrep",
+      "crate": "rg",
+      "kind": "test",
+      "script": "rg-af77f2eaacfbd415.sh",
+      "command_unchanged": true,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib",
+        "/t/debug/build/grep-cli/544d40a68b927428/out/libgrep_cli-544d40a68b927428.rlib",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib",
+        "/t/debug/build/grep-printer/169141221869af80/out/libgrep_printer-169141221869af80.rlib",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out/libgrep_regex-5be4cde1046764ad.rlib",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out/libgrep_searcher-eb4edc690bfde61c.rlib",
+        "/t/debug/build/grep/7003f707ec26fdf3/out/libgrep-7003f707ec26fdf3.rlib",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out/libignore-3a5a00f9d5cc535c.rlib"
+      ],
+      "dependency_files": 72,
+      "changed_outputs": [],
+      "output_files": 2
+    },
+    {
+      "package": "ripgrep",
+      "crate": "integration",
+      "kind": "test",
+      "script": "integration-e77ebd94e20ecba7.sh",
+      "command_unchanged": true,
+      "compiler_argv_unchanged": true,
+      "changed_environment": [],
+      "workspace_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out",
+        "/t/debug/build/ripgrep/828d34cda503080d/out"
+      ],
+      "selected_dependency_dirs": [
+        "/t/debug/build/globset/697c8522f6de3484/out",
+        "/t/debug/build/grep/7003f707ec26fdf3/out",
+        "/t/debug/build/grep-cli/544d40a68b927428/out",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out",
+        "/t/debug/build/grep-printer/169141221869af80/out",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out",
+        "/t/debug/build/ripgrep/828d34cda503080d/out"
+      ],
+      "changed_dependency_files": [
+        "/t/debug/build/globset/697c8522f6de3484/out/libglobset-697c8522f6de3484.rlib",
+        "/t/debug/build/grep-cli/544d40a68b927428/out/libgrep_cli-544d40a68b927428.rlib",
+        "/t/debug/build/grep-matcher/ee56ad7703d76749/out/libgrep_matcher-ee56ad7703d76749.rlib",
+        "/t/debug/build/grep-printer/169141221869af80/out/libgrep_printer-169141221869af80.rlib",
+        "/t/debug/build/grep-regex/5be4cde1046764ad/out/libgrep_regex-5be4cde1046764ad.rlib",
+        "/t/debug/build/grep-searcher/eb4edc690bfde61c/out/libgrep_searcher-eb4edc690bfde61c.rlib",
+        "/t/debug/build/grep/7003f707ec26fdf3/out/libgrep-7003f707ec26fdf3.rlib",
+        "/t/debug/build/ignore/3a5a00f9d5cc535c/out/libignore-3a5a00f9d5cc535c.rlib"
+      ],
+      "dependency_files": 77,
+      "changed_outputs": [],
+      "output_files": 2
+    }
+  ],
+  "globset_archive_member_probe": {
+    "separate_archive_export": true,
+    "object_files": 130,
+    "matching_object_payloads": 130,
+    "object_member_names_changed": 130
+  },
+  "nonincremental_probe": {
+    "units_compared": 11,
+    "commands_with_identical_environment_and_arguments": 3,
+    "units_with_different_dependency_bytes": 0,
+    "units_with_different_output_bytes": 0,
+    "new_candidates_for_content_keyed_reuse": [
+      "rg-828d34cda503080d.sh",
+      "rg-af77f2eaacfbd415.sh",
+      "integration-e77ebd94e20ecba7.sh"
+    ]
+  }
+}

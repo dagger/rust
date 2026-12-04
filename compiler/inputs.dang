@@ -1,0 +1,107 @@
+type ArtifactFile {
+  path: String!
+  name: String!
+}
+
+type ArtifactInput {
+  output: String!
+  path: String!
+  name: String!
+}
+
+# One recorded compiler invocation, as plan.py indexes it.
+type RustUnit {
+  """Crate name as rustc sees it."""
+  name: String!
+  """Name of the Cargo package the unit belongs to."""
+  package: String!
+  """Path of the recorded command in the plan."""
+  script: String!
+  """Package directory (CARGO_MANIFEST_DIR)."""
+  dir: String!
+  """Output directory of the unit; empty for doctests."""
+  out: String!
+  """lib (any crate that is not a test), test or doctest."""
+  kind: String!
+  """Output directories of the units this one reads."""
+  deps: [String!]!
+  """Dependency files read by the compiler."""
+  inputs: [ArtifactInput!]!
+  """File names produced by the compiler."""
+  files: [String!]!
+  """Helper binaries at the location Cargo publishes them."""
+  helpers: [ArtifactInput!]!
+  """Archive of this command's generated inputs and external sources."""
+  view: String!
+  """Recorded Cargo invocation of the test executable."""
+  runner: String!
+  executable: String!
+  """Dynamic libraries visible at runtime."""
+  runtime: [ArtifactInput!]!
+  runtimeView: String!
+  runtimeTmp: String!
+  """Units at the same dependency depth can prepare their inputs in parallel."""
+  wave: Int!
+  """Artifacts Cargo publishes."""
+  finals: [ArtifactFile!]!
+  """
+  A registry or Git crate.
+  """
+  external: Boolean!
+  """This invocation runs the Clippy driver."""
+  clippy: Boolean!
+}
+
+type RustPlan {
+  """False when the toolchain gives units no output directory of their own."""
+  supported: Boolean!
+  """The units, each after the units it depends on."""
+  units: [RustUnit!]!
+}
+
+type CompilerInput {
+  let directory: Directory!
+  let name: String!
+  let path: String!
+  let deferred: String!
+
+  # If a producer is waiting for an outside source, carry its marker at the
+  # expected path so its consumers wait too.
+  let mount: {{path: String!, file: File!}}! {
+    {{path: path, file: directory.file(name).sync(keyByContent: true)}} rescue
+      {{path: deferred, file: directory.file(".outside").sync(keyByContent: true)}}
+  }
+}
+
+let mountInputs(from: Container!, inputs: [CompilerInput!]!): Container! {
+  inputs.{{mount}}.reduce(from) { mounted, input =>
+    mounted.withMountedFile(input.mount.path, input.mount.file)
+  }
+}
+
+type CompileJob {
+  let unit: RustUnit!
+  let from: Container!
+  let inputs: [CompilerInput!]!
+  let command: [String!]!
+  let seedSource: Container
+  let seedCommand: [String!]!
+  let edited: Boolean!
+
+  let compiled: Container! {
+    let build = mountInputs(from, inputs)
+    if (seedSource == null) {
+      build.withExec(command, disableDaggerInDagger: true, noInit: true)
+    } else {
+      let seed = mountInputs(seedSource!, inputs).withExec(seedCommand, disableDaggerInDagger: true, noInit: true)
+      if (edited) {
+        build.withMountedDirectory("/incr", seed.directory("/incr"))
+          .withExec(command, disableDaggerInDagger: true, noInit: true)
+      } else if (seed.file("/res/exit").contents == "0\n") {
+        seed
+      } else {
+        build.withExec(command, disableDaggerInDagger: true, noInit: true)
+      }
+    }
+  }
+}

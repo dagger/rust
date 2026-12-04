@@ -15,10 +15,11 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
+
+from trace_steps import trace_steps
 
 IMAGE = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
 
@@ -49,61 +50,14 @@ def trace(project, check, packages=()):
     log = args.output / f"{calls[0]:03}-{check}.log"
     with log.open("w") as out:
         selectors = [f"--rust-crate={name}" for name in packages]
-        code = subprocess.run([str(args.cli), "check", "--rust", f"--check={check}", *selectors, "--progress=plain", "-vvv"],
+        command = (["api", "call", "rust", "dev-artifacts", "sync"] if check == "dev-artifacts"
+                   else ["check", "--rust", f"--check={check}", *selectors])
+        code = subprocess.run([str(args.cli), "--progress=plain", "-vvv", *command],
                               cwd=project, env=env, stdout=out, stderr=subprocess.STDOUT, timeout=1800).returncode
     if code != 0:
         print("\n".join(log.read_text(errors="replace").splitlines()[-40:]), flush=True)
     assert code == 0, f"check {check} failed; see {log}"
-    # A step's call is printed on one line or, in a narrow terminal, with one
-    # argument per line: gather each span's lines before reading it.
-    text, status = {}, {}
-    for line in log.read_text(errors="replace").splitlines():
-        # Without a terminal the CLI may still colour its output.
-        line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line)
-        match = re.match(r"^\s*(?:┃\s*)?(\d+)\s*: (.*)", line)
-        if not match or "level=" in line:
-            continue
-        span, rest = match.groups()
-        text[span] = text.get(span, "") + " " + rest
-        finished = re.search(r"\b(DONE|CACHED|ERROR)\b", rest)
-        if finished:
-            status[span] = finished.group(1)
-    step = {}
-    for span, joined in text.items():
-        plain = re.sub(r'[\[\]",┆]', " ", joined)
-        named = re.search(r"/w/(plan|unit|run)\.sh\s+(\S+)?", plain)
-        # The dependency layer is Cargo itself, run over the stubs.
-        if not named and "withExec" in joined and re.search(r"\bcargo\s+(build|check|test|clippy)\b", plain) and "/w/" not in plain:
-            step[span] = ("deps", None, None)
-        if "withExec" in joined and re.search(r"\bcargo\s+fmt\b", plain):
-            step[span] = ("fmt", None, None)
-        if named and "withExec" in joined:
-            script, first = named.groups()
-            found = re.search(r"/rec/(\S+?)\.sh", plain)
-            unit = found.group(1) if found else None
-            step[span] = (script, first, unit)
-    # A trace without a single step of the module's would make every
-    # expectation of "nothing ran" pass for the wrong reason.
-    if not step:
-        lines = log.read_text(errors="replace").splitlines()
-        print(f"{len(lines)} lines, {len(text)} spans", flush=True)
-        print("\n".join(line[:200] for line in lines if "xec" in line or "/w/" in line)[:6000], flush=True)
-        raise AssertionError(f"check {check}: no step of the module in the trace; see {log}")
-    ran = {"layers": set(), "compiled": set(), "tested": set(), "targets": set()}
-    ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
-                              for span, call in text.items())
-    for span, (script, first, unit) in step.items():
-        if status.get(span) != "DONE":
-            continue
-        name = re.sub(r"-[0-9a-f]{16}$", "", (unit or "").rsplit("/", 1)[-1])
-        if script in ("deps", "plan", "fmt"):
-            ran["layers"].add(script)
-        elif script == "unit":
-            ran["compiled"].add(name)
-        elif script == "run":
-            ran["tested"].add(first)
-            ran["targets"].add((first, name))
-    return ran
+    return trace_steps(log)
 
 
 with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
@@ -158,10 +112,10 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("code in a crate others depend on (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), set(), {"a", "b", "app"}),
         ("a comment (b)", lambda: append("b/src/lib.rs", "// a note\n"), set(), {"b", "app"}),
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
-        ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b", "app"}),
-        ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b", "app"}),
-        ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, EVERY),
-        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"deps", "plan"}, EVERY),
+        ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
+        ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b"}),
+        ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
+        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"deps", "plan"}, {"c"}),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
         ("a file under target/", lambda: write("target/note.txt", "x\n"), set(), set()),
     ]
@@ -187,7 +141,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     TESTS = [
         ("nothing", lambda: None, set()),
         ("a test file (c)", lambda: append("c/tests/c_it.rs", "\n#[test]\nfn more() {}\n"), {"c"}),
-        ("code in a crate others depend on (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), {"a", "b", "app"}),
+        # The app's test harness never calls the new function, so its
+        # executable and runtime inputs can keep their cached result.
+        ("an unused function in a shared crate (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), {"a", "b"}),
     ]
     first = trace(project, "test")
     assert first["preparations"] == 1, ("expected one preparation for the workspace", first)
@@ -216,6 +172,26 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     git("checkout", "--quiet", "--", "c/tests/c_it.rs")
     print("PASS tests  switch between single packages and an overlapping pair after an edit", flush=True)
 
+    # The library is compiled without an incremental seed, so committing
+    # the already-built edit preserves its result too.
+    trace(project, "build")
+    append("c/src/lib.rs", "\npub fn committed_edit() {}\n")
+    changed = trace(project, "build")
+    git("add", "c/src/lib.rs")
+    git("commit", "--quiet", "-m", "save the already built change")
+    committed = trace(project, "build")
+    steady = trace(project, "build")
+    assert changed["compiled"] == {"c"} and not committed["compiled"], (changed, committed)
+    assert not committed["layers"] and not steady["compiled"], (committed, steady)
+    print("PASS build  committing an edit preserves unaffected compiler results", flush=True)
+
+    trace(project, "dev-artifacts")
+    append("app/src/main.rs", "\n#[allow(dead_code)]\nfn development_edit() {}\n")
+    development = trace(project, "dev-artifacts")
+    assert development["compiled"] == {"app"} and development["counts"]["unit"] == 1, development
+    git("checkout", "--quiet", "--", "app/src/main.rs")
+    print("PASS development build uses the seed produced by its previous build", flush=True)
+
     # An upgrade that changes only module documentation must keep the
     # toolchain, compiled crates and test results from the previous revision.
     config = project / "dagger.toml"
@@ -224,8 +200,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         local_module = Path(copy)
         for file in ("dagger-module.toml", "main.dang"):
             shutil.copy2(module / file, local_module / file)
-        for folder in ("compiler", "scripts"):
-            shutil.copytree(module / folder, local_module / folder)
+        shutil.copytree(module / "compiler", local_module / "compiler")
         config.write_text(original_config.replace(json.dumps(str(module)), json.dumps(copy)))
         trace(project, "test")
         with (local_module / "main.dang").open("a") as entry:

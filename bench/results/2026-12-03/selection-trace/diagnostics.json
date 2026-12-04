@@ -1,0 +1,16 @@
+{
+  "scenario": "Switch from workspace tests to the ripgrep application with no edit",
+  "ripgrep": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30",
+  "the_sample": "Replay, verbose CLI, round 0; timings are engine spans and may be nested or overlap.",
+  "engine_spans_seconds": {
+    "package_check": 22.9,
+    "dependency_preparation": 6.2,
+    "partial_plan": 1.1,
+    "full_plan": 1.0,
+    "prepare_test_binaries": 13.1,
+    "unit_test": 0.1,
+    "integration_test": 1.4
+  },
+  "compiler_steps": 11,
+  "test_programs": 2
+}

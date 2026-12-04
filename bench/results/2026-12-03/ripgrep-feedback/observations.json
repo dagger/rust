@@ -1,0 +1,515 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 12.843608022201806,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 5.275962345302105,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 9.433120715,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.8184038689360023,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 2.570526096969843,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.484413262,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 3.0202834019437432,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7167036291211843,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.043534835,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "dagger check test",
+    "seconds": 18.613284369930625,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "cargo incremental",
+    "seconds": 11.936478855,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "dagger check test",
+    "seconds": 15.65501624904573,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "cargo incremental",
+    "seconds": 0.949298829,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "dagger check test",
+    "seconds": 0.9165374250151217,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "cargo incremental",
+    "seconds": 0.944262274,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "failing assertion",
+    "tool": "dagger check test",
+    "seconds": 3.1241508461534977,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "failing assertion",
+    "tool": "cargo incremental",
+    "seconds": 0.717161461,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "repaired assertion",
+    "tool": "dagger check test",
+    "seconds": 6.282459018751979,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "repaired assertion",
+    "tool": "cargo incremental",
+    "seconds": 1.764484617,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 12.647424021735787,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 5.177886931691319,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 9.324009815,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.868749842979014,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 2.570716660004109,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.516628682,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 3.020983179099858,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7166464189067483,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.046631427,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "dagger check test",
+    "seconds": 18.05854135286063,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "cargo incremental",
+    "seconds": 12.138272243,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "dagger check test",
+    "seconds": 15.749467251822352,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "cargo incremental",
+    "seconds": 0.941729802,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "dagger check test",
+    "seconds": 1.0166737199760973,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "cargo incremental",
+    "seconds": 0.945531426,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "failing assertion",
+    "tool": "cargo incremental",
+    "seconds": 0.675456134,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "failing assertion",
+    "tool": "dagger check test",
+    "seconds": 2.8725671800784767,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "repaired assertion",
+    "tool": "cargo incremental",
+    "seconds": 1.597681647,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "repaired assertion",
+    "tool": "dagger check test",
+    "seconds": 3.726236408110708,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 12.443315984681249,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 5.3271678211167455,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 9.319854886,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.8178026909008622,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 2.369991423096508,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.490811367,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 3.0203897412866354,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.5659621702507138,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.044661009,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "dagger check test",
+    "seconds": 18.512864911928773,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "cargo incremental",
+    "seconds": 11.862108692,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "dagger check test",
+    "seconds": 16.65619770390913,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "cargo incremental",
+    "seconds": 0.953288176,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "dagger check test",
+    "seconds": 0.8668805360794067,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "cargo incremental",
+    "seconds": 0.949792769,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "failing assertion",
+    "tool": "dagger check test",
+    "seconds": 2.869824005290866,
+    "exit_code": 1,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "failing assertion",
+    "tool": "cargo incremental",
+    "seconds": 0.668304707,
+    "exit_code": 101,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "repaired assertion",
+    "tool": "dagger check test",
+    "seconds": 3.9247778737917542,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "repaired assertion",
+    "tool": "cargo incremental",
+    "seconds": 1.535831246,
+    "exit_code": 0,
+    "ok": true
+  }
+]

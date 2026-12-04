@@ -1,0 +1,276 @@
+{
+  "workload": {
+    "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+    "package": "serde_test_suite",
+    "file": "test_suite/tests/test_de.rs",
+    "cargo": [
+      "--test",
+      "test_de"
+    ],
+    "needle": "test(true, &[Token::Bool(true)]);",
+    "broken": "test(false, &[Token::Bool(true)]);",
+    "assertion": "test_bool",
+    "target": "//:test_de"
+  },
+  "cargo_lock_sha256": "3b052a4ba203834e517bb9a586f4fed95737aa1b53b7bd30ed6c1023d38bf32a",
+  "test_names": [
+    "test_arc",
+    "test_arc_dst",
+    "test_arc_weak_none",
+    "test_arc_weak_some",
+    "test_array",
+    "test_atomics",
+    "test_bool",
+    "test_bound",
+    "test_box",
+    "test_boxed_path",
+    "test_boxed_slice",
+    "test_btreemap",
+    "test_btreeset",
+    "test_char",
+    "test_cstr",
+    "test_cstring",
+    "test_duration",
+    "test_enum_map",
+    "test_enum_other",
+    "test_enum_other_unit",
+    "test_enum_seq",
+    "test_enum_simple",
+    "test_enum_simple_with_skipped",
+    "test_enum_unit",
+    "test_enum_unit_bytes",
+    "test_enum_unit_usize",
+    "test_f32",
+    "test_f64",
+    "test_generic_unit_struct",
+    "test_hashmap",
+    "test_hashset",
+    "test_i128",
+    "test_i16",
+    "test_i32",
+    "test_i64",
+    "test_i8",
+    "test_ignored_any",
+    "test_isize",
+    "test_nan",
+    "test_net_ipaddr_compact",
+    "test_net_ipaddr_readable",
+    "test_net_ipv4addr_compact",
+    "test_net_ipv4addr_readable",
+    "test_net_ipv6addr_compact",
+    "test_net_ipv6addr_readable",
+    "test_net_socketaddr_compact",
+    "test_net_socketaddr_readable",
+    "test_newtype_struct",
+    "test_nonzero_i128",
+    "test_nonzero_i16",
+    "test_nonzero_i32",
+    "test_nonzero_i64",
+    "test_nonzero_i8",
+    "test_nonzero_isize",
+    "test_nonzero_u128",
+    "test_nonzero_u16",
+    "test_nonzero_u32",
+    "test_nonzero_u64",
+    "test_nonzero_u8",
+    "test_nonzero_usize",
+    "test_option",
+    "test_osstring",
+    "test_path",
+    "test_path_buf",
+    "test_range",
+    "test_range_from",
+    "test_range_inclusive",
+    "test_range_to",
+    "test_rc",
+    "test_rc_dst",
+    "test_rc_weak_none",
+    "test_rc_weak_some",
+    "test_result",
+    "test_saturating",
+    "test_string",
+    "test_struct",
+    "test_struct_borrowed_keys",
+    "test_struct_default",
+    "test_struct_owned_keys",
+    "test_struct_skip_all",
+    "test_struct_skip_all_deny_unknown",
+    "test_struct_skip_default",
+    "test_struct_with_skip",
+    "test_system_time",
+    "test_tuple",
+    "test_tuple_struct",
+    "test_u128",
+    "test_u16",
+    "test_u32",
+    "test_u64",
+    "test_u8",
+    "test_unit",
+    "test_unit_struct",
+    "test_usize",
+    "test_vec",
+    "test_wrapping"
+  ],
+  "machine": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "cpus": 8
+  },
+  "commands": {
+    "cargo": [
+      "/tmp/rust-plan-implementation/rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/cargo",
+      "test",
+      "--locked",
+      "--package",
+      "serde_test_suite",
+      "--test",
+      "test_de"
+    ],
+    "dagger": [
+      "/tmp/dagger-rust-release.SwOpHG/dagger",
+      "check",
+      "--rust",
+      "--rust-crate=serde_test_suite"
+    ],
+    "bazel": [
+      "/home/dagger/.local/bin/bazel",
+      "--output_user_root=/tmp/rust-plan-implementation/bazel",
+      "test",
+      "//:test_de"
+    ],
+    "buck2": [
+      "/tmp/dagger-rust-release.SwOpHG/buck2",
+      "test",
+      "//:test_de"
+    ]
+  },
+  "timing": "Whole CLI command. Build caches and native daemons stay warm between edits.",
+  "results": {
+    "regression": {
+      "cargo": {
+        "samples": [
+          0.6962875369936228,
+          0.5937298368662596,
+          0.594382765237242,
+          0.5939761670306325,
+          0.5989117370918393
+        ],
+        "median": 0.594382765237242
+      },
+      "dagger": {
+        "samples": [
+          5.635449490975589,
+          1.824989106040448,
+          1.8632144243456423,
+          2.9818081189878285,
+          2.473566710948944
+        ],
+        "median": 2.473566710948944
+      },
+      "bazel": {
+        "samples": [
+          1.7715950510464609,
+          1.709425174165517,
+          1.4594221827574074,
+          1.506390801165253,
+          1.987630554009229
+        ],
+        "median": 1.709425174165517
+      },
+      "buck2": {
+        "samples": [
+          1.7016746029257774,
+          1.4639946147799492,
+          1.3640051982365549,
+          1.4080207282677293,
+          1.5124906809069216
+        ],
+        "median": 1.4639946147799492
+      }
+    },
+    "repair": {
+      "buck2": {
+        "samples": [
+          1.645350906997919,
+          1.358718256931752,
+          1.395901306066662,
+          1.3754174830392003,
+          1.3554662349633873
+        ],
+        "median": 1.3754174830392003
+      },
+      "bazel": {
+        "samples": [
+          1.6946185710839927,
+          1.4457536139525473,
+          1.5122899138368666,
+          1.4466131906956434,
+          1.461675635073334
+        ],
+        "median": 1.461675635073334
+      },
+      "dagger": {
+        "samples": [
+          1.7218182869255543,
+          1.6588208018802106,
+          1.8965094448067248,
+          1.984755968209356,
+          4.093641490675509
+        ],
+        "median": 1.8965094448067248
+      },
+      "cargo": {
+        "samples": [
+          0.5922118700109422,
+          0.5850334768183529,
+          0.5928717209026217,
+          0.6284936447627842,
+          3.1612207340076566
+        ],
+        "median": 0.5928717209026217
+      }
+    },
+    "unchanged control": {
+      "cargo": {
+        "samples": [
+          0.03113412670791149,
+          0.032046245876699686,
+          0.03184322500601411,
+          0.031208856962621212,
+          0.05801813583821058
+        ],
+        "median": 0.03184322500601411
+      },
+      "dagger": {
+        "samples": [
+          1.0195912909694016,
+          1.0477374289184809,
+          1.069526616949588,
+          1.0371511299163103,
+          2.610206325072795
+        ],
+        "median": 1.0477374289184809
+      },
+      "bazel": {
+        "samples": [
+          0.13303965004161,
+          0.17301446292549372,
+          0.11028915736824274,
+          0.13574856612831354,
+          0.108995177783072
+        ],
+        "median": 0.13303965004161
+      },
+      "buck2": {
+        "samples": [
+          0.1772239999845624,
+          0.16239047283306718,
+          0.1648060348816216,
+          0.16113033331930637,
+          0.16715693287551403
+        ],
+        "median": 0.1648060348816216
+      }
+    }
+  }
+}

@@ -2,139 +2,105 @@
 
 ## Commands
 
-Run these from the Cargo workspace root:
+Run these from the Cargo workspace root.
 
 | Command | What it does |
 |---|---|
-| `dagger check --rust` | Run every check below. |
-| `dagger check -l --all --rust` | List the Rust checks and package names without running them. |
-| `dagger check --rust --check=check` | `cargo check --workspace` |
-| `dagger check --rust --check=fmt` | `cargo fmt --all -- --check`: report formatting changes without applying them. |
-| `dagger check --rust --check=clippy` | `cargo clippy --workspace` under your project's lint policy. |
-| `dagger check --rust --check=test` | `cargo test --workspace`: unit tests, integration tests, and doctests, one check per package. |
-| `dagger check --rust --rust-crate=NAME` | One package's tests (`cargo test --package NAME`). `dagger check -l --all --rust` lists the packages. |
-| `dagger check --rust --check=build` | `cargo build --workspace`; nothing is written to the project. |
-| `dagger generate --rust -y` | Create or update `Cargo.lock`, the only file the module writes. |
-| `dagger api call rust artifacts export --path ./target/dagger` | Build and export the final binaries and libraries. |
-| `dagger api call rust dev-artifacts export --path ./target/dagger` | The same for development: crates changed since `HEAD` are compiled incrementally. |
+| `dagger check --rust` | Run every check, including checking that `Cargo.lock` is current. |
+| `dagger check -l --all --rust` | List checks and package names. |
+| `dagger check --rust --check=check` | Type-check with `cargo check --workspace`. |
+| `dagger check --rust --check=clippy` | Run Clippy under your project’s lint policy. |
+| `dagger check --rust --check=fmt` | Check formatting with `cargo fmt --all -- --check`. |
+| `dagger check --rust --check=test` | Run workspace unit tests, integration tests and doctests. |
+| `dagger check --rust --rust-crate=NAME` | Test one package. Repeat the flag to test several. |
+| `dagger check --rust --check=build` | Build the workspace in the engine. |
+| `dagger generate --rust -y` | Write or update `Cargo.lock`. |
+| `dagger api call rust artifacts export --path ./target/dagger` | Build and export binaries and libraries. |
+| `dagger api call rust dev-artifacts export --path ./target/dagger` | Export a development build that can reuse incremental compiler state. |
 
-Checks fail when Cargo's commands fail, with the compiler's own messages.
-`dagger check --rust` also verifies that `Cargo.lock` is current.
+Use `sync` in place of `export --path …` to build without downloading. Use
+`artifacts` for releases. `dev-artifacts` uses the same incremental compiler
+as a development Cargo build. Its files can differ from a clean build.
 
-### One package's tests
+Failed checks show Cargo’s diagnostics or the failing assertion. For
+successful checks, use `--progress=plain -vvv` to see warnings, or set
+`denyWarnings = true` to make warnings in your project fail the check.
 
-<img alt="Terminal recording: listing the per-package test checks of ripgrep, then running the globset package's tests alone after an edit, in 1.3 seconds" src="demo-package.gif" width="900">
+## How caching works
 
-Every package has its own test check. Repeat `--rust-crate` to select several.
-The module passes each selected name to Cargo with `--package` when preparing
-dependencies and planning tests. Cargo resolves the features for that selection.
-The packages share one preparation and a library they all use compiles once.
-If preparation fails, each package retries with just its own dependencies.
-You can see which packages passed alongside the compiler error.
+Cargo decides what to compile and which tests to run. Dagger records those
+commands, then gives each build or test the files it needs. Each result lives
+in the engine’s cache, where another client on the same engine can reuse it.
 
-Each test executable runs in its own cached step. The Rust test harness runs
-the functions inside that executable, and rustdoc runs the crate's doctests.
-Selecting just `globset` builds and runs the targets its tests need. This
-follows the Go module's approach to preparing the selected packages.
-[Go test preparation](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/go.dang#L1537).
-
-### What each command caches
-
-| Command | What Dagger can reuse after a source edit |
+| Cached work | What makes it run again |
 |---|---|
-| `check`, `clippy`, `build` | Each crate’s result. Editing a shared crate can also affect the crates built from it. |
-| `test` | Each test program’s build and its result. A package can contain several test programs. Doctests have their own steps. |
-| `fmt` | The result for the whole workspace. A source edit runs rustfmt across the workspace. |
-| `Cargo.lock` check | Cargo’s resolved lockfile. Its inputs include manifests, configuration, the lockfile and Rust file names. |
-| `artifacts` | Compiled crate outputs. A crate that needs rebuilding compiles from scratch. |
-| `dev-artifacts` | Compiled crate outputs and the incremental compiler state for the current commit. |
+| Toolchain and installed packages | The image, project toolchain file, components or system packages change. |
+| Downloaded crates from crates.io | A different crate name, version or lockfile checksum. Cargo handles registry overrides and other sources. |
+| Cargo’s plan and generated files | The selected packages, manifests, target, toolchain, source layout or watched build-script inputs change. |
+| One compiler invocation | Its command, environment, visible sources, generated files, compiler state it uses or dependency file contents change. |
+| One test program | Its executable, helper binaries, dynamic libraries, arguments, environment or visible fixtures change. Rustdoc has its own step for doctests. |
+| Formatting and lockfile checks | Formatting sees the workspace. Lockfile resolution sees manifests, configuration and the lockfile. |
 
-Use `dagger check --rust --rust-crate=NAME` to rerun a failing package. A
-failed compile reports the compiler's diagnostic and source location. A
-failed test reports the assertion from the test binary. Successful checks
-show their status and duration by default.
+When a library compiles again, an unchanged output can keep downstream work
+cached. A compiler invocation that only needs `.rmeta` can reuse it when
+the linked archive changes. A test can reuse its result when its executable
+and runtime inputs are identical.
 
-**Warnings.** Compiler and Clippy warnings in successful checks are hidden
-in the default view.
-Set `denyWarnings = true` to make it fail: every warning in your own code is
-then printed, including those of crates that were not compiled again, because
-each crate's diagnostics are kept with its cached result. Turning the setting
-on or off recompiles nothing. Without it, warnings follow your project's own
-lint policy and are visible only with `--progress=plain -vvv`.
+<img src="plan.svg" alt="Cargo’s compiler commands become Dagger steps. The compiled parser library is reused by the CLI tests and the parser integration tests.">
 
-`artifacts` compiles every crate without incremental state, so identical
-sources give identical files; use it for anything you publish. `dev-artifacts`
-is faster after an edit, and its output differs from a clean build in the way
-any incremental build's does. Replace `export --path …` with `sync` to build
-without downloading.
+An edit to the CLI in the diagram changes its source and test program.
+The parser library and its tests can stay cached. Switching from both
+packages to the CLI asks Cargo for a new plan. Cargo can change features or
+the compiler environment for a library that becomes a dependency. Identical
+downloads, compiler inputs and test inputs can still reuse their results.
 
-## What it handles
+Selecting several packages prepares their binaries together. If compilation
+fails, the module retries by package so other results can still appear.
+Development builds can seed changed executables from an immutable build
+of the relevant files at Git `HEAD`. Regular artifacts use clean compiler
+outputs and can be exported with `export`.
 
-Each of these is exercised by the test suite, by a passing and, where it makes
-sense, a failing case:
+## Will it work in my workspace?
 
-- workspaces and single-crate projects; build scripts, including ones split
-  over a `build/` directory, and the environment they set with
-  `cargo:rustc-env`;
-- procedural macros; third-party, git and `[patch]`ed dependencies, including
-  registry crates that depend back on a workspace crate;
-- unit tests, integration tests that start the package's binaries, doctests,
-  tests without the harness, examples;
-- binaries, libraries, `cdylib` and `staticlib` outputs;
-- features (named, all, none), profiles, an explicit `--target`;
-- files read from outside a package, directly or through a symlink;
-- shallow clones, projects without a commit yet, projects without a
-  `Cargo.lock`.
+Put `Cargo.toml` at Dagger’s workspace root. In a monorepo, use the Cargo
+subtree as the workspace. The default engine image runs Debian bookworm on
+Linux/amd64. Your build dependencies must be available inside that image.
 
-Verified by hand on ripgrep, fd, bat, serde and tokio: every check passes
-where plain Cargo's does. (One tokio test needs a non-root user and fails
-under Cargo in the same container.)
+| What Cargo needs | What Dagger does |
+|---|---|
+| Separate output directories for compiler invocations, and a build plan the module can replay | Caches crate builds and test results individually. Verified with ripgrep, fd and Serde on the default toolchain. |
+| A shared compiler output directory, a custom Cargo runner or compiler wrapper, or a build script the planner cannot replay | Runs one Cargo command for the requested action and caches the result. The tests exercise the shared-directory path with Cargo 1.90. |
+| Arbitrary reads outside a package, such as fixtures in a sibling package or build scripts that omit inputs from their `rerun-if-changed` rules | Set `perCrate = false` to give Cargo the whole workspace for the action. |
 
-## Limits
+Ignored files stay outside the build, except for `Cargo.lock`. With
+`--progress=plain -vvv`, a per-crate test run shows `/w/unit.sh` and
+`/w/run.sh` in its trace. The fallback runs one `cargo test` for the selected
+packages, so Cargo resolves their features together. If that command fails,
+the selected checks show the shared Cargo diagnostic.
 
-- The module reads `Cargo.toml` from the Dagger workspace root. In a
-  monorepo, changing the shell’s current directory can still leave Dagger
-  rooted at the Git checkout. The Codex history benchmark uses its
-  `codex-rs` subtree as the workspace.
+## Which Rust version runs?
 
-- **Build scripts and runtime inputs.** The module uses ordinary Cargo when
-  it cannot plan the workspace even with the full source tree, or when the
-  image lacks Python 3 for reading Cargo's build messages. Use
-  `perCrate = false` for scripts whose explicit rerun directives omit Rust
-  files they read, Cargo target runners, and tests that
-  open fixtures outside their own package at runtime. This path starts a
-  fresh Cargo build after an input change.
-- **Cargo’s output layout.** The per-crate cache needs a separate output
-  directory for each compiler invocation. If Cargo puts several crates in
-  the same directory, the module runs ordinary Cargo. The pinned Rust
-  1.100.1 image used separate directories on ripgrep. The Codex fixture’s
-  Rust 1.99.1 toolchain used a shared directory.
-- **A project's ignored files are not part of the build.** The module builds
-  what Git tracks plus uncommitted changes, without what `.gitignore` names
-  (`Cargo.lock` excepted).
-- **First builds are slower than Cargo's**, most of all where the workspace's
-  own crates dominate: planning costs a pass, and a crate's dependents wait
-  for its full compile where Cargo starts them as soon as its metadata is
-  ready.
-- **Linux/amd64 only**, with artifacts for Linux/GNU by default. Cross targets
-  need an image that provides the target and its linker.
+A `rust-toolchain.toml` or `rust-toolchain` at the workspace root tells
+rustup which toolchain to use inside the engine. With no file, Cargo uses
+the configured image’s default toolchain, Rust 1.100.1 by default. The
+laptop’s installed toolchain and local rustup overrides live outside the
+engine. `rust-version` in `Cargo.toml` declares a minimum version that
+Cargo enforces. For cross builds, supply an image with the target and
+linker. [rustup toolchain selection](https://rust-lang.github.io/rustup/overrides.html) · [Cargo’s rust-version field](https://doc.rust-lang.org/cargo/reference/rust-version.html)
 
 ## Settings
 
-Set these under `[modules.rust.settings]` in `dagger.toml`:
+Set these under `[modules.rust.settings]` in `dagger.toml`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `image` | Rust 1.100.1 bookworm/amd64, pinned by digest | Container toolchain. The module's pinned Debian package requires bookworm/amd64. |
+| `image` | Rust 1.100.1 on Debian bookworm, pinned by digest | Container image for the toolchain. |
 | `locked` | `false` | Pass `--locked` to Cargo. |
-| `perCrate` | `true` | Build each workspace crate in its own cached step. `false` runs one Cargo command per action. |
-| `extraPackages` | `[]` | Extra Debian packages for build scripts, such as `cmake`, `pkg-config`, or `libssl-dev`. GCC and make are already installed. |
-| `cargoProfile` | unset | Pass `--profile`; otherwise each action uses Cargo's usual profile. |
-| `target` | unset | Pass `--target`; the image must provide that target and its linker. |
-| `features` | `[]` | Cargo features to enable, as `package/feature` in a workspace. |
+| `perCrate` | `true` | Cache crate builds and test results separately. |
+| `extraPackages` | `[]` | Extra Debian packages such as `cmake` or `libssl-dev`. |
+| `cargoProfile` | Cargo’s default for the command | Pass `--profile`. |
+| `target` | Cargo’s default target | Pass `--target`. |
+| `features` | `[]` | Features to enable. Use `package/feature` in a workspace. |
 | `allFeatures` | `false` | Pass `--all-features`. |
 | `noDefaultFeatures` | `false` | Pass `--no-default-features`. |
-| `denyWarnings` | `false` | Fail check, clippy, build and tests on a compiler or Clippy warning in your own code. |
-
-A root `rust-toolchain` or `rust-toolchain.toml` selects the project's
-toolchain, and the module installs it when needed.
+| `denyWarnings` | `false` | Fail compiler and Clippy warnings in your code, including cached warnings. |

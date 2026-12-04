@@ -1,101 +1,89 @@
-# Developing the Rust module
+# Developing the module
 
-### What a change costs
+Run `dagger check` at the repository root. The test module uses a pinned
+Dagger CLI and engine and installs the Rust module the way a project would.
+Start with `dagger check --check=cache-contract` for a cache-key change.
+It takes about a minute on the benchmark machine. Run `dagger check`
+before merging a change.
 
-Performance depends on the cache following your edits exactly: a step that
-runs without need is a regression even when the result is right. This table is
-a test (`tests/impact.py`), run by `dagger check` on every change to the
-module. In this fixture the workspace root contains no package. For each kind of change the test reads the build's trace and requires that
-these steps run again, and no others:
+For planner changes, `dagger check --check=planning` exercises file
+selection without starting a nested engine. It checks metadata, link and
+proc-macro inputs against the recorded Cargo command.
 
-| You change | Dependency layer | Plan layer | Crates compiled |
-|---|---|---|---|
-| Nothing | cached | cached | none |
-| Code in a crate nothing depends on | cached | cached | that crate |
-| Code in a crate others depend on | cached | cached | it and its dependents |
-| A comment | cached | cached | as for code in that crate |
-| The top-level `README.md` | cached | runs, same output | none |
-| A crate's `README.md` or build script | cached | runs, same output | that crate and its dependents |
-| A manifest, or a new Rust file | runs | runs | all |
-| `dagger.toml`, anything under `target/` | cached | cached | none |
+| Where to look | What it owns |
+|---|---|
+| [main.dang](../main.dang) | Public checks, settings, Cargo planning and fallback. |
+| [compiler/](../compiler/) | The graph of compiler and test steps, and the scripts that record and replay Cargo commands. |
+| [tests/](../tests/) | End-to-end compatibility, cache invalidation and soundness tests. |
+| [bench/](../bench/) | Reproducible workloads, chart generators and raw timings. |
 
-It asserts the same for tests: with nothing changed none run; an edit to a
-test file runs that package's tests only; an edit to a crate others depend on
-runs its tests and its dependents'. And building twice in a row must run
-nothing the second time.
+## How we check the cache
 
-A second test (`tests/soundness.py`) checks the outputs of cached builds
-against the expected behavior after a sequence of edits and commits.
+A warm build must produce the result a clean build would produce with the
+same toolchain and inputs. If a command can see a file, its cache key has
+to cover that file. A cache miss for an unchanged action costs time. A hit
+for a changed action can return the wrong answer.
 
-## Development
+| Check | What makes it fail |
+|---|---|
+| Cache contract | A fresh Cargo run sees different compiler inputs, dependencies, test targets or failures. Editing an unselected workspace member runs the root package’s compiler or tests again. |
+| Smoke | The public commands mishandle a fixture, including features, build scripts, profiles, test targets, or a toolchain that uses the fallback. |
+| Impact | A fixture edit runs too many or too few compiler or test steps. The trace checks the set of affected crates, including a commit and switches between overlapping test selections. |
+| Soundness | A generated workspace produces the wrong output after edits, commits or reversions. A warm test returns the wrong verdict or misses the expected assertion. |
 
-This repository tests itself with Dagger; there is no CI-specific YAML.
-
-```sh
-dagger check
-```
-
-That runs three checks, each against a pinned Dagger engine started as a
-Dagger service:
-
-- **`smoke`** ([`tests/smoke.py`](../tests/smoke.py)) installs the module into a
-  fresh Cargo workspace and drives it as a user would, including a broken
-  package built alongside healthy packages.
-- **`impact`** ([`tests/impact.py`](../tests/impact.py)) checks
-  [what each kind of change costs](#what-a-change-costs).
-- **`soundness`** ([`tests/soundness.py`](../tests/soundness.py)) looks for stale
-  cache results. It applies a seeded random sequence of edits, commits and
-  reversions to a generated workspace; after each one, the development and the
-  regular build must print the number the script computes for itself, and the
-  tests must pass on the right expectation and fail on a wrong one. With
-  `--project DIR` it edits a real workspace instead and requires every
-  artifact to match one plain Cargo command, byte for byte.
-
-The smoke fixture exercises all seven nonempty selections of three packages.
-It checks that a feature enabled by a sibling and Cargo’s primary-package
-environment reach the correct compiler invocation. The impact fixture warms
-overlapping selections, changes an integration test, then checks which
-programs actually run. A comment-only module upgrade must also reuse the
-workspace’s compiled outputs and tests. These fixtures cover known cases.
-Build scripts and tests can read files outside the package at runtime.
-[Supported inputs and fallback](reference.md#limits)
-
-Only the module's own files are inputs to those checks, so documentation
-edits are cache hits.
-
-The benchmark and the figures are reproducible:
+Run this command from the module repository to check a real workspace.
 
 ```sh
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/bench
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/test-preparation --only ripgrep --test-preparation
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/globset-loop --globset-loop
-python3 bench/figure.py bench/results/2026-12-02/ripgrep-dev-loop/summary.json docs/benchmark.svg
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/ripgrep-history --history ripgrep --actions build test check clippy fmt --rounds 1 --trace-dagger
-python3 docs/figures.py docs
+dagger api call tests compare-project --project /path/to/project --steps 5
 ```
 
-[`docs/ripgrep.md`](ripgrep.md) walks through the module on ripgrep.
+Dagger edits a copy of that workspace. After each edit it compares the
+artifact names and bytes from the per-crate build with a fresh Cargo build
+in the same image. Run timing benchmarks on an otherwise idle machine and
+inspect all rounds.
 
-## Roadmap
+## Changing a cache key
 
-1. **Reuse crates when the test selection changes.** Keep Cargo’s
-   package-specific feature and environment choices. Separate the whole
-   plan from the individual command and dependency files each compiler
-   invocation reads. Exercise narrowing, widening and switching back on a
-   warm workspace. [Two plans compared on the same source](benchmark-notes.md#switching-from-the-workspace-to-one-package)
-2. **Let dependent compiles start sooner.** Cargo can start a dependent
-   when rustc emits the upstream crate’s metadata. Today a Dagger step
-   waits for the complete output, including code generation. Measure a
-   prototype on a cold build and an edit to a widely used crate.
-   [Cargo build timings](https://doc.rust-lang.org/cargo/reference/timings.html)
-3. **Select affected checks earlier.** The current collection can select a
-   package by name and reuse unaffected test runs. Dagger PR 15325 proposes
-   comparing check inputs before execution. Our checks currently take the
-   whole workspace. Moving each package’s sources, dependencies and fixtures
-   onto its check object could make that comparison more precise. It would
-   help skip unrelated checks while compilation of an affected crate would
-   still take time. [Dagger PR 15325](https://github.com/dagger/dagger/pull/15325)
-4. **Measure the developer’s wait on larger workspaces.** Replay consecutive
-   upstream commits and report both tools’ time to the first failure and to
-   a passing repair. Track single-package, workspace and CI results
-   separately. [Benchmark coverage](benchmarks.md)
+Cargo’s selected graph can change when you choose a different test package.
+The compiler and test steps reuse their results whenever their own inputs
+agree. The [cache map](reference.md#how-caching-works) lists those inputs.
+
+The fast contract check compares the graph, test targets and failures with
+fresh Cargo. The impact check catches excess work. For example, the first
+selection of an unchanged package must reuse its compiler and test results
+when the workspace run provided the same inputs.
+
+Run the deliberate failures when changing a cache boundary.
+
+```sh
+dagger api call tests cache-contract-mutations
+dagger api call tests cache-model
+```
+
+The first command removes a compiler environment variable, skips a
+doctest and adds the whole selection to a key. The contract must catch all
+three. The TLA+ model enumerates edits, commits, reversions and selections
+on a small graph. It checks whether metadata, link artifacts and test
+inputs reach every consumer and whether equal inputs reuse work.
+
+When changing the Rust toolchain, compare against that exact version of
+Cargo. Use `--expect=replay` for a version the module should replay and
+`--expect=cargo` for a version that should use a whole Cargo command.
+
+```sh
+dagger api call tests cache-contract-for --toolchain=1.100.1 --expect=replay
+dagger api call tests cache-contract-for --toolchain=1.99.1 --expect=cargo
+```
+
+With `--expect=auto`, the check reports the path it found and verifies its
+targets and failures. A supported replay also has to match Cargo’s compiler
+graph and reuse unchanged results across selections.
+
+Cargo differential tests check the behavior of actual build scripts, proc
+macros and test programs. The model covers the cache rules for inputs it
+represents. [TLA+ model](../tests/tla/RustCache.tla)
+
+Go uses the same division between downloads, planning, compiler commands
+and test execution. Its per-version downloads and content-keyed archives
+are the reference for this implementation.
+[Go download keys](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/go.dang#L457-L475) · [Go compiler graph](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L204-L309)

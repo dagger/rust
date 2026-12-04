@@ -37,7 +37,10 @@ parser.add_argument("--project", type=Path, help="a Cargo workspace to edit inst
 parser.add_argument("--steps", type=int, default=30)
 parser.add_argument("--seed", type=int, default=1)
 args = parser.parse_args()
+if args.steps < 0:
+    parser.error("--steps cannot be negative")
 args.cli = args.cli.resolve()
+args.output = args.output.resolve()
 args.output.mkdir(parents=True, exist_ok=False)
 module = Path(__file__).resolve().parents[1]
 rng = random.Random(args.seed)
@@ -49,7 +52,7 @@ env.update(DAGGER_ENGINE=args.engine, DAGGER_NO_NAG="1", XDG_CONFIG_HOME=str(arg
 calls = [0]
 
 
-def dagger(project, *command, expect=True):
+def dagger(project, *command, expect=True, failure=None):
     calls[0] += 1
     log = args.output / f"{calls[0]:04}.log"
     with log.open("w") as out:
@@ -58,6 +61,9 @@ def dagger(project, *command, expect=True):
     if (code == 0) != expect:
         print("\n".join(log.read_text().splitlines()[-40:]), flush=True)
         raise AssertionError(f"{' '.join(command)}: exit code {code}; full log: {log}")
+    if failure:
+        output = log.read_text()
+        assert "panicked at" in output and failure in output, (failure, log)
 
 
 def git(project, *command):
@@ -65,9 +71,9 @@ def git(project, *command):
                     "-c", "commit.gpgsign=false", *command], check=True, stdout=subprocess.DEVNULL)
 
 
-def configure(project, *settings):
+def configure(project, *settings, source=module):
     (project / "dagger.toml").write_text("\n".join([
-        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust]", f"source = {json.dumps(str(source))}",
         "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}", *settings]) + "\n")
 
 
@@ -143,7 +149,9 @@ def generated(project):
           + "".join(f'c{i} = {{ path = "../c{i}" }}\n' for i in range(count)))
     write("app/src/lib.rs", "pub fn total() -> u64 {\n    " + " + ".join(f"c{i}::value()" for i in range(count)) + "\n}\n")
     write("app/src/main.rs", 'fn main() {\n    println!("{}", app::total());\n}\n')
-    write("app/tests/total.rs", '#[test]\nfn total() {\n    assert_eq!(app::total(), include_str!("expected.txt").trim().parse::<u64>().unwrap());\n}\n')
+    write("app/tests/total.rs", '#[test]\nfn total() {\n'
+          '    assert_eq!(app::total(), include_str!("expected.txt").trim().parse::<u64>().unwrap(), '
+          '"cached total differs from expected");\n}\n')
     sync()
     return state, count, sync, expected, write
 
@@ -168,6 +176,21 @@ def run_generated():
             print(f"PASS {step:3} {what:28} prints {expected()}", flush=True)
 
         verify(0, "first build")
+        all_tests = ("check", "--rust", "--check=test")
+        app_tests = ("check", "--rust", "--rust-crate=app")
+        dagger(project, *all_tests)
+        # Change just a test fixture. Warming the workspace and switching
+        # scope must never hide a failing assertion, even after it is fixed
+        # and the old failure is restored. Whole-project Cargo is the oracle.
+        for good in (False, True, False, True):
+            write("app/tests/expected.txt", f"{expected() + (0 if good else 1)}\n")
+            failure = None if good else "cached total differs from expected"
+            dagger(project, *app_tests, expect=good, failure=failure)
+            dagger(project, *all_tests, expect=good, failure=failure)
+            configure(project, "locked = true", "perCrate = false")
+            dagger(project, *app_tests, expect=good, failure=failure)
+            configure(project, "locked = true")
+        print("PASS cached workspace and package verdicts agree with Cargo through fail, repair and revert", flush=True)
         for step in range(1, args.steps + 1):
             crate = rng.randrange(count)
             operation = rng.choice(["base", "bonus", "data", "seed", "shared", "comment", "add module", "remove module",
@@ -205,7 +228,7 @@ def run_generated():
                 dagger(project, "check", "--rust", "--check=test")
             elif operation == "wrong tests":
                 write("app/tests/expected.txt", f"{expected() + 1}\n")
-                dagger(project, "check", "--rust", "--check=test", expect=False)
+                dagger(project, *all_tests, expect=False, failure="cached total differs from expected")
                 sync()
                 dagger(project, "check", "--rust", "--check=test")
             verify(step, f"{operation} c{crate}")
@@ -218,30 +241,46 @@ def digests(directory):
 
 
 def run_project():
+    inspected = args.output / "inspected-module"
+    inspected.mkdir()
+    shutil.copyfile(module / "dagger-module.toml", inspected / "dagger-module.toml")
+    shutil.copytree(module / "compiler", inspected / "compiler")
+    debug = '''
+  pub contractArtifacts(ws: Workspace!): Directory! {
+    assert("This workspace needs ordinary Cargo for builds") { plansPerCrate(projectSource(ws), "build") }
+    artifacts(ws)
+  }
+'''
+    main = (module / "main.dang").read_text()
+    (inspected / "main.dang").write_text(main.replace("type Rust {", "type Rust {" + debug, 1))
     project = args.output / "project"
-    shutil.copytree(args.project, project, ignore=shutil.ignore_patterns(".git", "target", "dagger.toml", "dagger.lock"))
+    shutil.copytree(args.project, project, symlinks=True,
+                    ignore=shutil.ignore_patterns(".git", "target", "dagger.toml", "dagger.lock"))
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     git(project, "add", "-A")
     git(project, "commit", "--quiet", "-m", "base")
     locked = ["locked = true"] if (project / "Cargo.lock").exists() else []
-    sources = [path for path in sorted(project.rglob("*.rs"))
-               if "/src/" in str(path) and "/tests/" not in str(path) and path.name != "build.rs"]
-    others = [path for path in sorted(project.rglob("*.md"))]
+    sources = []
+    for path in sorted(project.rglob("*.rs")):
+        parts = path.relative_to(project).parts
+        if "src" in parts and "tests" not in parts and path.name != "build.rs" and not path.is_symlink():
+            sources.append(path)
+    others = [path for path in sorted(project.rglob("*.md")) if not path.is_symlink()]
 
     def compare(step, what):
-        configure(project, *locked)
-        cached = digests(export(project, "artifacts", "per-crate"))
+        configure(project, *locked, source=inspected)
+        cached = digests(export(project, "contract-artifacts", "per-crate"))
         configure(project, *locked, "perCrate = false")
         plain = digests(export(project, "artifacts", "one-command"))
         assert cached, (step, what, "no artifacts")
-        different = sorted(name for name in cached if cached[name] != plain.get(name))
+        different = sorted(name for name in cached.keys() | plain.keys() if cached.get(name) != plain.get(name))
         assert not different, (step, what, "differs from one Cargo command", different)
         print(f"PASS {step:3} {what:40} {len(cached)} artifacts identical", flush=True)
 
     compare(0, "first build")
     for step in range(1, args.steps + 1):
         operation = rng.choice(["rust", "rust", "rust", "other", "commit", "revert"])
-        if operation == "rust":
+        if operation == "rust" and sources:
             path = rng.choice(sources)
             with path.open("a") as source:
                 source.write(f"\n#[allow(dead_code)]\nfn soundness_probe_{step}() {{}}\n")

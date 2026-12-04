@@ -1,0 +1,338 @@
+"""Turn Cargo's recorded invocations into the inputs of individual actions."""
+
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tarfile
+import tomllib
+
+from plan_inputs import needs_source
+
+
+TARGET = Path("/t")
+SOURCE = Path("/src")
+CARGO_HOME = Path(os.environ.get("CARGO_HOME", "/usr/local/cargo"))
+BOOTSTRAP = Path("/boot")
+
+
+class Unsupported(ValueError):
+    """The recorded action cannot be replayed with its inputs isolated."""
+
+
+def fields(path):
+    return os.fsdecode(path.read_bytes()).rstrip("\0").split("\0")
+
+
+def values(args, flag):
+    for index, arg in enumerate(args):
+        if arg == flag and index + 1 < len(args):
+            yield args[index + 1]
+        elif arg.startswith(flag + "="):
+            yield arg.removeprefix(flag + "=")
+
+
+@dataclass
+class Command:
+    script: Path
+    kind: str
+    cwd: Path
+    program: str
+    args: list[str]
+    env: dict[str, str]
+
+    @classmethod
+    def read(cls, path):
+        script = path.with_suffix("")
+        kind, cwd, program, *args = fields(path)
+        env = dict(entry.split("=", 1) for entry in fields(script.with_suffix(".sh.env")) if entry)
+        return cls(script, kind, Path(cwd), program, args, env)
+
+    @property
+    def out(self):
+        return next(values(self.args, "--out-dir"), "")
+
+    @property
+    def package_dir(self):
+        return Path(self.env["CARGO_MANIFEST_DIR"])
+
+    @property
+    def searches(self):
+        return list(values(self.args, "-L"))
+
+    @property
+    def externs(self):
+        return [p.split("=", 1)[1] for p in values(self.args, "--extern") if "=" in p]
+
+    @property
+    def links(self):
+        return self.kind == "rustdoc" or any("link" in modes.split(",") for modes in values(self.args, "--emit"))
+
+
+def command_outputs(commands):
+    outputs = {}
+    for command in commands:
+        out = command.out
+        if not out:
+            continue
+        if out in outputs or not Path(out).is_relative_to(TARGET) or not out.endswith("/out"):
+            raise Unsupported(f"Cargo shares or owns the output directory {out}")
+        outputs[out] = command
+    return outputs
+
+
+def paths(command):
+    """Paths used as inputs by rustc. Paths from -L retain Cargo's order."""
+    for file in command.externs:
+        yield "file", Path(file)
+    for search in command.searches:
+        kind, sep, path = search.partition("=")
+        yield kind if sep else "all", Path(os.path.normpath(command.cwd / (path if sep else kind)))
+    if out := command.env.get("OUT_DIR"):
+        yield "generated", Path(out)
+    for arg in command.args:
+        if arg.startswith("@"):
+            raise Unsupported("a compiler argument response file hides the input paths")
+
+
+def ancestors(command, outputs):
+    for role, path in paths(command):
+        out = str(path.parent if role == "file" else path)
+        if out in outputs and out != command.out:
+            yield out
+
+
+def bootstrap(commands, messages):
+    outputs = command_outputs(commands)
+    build_scripts = [m for m in messages if m["reason"] == "compiler-artifact"
+                     and "custom-build" in m["target"]["kind"]]
+    required = set()
+    pending = []
+    for message in build_scripts:
+        matches = {str(Path(p).parent) for p in message["filenames"]} & outputs.keys()
+        if len(matches) != 1:
+            raise Unsupported(f"unrecognized build script output for {message['package_id']}")
+        pending.extend(matches)
+    while pending:
+        out = pending.pop()
+        if out in required:
+            continue
+        required.add(out)
+        pending.extend(ancestors(outputs[out], outputs))
+    BOOTSTRAP.mkdir(exist_ok=True)
+    (BOOTSTRAP / "required").write_text("".join(f"{p}\n" for p in sorted(required)))
+    if any(Path(message["manifest_path"]).is_relative_to(SOURCE) for message in build_scripts):
+        (BOOTSTRAP / "workspace-scripts").touch()
+    # A build-script dependency may read any of its own Rust sources.
+    if any(outputs[out].package_dir.is_relative_to(SOURCE) and not
+           next(values(outputs[out].args, "--crate-name"), "").startswith("build_script_") for out in required):
+        (BOOTSTRAP / "needs-source").touch()
+
+
+def check_config():
+    for directory in (SOURCE / ".cargo", CARGO_HOME, Path("/.cargo")):
+        config = next((directory / name for name in ("config", "config.toml") if (directory / name).is_file()), None)
+        if config is None:
+            continue
+        data = tomllib.loads(config.read_text())
+        build = data.get("build", {})
+        if data.get("include") or any(key in build for key in ("rustc", "rustc-wrapper", "rustc-workspace-wrapper", "rustdoc")):
+            raise Unsupported("Cargo config supplies a compiler or includes another config")
+        if any("runner" in target for target in data.get("target", {}).values()):
+            raise Unsupported("Cargo config supplies a target runner")
+    if any(k in os.environ for k in ("RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTDOC")) or any(
+            k.startswith("CARGO_TARGET_") and k.endswith("_RUNNER") for k in os.environ):
+        raise Unsupported("the toolchain supplies a custom compiler or runner")
+
+
+def archive(records, inputs):
+    """One canonical archive per projected directory view, shared by its users."""
+    if not inputs:
+        return ""
+    names = sorted(str(path) for path in inputs)
+    tag = hashlib.sha256(os.fsencode("\0".join(names))).hexdigest()
+    views = records / "views"
+    views.mkdir(exist_ok=True)
+    file = views / (tag + ".tar")
+    if file.exists():
+        return str(file)
+
+    def stable(info):
+        info.uid = info.gid = info.mtime = 0
+        info.uname = info.gname = ""
+        return info
+
+    with tarfile.open(file, "w") as tar:
+        for path in names:
+            tar.add(path, arcname=path.lstrip("/"), filter=stable)
+    return str(file)
+
+
+def compiler_inputs(command, outputs, files):
+    edges = {}
+    generated = set()
+    for role, path in paths(command):
+        parent = str(path.parent if role == "file" else path)
+        if parent == command.out:
+            continue
+        if parent in outputs:
+            available = files[parent]
+            if role == "file":
+                names = {path.name}
+            else:
+                names = {n for n in available if n.endswith((".so", ".a"))}
+                suffix = ".rlib" if command.links else ".rmeta"
+                names.update(n for n in available if n.endswith(suffix))
+                names.update(n for n in available if n.endswith(".rlib")
+                             and n.removesuffix(".rlib") + ".rmeta" not in available)
+            if not names <= available:
+                raise Unsupported(f"the plan does not own {path}")
+            edges.setdefault(parent, set()).update(names)
+        elif path.is_relative_to(TARGET):
+            if not path.exists() and role in ("file", "generated"):
+                raise Unsupported(f"missing planned input {path}")
+            if path.is_dir() or path.is_file():
+                generated.add(path)
+    return edges, generated
+
+
+def registry_root(directory):
+    for base in (CARGO_HOME / "registry/src", CARGO_HOME / "git/checkouts"):
+        if directory.is_relative_to(base):
+            return base.joinpath(*directory.relative_to(base).parts[:2])
+    raise Unsupported(f"source directory outside the workspace or Cargo home: {directory}")
+
+
+def artifact_input(output, name, path=None):
+    return dict(output=output, name=name, path=path or str(Path(output) / name))
+
+
+def final_plan(records, commands, messages):
+    outputs = command_outputs(commands)
+    artifacts = [m for m in messages if m["reason"] == "compiler-artifact"]
+    scripts = [m for m in artifacts if "custom-build" in m["target"]["kind"]]
+    script_outputs = set()
+    for message in scripts:
+        built = {str(Path(p).parent) for p in message["filenames"]} & outputs.keys()
+        if len(built) != 1 or not outputs[next(iter(built))].script.with_suffix(".sh.real").exists():
+            raise Unsupported(f"build script {message['package_id']} needed an unprepared compiler action")
+        script_outputs.update(built)
+    files = {out: {p.name for p in Path(out).iterdir()
+                   if p.is_file() and not p.name.endswith(".d")} for out in outputs}
+    tests = {str(Path(m["executable"]).parent): Path(m["executable"])
+             for m in artifacts if m["executable"] and (m["profile"]["test"] or "test" in m["target"]["kind"])}
+    runners = {str(Path(c.program).resolve()): c for c in commands if c.kind == "run"}
+    bins = {}
+    units = {}
+    for command in commands:
+        if command.kind == "run" or command.out in script_outputs:
+            continue
+        external = not command.package_dir.is_relative_to(SOURCE)
+        if external and command.script.with_suffix(".sh.real").exists():
+            continue
+        out = command.out
+        package = command.env["CARGO_PKG_NAME"]
+        name = next(values(command.args, "--crate-name"))
+        kind = "doctest" if command.kind == "rustdoc" else "test" if out in tests else "lib"
+        finals = []
+        if kind == "lib" and not external:
+            stamp = Path(out).parent.name
+            for file in sorted(files[out]):
+                if file.endswith(".rmeta"):
+                    continue
+                if f"-{stamp}" not in file and any(f"-{stamp}" in f for f in files[out]):
+                    continue
+                top = Path(out.split("/build/", 1)[0])
+                published = top / file.replace("-" + stamp, "", 1)
+                if "." not in file and not published.is_file():
+                    published = top / command.env.get("CARGO_BIN_NAME", file)
+                if published.is_file():
+                    finals.append(dict(path=str(published), name=file))
+                    bins[str(published)] = out, file
+        units[out or command.script.name] = dict(name=name, package=package, script=str(command.script),
+                                                 dir=str(command.package_dir), out=out, kind=kind,
+                                                 finals=finals, external=external,
+                                                 clippy=Path(command.program).name == "clippy-driver")
+    for command in commands:
+        key = command.out or command.script.name
+        if key not in units:
+            continue
+        unit = units[key]
+        edges, generated = compiler_inputs(command, outputs, files)
+        compiled_edges = {p: n for p, n in edges.items() if p in units}
+        for path, names in edges.items():
+            if path not in units:
+                generated.update(Path(path) / name for name in names)
+        if unit["external"]:
+            generated.add(registry_root(command.package_dir))
+        helpers = []
+        for name, path in sorted(command.env.items()):
+            if not name.startswith("CARGO_BIN_EXE_"):
+                continue
+            if path not in bins:
+                raise Unsupported(f"unowned Cargo binary {path}")
+            out, filename = bins[path]
+            if out != key:
+                helpers.append(artifact_input(out, filename, path))
+        unit.update(deps=sorted(compiled_edges.keys() | {h["output"] for h in helpers}),
+                    inputs=[artifact_input(p, f) for p, names in sorted(compiled_edges.items()) for f in sorted(names)],
+                    files=sorted(files.get(command.out, ())), helpers=helpers,
+                    view=archive(records, generated), runner="", executable="", runtime=[], runtimeView="", runtimeTmp="")
+        if unit["kind"] == "test":
+            executable = tests[command.out]
+            runner = runners.pop(str(executable.resolve()), None)
+            if runner is None:
+                raise Unsupported(f"Cargo did not report running {executable}")
+            tmp = command.env.get("CARGO_TARGET_TMPDIR", "")
+            if tmp and not Path(os.path.normpath(tmp)).is_relative_to(TARGET):
+                raise Unsupported("Cargo supplied a test temporary directory outside the target tree")
+            dynamic = []
+            runtime = set()
+            if out_dir := command.env.get("OUT_DIR"):
+                runtime.add(Path(out_dir))
+            if unit["external"]:
+                runtime.add(registry_root(command.package_dir))
+            for search in runner.env.get("LD_LIBRARY_PATH", "").split(os.pathsep):
+                path = Path(search)
+                if search in compiled_edges:
+                    dynamic.extend(artifact_input(search, f) for f in sorted(files[search]) if ".so" in f)
+                elif search and path.is_relative_to(TARGET) and path.is_dir():
+                    runtime.update(f for f in path.iterdir() if ".so" in f.name)
+            unit.update(runner=str(runner.script), executable=executable.name,
+                        runtime=dynamic, runtimeView=archive(records, runtime), runtimeTmp=tmp)
+    if runners:
+        raise Unsupported("Cargo ran targets that were absent from the recorded plan")
+
+    ordered = []
+    pending = dict(units)
+    wave = 0
+    while pending:
+        ready = [key for key, unit in pending.items() if all(dep not in pending for dep in unit["deps"])]
+        if not ready:
+            raise Unsupported("a cycle in the recorded dependency graph")
+        for key in ready:
+            ordered.append(dict(pending.pop(key), wave=wave))
+        wave += 1
+    (records / "plan.json").write_text(json.dumps({"supported": True, "units": ordered}))
+
+
+if __name__ == "__main__":
+    mode, root, *options = sys.argv[1:]
+    records = Path(root)
+    try:
+        if mode == "config":
+            check_config()
+        else:
+            commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
+            messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
+            if mode == "bootstrap":
+                bootstrap(commands, messages)
+            else:
+                if options == ["partial"] and (wider := needs_source(messages)):
+                    print(f"Build script requires a wider view: {wider}", file=sys.stderr)
+                    sys.exit(2)
+                final_plan(records, commands, messages)
+    except (Unsupported, KeyError, OSError, ValueError) as error:
+        sys.exit(f"Cargo replay: {error}")
