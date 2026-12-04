@@ -366,6 +366,28 @@ fn linked_archive_matches_features() {
         raise ContractError("The directive-only edit changed the native control archive")
     (contract.project / ".cargo/config.toml").unlink()
 
+    # The workspace wrapper also changes the environment of plain rustc
+    # dependencies. A dependency can observe that change without using Clippy.
+    message = "cache contract: dependency saw CLIPPY_ARGS"
+    contract.write("native-helper/src/lib.rs",
+                   f'const _: () = assert!(option_env!("CLIPPY_ARGS").is_none(), "{message}");\n')
+    env = {"CARGO_TARGET_DIR": str(contract.logs / "env-target")}
+    contract.run("env-check-cargo", ["cargo", "check", "--locked", "--offline", "--workspace"], extra_env=env)
+    contract.run("env-check-dagger", [cli, "check", "--rust", "--check=check"])
+    depfiles = Path(env["CARGO_TARGET_DIR"]).rglob("native_helper*.d")
+    if not any("# env-dep:CLIPPY_ARGS" in p.read_text() for p in depfiles):
+        raise ContractError("rustc did not report the dependency's compile-time environment input")
+    for label, command, expected, environment in (
+            ("cargo", ["cargo", "clippy", "--locked", "--offline", "--workspace"], 101, env),
+            ("fresh-cargo", ["cargo", "clippy", "--locked", "--offline", "--workspace"], 101,
+             {"CARGO_TARGET_DIR": str(contract.logs / "env-fresh-target")}),
+            ("dagger", [cli, "--progress=plain", "-vvv", "check", "--rust", "--check=clippy"], 1, {})):
+        code, log = contract.run("env-clippy-" + label, command, allow_failure=True, extra_env=environment)
+        if code != expected or message not in log.read_text():
+            raise ContractError(f"{label} missed the compile-time environment change; see {log}")
+    contract.write("native-helper/src/lib.rs", "")
+    print("PASS check to Clippy: a dependency that reads CLIPPY_ARGS sees the change", flush=True)
+
 
 def verify_fault(args, root, name, module, expected):
     try:
