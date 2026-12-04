@@ -22,13 +22,56 @@ own engine and Cargo target directory.
 | Run Clippy | 4.10 / 0.33 | 1.48 / 0.30 | 1.67 / 0.21 |
 | Check formatting | 1.06 / 0.39 | 0.65 / 0.10 | 0.86 / 0.27 |
 
-On this revision, `artifacts` and `dev-artifacts` build the same graph.
-The original driver called both after the code edit. The table uses the
-first call. For fd that was 2.01 s. The 0.79 s second call already had the
-edited binary. The driver now measures one build per edit.
+The table uses the first build to see each edit. On this revision
+`artifacts` and `dev-artifacts` use the same graph. For fd, calling the
+second name immediately afterward returned the cached binary in 0.79 s.
 [159 observations](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/observations.json) · [Project revisions, toolchains and module hashes](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/summary.json)
 
 ![Full ripgrep edit loop and first invocations on all three projects](benchmark.svg)
+
+### Why did ripgrep’s edit times get worse?
+
+We reran the release candidate (`0f2560b`) and the experiment (`05c4f7b`)
+side by side. Each had its own warm engine. Both ran `dev-artifacts sync`
+first after the same CLI edit. These are medians of three paired rounds.
+
+| Development build | Release candidate | Experimental cache | Local Cargo |
+|---|---:|---:|---:|
+| After editing the CLI | 1.85 s | 5.16 s | 0.48 s |
+| After committing those same bytes | 2.91 s | 0.99 s | 0.04 s |
+
+The experiment was slower on the edit in all three pairs. Both modules
+compiled **one target** each time. Preparing the plan went from **0.48 s**
+to **2.26 s** at the median. Compiling that target went from **0.51 s**
+with an incremental snapshot to **1.66 s** with a clean compile.
+Committing the edit made the release candidate compile a new snapshot.
+The experiment reused the result it had just built.
+[All 45 commands](../bench/results/2026-12-03/cache-actions/release-edit/observations.json) · [Paired engine traces](../bench/results/2026-12-03/cache-actions/release-edit/engine-traces.json)
+
+The previous chart showed **1.37 s** after the regular build had already
+seen the edit. The current chart’s **5.74 s** was the first build to see
+it. The paired run above gives each revision the same starting point.
+[Previous chart data](../bench/results/2026-12-02/ripgrep-dev-loop/summary.json)
+
+Here is what actually ran after a CLI edit in the new round. A compiler
+or test interval goes from the first program starting to the last one
+finishing. The whole-command column also includes the waits between steps.
+
+| Command | Cargo planning inside Dagger | Compiler work inside Dagger | Test execution | Whole command, Dagger / Cargo |
+|---|---:|---:|---:|---:|
+| Build | 2.54 s | 1 target in 1.99 s | — | 5.74 / 0.56 s |
+| Type-check | 2.60 s | 1 target in 0.44 s | — | 4.31 / 0.23 s |
+| Clippy | 2.42 s | 1 target in 0.62 s | — | 4.10 / 0.33 s |
+| Workspace tests | 2.55 s | 3 targets in 5.33 s | 2 programs in 0.94 s | 10.72 / 4.77 s |
+| Switch to the application’s tests after another CLI edit | 3 steps across 2.01 s | 13 targets in 8.61 s | 2 programs in 0.98 s | 12.77 / 1.61 s |
+
+Ripgrep’s build script on Linux uses Cargo’s default rule to watch the
+package. The module therefore runs Cargo’s planning pass over the edited
+source. For Clippy, that cost nearly four times as much as linting the
+changed crate. Formatting calls rustfmt directly and skips that pass.
+In the package switch, Cargo reported only ripgrep recompiling and had
+the test executables ready in 0.65 s.
+[Engine spans for each edit](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/engine-phases.json) · [ripgrep’s build script](https://github.com/BurntSushi/ripgrep/blob/6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30/build.rs)
 
 ## Why does fd spend a minute starting its tests?
 
@@ -61,12 +104,14 @@ Clippy it ran zero build scripts. This replay identifies the work inside
 the earlier spans. Its timings are a separate measurement.
 [Executed build scripts, Cargo report hashes and archive checksums](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
 
-The module already keeps individual Rust compiler results. A build
-script’s generated files and linker instructions still belong to the
-whole command’s plan. The next cache change needs to give that script
-its own result. The four commands above should build jemalloc once. A
-change to a watched C source, build flag or toolchain must still reach
-the library and the code that links it. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
+The release candidate carried Cargo’s prepared dependencies from the
+workspace build into the test command. The experiment gives each Rust
+compile its own cache entry. A build script still runs inside the plan
+for each command. Starting the test plan therefore builds jemalloc again.
+A cache entry for the script must include its generated files and the
+linker instructions it printed. The same inputs should build jemalloc
+once across all four commands. Changing a watched header or feature must
+still change the linked program. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
 
 ## What accounts for the wait on other projects?
 
@@ -134,6 +179,7 @@ one Cargo command to the next. The second also measures edits.
 ```sh
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/fd-sequence --only fd --rounds 1 --command-sequence build test check clippy
 python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/rust-edits --only ripgrep fd serde --rounds 3
+python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/ripgrep-paired --only ripgrep --rounds 3 --feedback --focus commit --compare-module /path/to/checkout-of-0f2560b
 python3 bench/trace_compare.py /tmp/fd-sequence --project fd --single --scenario '2 test'
 ```
 
