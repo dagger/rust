@@ -1,0 +1,59 @@
+let recordedUnit(name: String!, prerequisite: String! = ""): String! {
+  let deps = if (prerequisite == "") { [] } else { ["/t/" + prerequisite] }
+  JSON.encode({{
+    name: name, package: name, script: "/rec/" + name + ".sh", dir: "/src",
+    out: "/t/" + name, kind: "lib", deps: deps,
+    inputs: deps.map { dep => {{output: dep, path: dep + "/output", name: "output"}} },
+    helpers: [], view: "", runner: "", executable: "", runtime: [],
+    runtimeView: "", runtimeTmp: "", finals: [], external: false, clippy: false,
+  }}) :: String!
+}
+
+let rendezvous(job: String!): String! {
+  "python3 -c \"from urllib.request import urlopen; urlopen('http://gate:8080/" + job + "', timeout=35)\"\n"
+}
+
+let verifyCompilerDispatch(scripts: Directory!): Void {
+  # The slow producer cannot finish until the independent branch runs.
+  # That branch needs a different producer, so waiting for a whole depth
+  # to finish would deadlock. The timeout only bounds a failed check.
+  let server = '''
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event
+
+slow = Event()
+independent = Event()
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/slow":
+            slow.set()
+            ok = independent.wait(30)
+        elif self.path == "/independent":
+            ok = slow.wait(30)
+            if ok:
+                independent.set()
+        else:
+            ok = False
+        self.send_response(200 if ok else 408)
+        self.end_headers()
+
+ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+'''
+  let image = container.from("python:3.13-slim-bookworm")
+  let gate = image.withNewFile("/gate.py", server).withExposedPort(8080)
+    .asService(args: ["python3", "/gate.py"])
+  let toolchain = image.withMountedDirectory("/w", scripts)
+    .withServiceBinding("gate", gate)
+    .withEnvVariable("DISPATCH_FIXTURE", UUID.v4)
+  let units = [recordedUnit("slow"), recordedUnit("root"),
+    recordedUnit("independent", "root"), recordedUnit("dependent", "slow")]
+  let built = image
+    .withNewFile("/rec/actions/plan.json", "{\"supported\":true,\"units\":[" + units.join(",") + "]}")
+    .withNewFile("/rec/slow.sh", "set -eu\n" + rendezvous("slow") + "echo slow > /t/slow/output\n")
+    .withNewFile("/rec/root.sh", "echo ready > /t/root/output\n")
+    .withNewFile("/rec/independent.sh", "set -eu\ntest -s /t/root/output\n" + rendezvous("independent"))
+    .withNewFile("/rec/dependent.sh", "test -s /t/slow/output\n")
+  compiler(toolchain: toolchain, built: built, source: directory, workspaceMembers: [], denyWarnings: false).validate
+  null
+}
