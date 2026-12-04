@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 495" width="960" height="495" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Cargo starts independent crates early and compiles the three fd programs together. The current Dagger scheduler starts them in sequence.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b9c4cd"/></marker><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#c2410c"/></marker></defs>
+<rect width="960" height="495" fill="#ffffff"/>
+<text x="32" y="46" font-size="24" font-weight="700" fill="#14212b">When each compiler started on fd</text>
+<text x="32" y="72" font-size="14" fill="#5b6b78">First workspace test after a build · same checkout · incremental compilation off · selected jobs from one paired round</text>
+<rect x="32" y="92" width="17" height="9" rx="2" fill="#a25429"/>
+<text x="55" y="102" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">Cargo</text>
+<rect x="127" y="92" width="17" height="9" rx="2" fill="#246477"/>
+<text x="150" y="102" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">Dagger</text>
+<path d="M185 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="185" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">0 s</text>
+<path d="M287 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="287" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">2 s</text>
+<path d="M389 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="389" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">4 s</text>
+<path d="M491 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="491" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">6 s</text>
+<path d="M593 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="593" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">8 s</text>
+<path d="M695 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="695" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">10 s</text>
+<path d="M797 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="797" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">12 s</text>
+<path d="M899 130 V439" stroke="#b9c4cd" stroke-opacity="0.55"/>
+<text x="899" y="123" font-size="12.5" text-anchor="middle" font-weight="400" fill="#5b6b78">14 s</text>
+<text x="32" y="156" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">syn</text>
+<rect x="192.65" y="139" width="123.42" height="9" rx="2" fill="#a25429"><title>0.15–2.57 s</title></rect>
+<rect x="454.18" y="151" width="109.04" height="9" rx="2" fill="#246477"><title>5.28–7.42 s</title></rect>
+<text x="32" y="200" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">rustix</text>
+<rect x="203.36" y="183" width="72.93" height="9" rx="2" fill="#a25429"><title>0.36–1.79 s</title></rect>
+<rect x="378.39" y="195" width="67.93" height="9" rx="2" fill="#246477"><title>3.79–5.12 s</title></rect>
+<text x="32" y="244" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">diff</text>
+<rect x="193.16" y="227" width="6.63" height="9" rx="2" fill="#a25429"><title>0.16–0.29 s</title></rect>
+<rect x="679.14" y="239" width="6.63" height="9" rx="2" fill="#246477"><title>9.69–9.82 s</title></rect>
+<text x="32" y="288" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">clap_builder</text>
+<rect x="271.70" y="271" width="93.33" height="9" rx="2" fill="#a25429"><title>1.70–3.53 s</title></rect>
+<rect x="567.86" y="283" width="81.55" height="9" rx="2" fill="#246477"><title>7.51–9.11 s</title></rect>
+<text x="32" y="332" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">fd executable</text>
+<rect x="378.80" y="315" width="60.18" height="9" rx="2" fill="#a25429"><title>3.80–4.98 s</title></rect>
+<rect x="703.11" y="327" width="56.46" height="9" rx="2" fill="#246477"><title>10.16–11.27 s</title></rect>
+<text x="32" y="376" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">fd unit tests</text>
+<rect x="378.80" y="359" width="59.67" height="9" rx="2" fill="#a25429"><title>3.80–4.97 s</title></rect>
+<rect x="770.33" y="371" width="52.89" height="9" rx="2" fill="#246477"><title>11.48–12.51 s</title></rect>
+<text x="32" y="420" font-size="14" text-anchor="start" font-weight="600" fill="#14212b">fd integration tests</text>
+<rect x="378.80" y="403" width="26.52" height="9" rx="2" fill="#a25429"><title>3.80–4.32 s</title></rect>
+<rect x="832.55" y="415" width="26.88" height="9" rx="2" fill="#246477"><title>12.70–13.22 s</title></rect>
+<text x="32" y="460" font-size="14" text-anchor="start" font-weight="400" fill="#5b6b78">Each bar spans one compiler job. Its left edge is the time since that tool’s command started.</text>
+<text x="32" y="481" font-size="13" text-anchor="start" font-weight="400" fill="#5b6b78">Both tools compiled 18 Rust targets. The bars for the fd tests show compilation of their executables.</text>
+</svg>

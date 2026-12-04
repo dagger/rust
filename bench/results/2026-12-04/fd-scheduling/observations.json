@@ -1,0 +1,164 @@
+[
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "cargo",
+    "seconds": 51.343881169334054,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "dagger artifacts",
+    "seconds": 66.59953674674034,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "baseline artifacts",
+    "seconds": 64.94906144589186,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "cargo",
+    "seconds": 5.7649410418234766,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "baseline check test",
+    "seconds": 14.63525286782533,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "dagger check test",
+    "seconds": 14.027437282726169,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "baseline artifacts",
+    "seconds": 65.45260886382312,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "cargo",
+    "seconds": 50.83957007806748,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "dagger artifacts",
+    "seconds": 64.51607152586803,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "dagger check test",
+    "seconds": 13.43031957000494,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "cargo",
+    "seconds": 6.1974478219635785,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "baseline check test",
+    "seconds": 14.603465701919049,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "dagger artifacts",
+    "seconds": 67.36556321568787,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "baseline artifacts",
+    "seconds": 64.9618378970772,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "cargo",
+    "seconds": 53.44404115015641,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "baseline check test",
+    "seconds": 14.736915704794228,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "dagger check test",
+    "seconds": 13.76961917616427,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "cargo",
+    "seconds": 5.668319084215909,
+    "exit_code": 0,
+    "ok": true
+  }
+]

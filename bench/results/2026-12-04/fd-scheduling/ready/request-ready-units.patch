@@ -1,0 +1,69 @@
+--- a/compiler/inputs.dang
++++ b/compiler/inputs.dang
+@@ -40,6 +40,7 @@
+   runtimeTmp: String!
+   """Units at the same dependency depth can prepare their inputs in parallel."""
+   wave: Int!
++  eager: Boolean!
+   """Artifacts Cargo publishes."""
+   finals: [ArtifactFile!]!
+   """
+@@ -84,6 +85,8 @@
+   let command: [String!]!
+
+   let compiled: Container! {
+-    mountInputs(from, inputs).withExec(command, disableDaggerInDagger: true, noInit: true)
++    let result = mountInputs(from, inputs).withExec(command, disableDaggerInDagger: true, noInit: true)
++    if (unit.eager) { result.sync }
++    result
+   }
+ }
+--- a/compiler/scripts/plan.py
++++ b/compiler/scripts/plan.py
+@@ -317,6 +317,23 @@
+         for key in ready:
+             ordered.append(dict(pending.pop(key), wave=wave))
+         wave += 1
++    hints = records / "build-outputs.json"
++    in_tests = any(u["kind"] == "test" for u in ordered)
++    for u in ordered:
++        u["eager"] = False
++    if hints.is_file() and in_tests:
++        warm = set(json.loads(hints.read_text()))
++        ranks, upstream_work = {}, {}
++        for u in ordered:
++            stage = max((upstream_work[d] for d in u["deps"]), default=0)
++            eager = u["kind"] != "doctest" and u["out"] not in warm
++            u["eager"] = eager
++            ranks[u["script"]] = (stage, eager, 0 if eager else u["wave"])
++            upstream_work[u["out"]] = stage + int(eager)
++        waves = {rank: n for n, rank in enumerate(sorted(set(ranks.values())))}
++        for u in ordered:
++            u["wave"] = waves[ranks[u["script"]]]
++        ordered.sort(key=lambda u: u["wave"])
+     (records / "plan.json").write_text(json.dumps({"supported": True, "units": ordered}))
+
+
+--- a/compiler/scripts/script_cache.py
++++ b/compiler/scripts/script_cache.py
+@@ -45,6 +45,10 @@
+     widening = (records / "needs-source").exists()
+     if widening and registry_needs_workspace(manifests, runs):
+         return
++    plan = records / "plan.json"
++    if plan.is_file():
++        outputs = sorted(u["out"] for u in json.loads(plan.read_text())["units"] if u["out"])
++        (cache / "build-outputs.json").write_text(json.dumps(outputs))
+     selected = {}
+     real = set()
+     for marker in records.glob("*.sh.real"):
+@@ -76,6 +80,9 @@
+ def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
+     # The receiving invocation's discovery decides which unit IDs to request.
+     # Cargo validates freshness and executes any missing or dirty unit itself.
++    hints = cache / "build-outputs.json"
++    if hints.is_file():
++        shutil.copyfile(hints, records / hints.name)
+     for name in ("required", "script-runs"):
+         for out in (boot / name).read_text().splitlines():
+             key = unit(out, target)

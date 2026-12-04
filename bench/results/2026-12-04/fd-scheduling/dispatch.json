@@ -1,0 +1,283 @@
+{
+  "project": "fd",
+  "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+  "module": "8fb5e01",
+  "workload": "First workspace test after a successful workspace build, with no file changes. Each tool kept its own build results. Eight logical CPUs. Same locked fd checkout, Rust image, target directory /t, default Cargo features/profile and CARGO_INCREMENTAL=0. The Dagger execution order alternates and Cargo occupies each of the three positions. Native Cargo writes --timings. Dagger is timed from outside the CLI. Cargo is timed inside the same image, excluding Docker exec startup.",
+  "schedule_change": "Resolve the existing compiler actions for test programs and the executables they use together within their dependency level. Compiler inputs, helper dependencies, executable hashes in action keys, and the test runner are the same in both Dagger variants.",
+  "validation": "Both Dagger runs executed the same sorted compiler and test container commands within each round. The two test program filenames matched native Cargo, including its disambiguating hashes. The Cargo test programs reported 170 and 126 passing tests.",
+  "rounds": [
+    {
+      "round": 0,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.7649410418234766,
+          "targets": {
+            "Integration tests": [
+              3.8,
+              4.32
+            ],
+            "Executable": [
+              3.8,
+              4.98
+            ],
+            "Unit tests": [
+              3.8,
+              4.97
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "test_counts": [
+            170,
+            126
+          ],
+          "ordinary_rust_compiles": 18,
+          "targets_ready": 4.97,
+          "cargo_timings_sha256": "34100d327d2ad37f50da42654bbf47ae702fc965cb6801fd5c9b4da47e0af8e0"
+        },
+        "Dagger": {
+          "seconds": 14.635,
+          "targets": {
+            "Executable": [
+              10.159,
+              11.266
+            ],
+            "Unit tests": [
+              11.477,
+              12.514
+            ],
+            "Integration tests": [
+              12.697,
+              13.224
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.787,
+          "last_compile": 13.224,
+          "test_interval": [
+            13.355,
+            14.171
+          ]
+        },
+        "Dagger scheduling experiment": {
+          "seconds": 14.028,
+          "targets": {
+            "Unit tests": [
+              10.215,
+              11.584
+            ],
+            "Executable": [
+              10.19,
+              11.611
+            ],
+            "Integration tests": [
+              11.831,
+              12.392
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.779,
+          "last_compile": 12.392,
+          "test_interval": [
+            12.623,
+            13.568
+          ]
+        }
+      }
+    },
+    {
+      "round": 1,
+      "tools": {
+        "Cargo": {
+          "seconds": 6.1974478219635785,
+          "targets": {
+            "Integration tests": [
+              3.91,
+              4.48
+            ],
+            "Executable": [
+              3.91,
+              5.21
+            ],
+            "Unit tests": [
+              3.91,
+              5.26
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "test_counts": [
+            170,
+            126
+          ],
+          "ordinary_rust_compiles": 18,
+          "targets_ready": 5.26,
+          "cargo_timings_sha256": "12dee06bc2e76c8a38a9e92f67092d92a8b455322ba04015c6fd260f7ba6ea47"
+        },
+        "Dagger scheduling experiment": {
+          "seconds": 13.43,
+          "targets": {
+            "Unit tests": [
+              10.1,
+              11.262
+            ],
+            "Executable": [
+              10.083,
+              11.29
+            ],
+            "Integration tests": [
+              11.514,
+              12.039
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.72,
+          "last_compile": 12.039,
+          "test_interval": [
+            12.243,
+            13.027
+          ]
+        },
+        "Dagger": {
+          "seconds": 14.604,
+          "targets": {
+            "Executable": [
+              10.054,
+              11.129
+            ],
+            "Unit tests": [
+              11.324,
+              12.341
+            ],
+            "Integration tests": [
+              12.523,
+              13.095
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.766,
+          "last_compile": 13.095,
+          "test_interval": [
+            13.225,
+            14.122
+          ]
+        }
+      }
+    },
+    {
+      "round": 2,
+      "tools": {
+        "Cargo": {
+          "seconds": 5.668319084215909,
+          "targets": {
+            "Integration tests": [
+              3.72,
+              4.22
+            ],
+            "Executable": [
+              3.72,
+              4.89
+            ],
+            "Unit tests": [
+              3.72,
+              4.88
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "test_counts": [
+            170,
+            126
+          ],
+          "ordinary_rust_compiles": 18,
+          "targets_ready": 4.88,
+          "cargo_timings_sha256": "29615f401bec17316f398d2c828f031561c81516d91480a49c4861aed756c862"
+        },
+        "Dagger": {
+          "seconds": 14.737,
+          "targets": {
+            "Executable": [
+              10.309,
+              11.404
+            ],
+            "Unit tests": [
+              11.586,
+              12.631
+            ],
+            "Integration tests": [
+              12.81,
+              13.336
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.843,
+          "last_compile": 13.336,
+          "test_interval": [
+            13.471,
+            14.272
+          ]
+        },
+        "Dagger scheduling experiment": {
+          "seconds": 13.77,
+          "targets": {
+            "Unit tests": [
+              10.311,
+              11.517
+            ],
+            "Executable": [
+              10.295,
+              11.531
+            ],
+            "Integration tests": [
+              11.747,
+              12.281
+            ]
+          },
+          "test_programs": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "ordinary_rust_compiles": 18,
+          "compiler_and_test_commands_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e",
+          "first_compile": 3.865,
+          "last_compile": 12.281,
+          "test_interval": [
+            12.468,
+            13.254
+          ]
+        }
+      }
+    }
+  ]
+}
