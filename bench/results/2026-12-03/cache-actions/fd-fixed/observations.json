@@ -1,0 +1,261 @@
+[
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "first build",
+    "tool": "dagger artifacts",
+    "seconds": 79.00931815197691,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1,
+      "plan": 1,
+      "unit": 56
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "first build",
+    "tool": "baseline artifacts",
+    "seconds": 86.33656154805794,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1,
+      "plan": 1,
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "first build",
+    "tool": "cargo",
+    "seconds": 74.7821612181142,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "first build",
+    "tool": "cargo incremental",
+    "seconds": 71.31270248629153,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "no change",
+    "tool": "baseline artifacts",
+    "seconds": 0.6547151668928564,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "no change",
+    "tool": "dagger artifacts",
+    "seconds": 0.8693798240274191,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "no change",
+    "tool": "cargo",
+    "seconds": 0.06809424795210361,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "first build at HEAD",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.0428086402826011,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "first build at HEAD",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.116407748311758,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "no change",
+    "tool": "baseline dev-artifacts",
+    "seconds": 0.5673564132303,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "no change",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.6638529868796468,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "no change",
+    "tool": "cargo incremental",
+    "seconds": 0.06259053014218807,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: top crate",
+    "tool": "dagger artifacts",
+    "seconds": 2.875572165939957,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: top crate",
+    "tool": "baseline artifacts",
+    "seconds": 1.8243838991038501,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: top crate",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.3306752038188279,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: top crate",
+    "tool": "dagger dev-artifacts",
+    "seconds": 3.0824280460365117,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 2
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: top crate",
+    "tool": "cargo",
+    "seconds": 1.1652156338095665,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: top crate",
+    "tool": "cargo incremental",
+    "seconds": 0.45802323799580336,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: README",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.822537591215223,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: README",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.5571455331519246,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "plan": 1,
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "edit: README",
+    "tool": "cargo incremental",
+    "seconds": 0.05709037370979786,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after a commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.310269415844232,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after a commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 2.3907895092852414,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after a commit",
+    "tool": "cargo incremental",
+    "seconds": 0.05751492688432336,
+    "exit_code": 0,
+    "ok": true
+  }
+]

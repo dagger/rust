@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 676" role="img" aria-labelledby="title desc" font-family="system-ui, sans-serif" fill="#14212b">
-<title id="title">Local feedback after an edit</title>
-<desc id="desc">Wall-clock seconds per command with warm local caches. Missing or invalid samples appear as a dash.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1823" role="img" aria-labelledby="title desc" font-family="system-ui, sans-serif" fill="#14212b">
+<title id="title">Local Rust feedback</title>
+<desc id="desc">Command times with warm caches for edits and switches between package selections.</desc>
 <rect width="100%" height="100%" fill="white"/>
-<text x="32" y="49" font-size="31" font-weight="700" text-anchor="start" fill="#14212b">Local feedback after an edit</text>
-<text x="32" y="80" font-size="17" font-weight="400" text-anchor="start" fill="#14212b">Edits are in the Rust project. Both tools keep their build results. Times cover the whole command.</text>
+<text x="32" y="49" font-size="31" font-weight="700" text-anchor="start" fill="#14212b">Local Rust feedback</text>
+<text x="32" y="80" font-size="17" font-weight="400" text-anchor="start" fill="#14212b">Both tools keep their caches between commands. Timings cover each command through exit.</text>
 <text x="32" y="109" font-size="15" font-weight="400" text-anchor="start" fill="#526370">2026-12-02  ·  Medians of 3 rounds on one shared host  ·  Dagger v1.0.0-beta.31  ·  Rust 1.100.1-bookworm</text>
-<text x="32" y="147" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">ripgrep</text>
+<text x="32" y="147" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">ripgrep after an edit</text>
 <text x="559" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger</text>
 <text x="718" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Cargo</text>
 <text x="942" y="180" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger − Cargo</text>
@@ -13,53 +13,393 @@
 <text x="35" y="213" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing the top crate</text>
 <text x="559" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.37 s</text>
 <text x="718" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.50 s</text>
-<text x="942" y="213" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.87 s</text>
+<text x="942" y="213" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+0.87 s</text>
 <text x="35" y="247" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing a shared crate</text>
 <text x="559" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.82 s</text>
 <text x="718" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.79 s</text>
-<text x="942" y="247" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.03 s</text>
+<text x="942" y="247" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+1.03 s</text>
 <rect x="24" y="258" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="281" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after editing the README</text>
 <text x="559" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">2.12 s</text>
 <text x="718" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.46 s</text>
-<text x="942" y="281" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.65 s</text>
+<text x="942" y="281" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+1.65 s</text>
 <text x="35" y="315" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Build after committing the edits</text>
 <text x="559" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.07 s</text>
 <text x="718" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.04 s</text>
-<text x="942" y="315" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+4.03 s</text>
+<text x="942" y="315" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+4.03 s</text>
 <rect x="24" y="326" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="349" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Type-check after a code edit</text>
 <text x="559" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.52 s</text>
 <text x="718" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.23 s</text>
-<text x="942" y="349" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.29 s</text>
+<text x="942" y="349" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+1.29 s</text>
 <text x="35" y="383" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Run Clippy after a code edit</text>
 <text x="559" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.62 s</text>
 <text x="718" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.32 s</text>
-<text x="942" y="383" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+1.30 s</text>
+<text x="942" y="383" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+1.30 s</text>
 <rect x="24" y="394" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="417" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Check formatting after a code edit</text>
 <text x="559" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.97 s</text>
 <text x="718" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.36 s</text>
-<text x="942" y="417" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+0.60 s</text>
+<text x="942" y="417" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+0.60 s</text>
 <text x="35" y="451" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the workspace after a code edit</text>
 <text x="559" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.53 s</text>
 <text x="718" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">4.78 s</text>
-<text x="942" y="451" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">-0.25 s</text>
+<text x="942" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">-0.25 s</text>
 <text x="35" y="472" font-size="14" font-weight="400" text-anchor="start" fill="#526370">All runs in seconds     Dagger  4.53 / 4.53 / 15.51     ·     Cargo  4.75 / 4.78 / 5.14</text>
 <rect x="24" y="483" width="932" height="55" rx="4" fill="#f0f4f6"/>
-<text x="35" y="506" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Switch from workspace tests to one package</text>
+<text x="35" y="506" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Edit the top crate and test one package</text>
 <text x="559" y="506" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">16.52 s</text>
 <text x="718" y="506" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.51 s</text>
-<text x="942" y="506" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+15.01 s</text>
+<text x="942" y="506" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+15.01 s</text>
 <text x="35" y="527" font-size="14" font-weight="400" text-anchor="start" fill="#526370">All runs in seconds     Dagger  16.35 / 16.52 / 23.63     ·     Cargo  1.51 / 1.49 / 1.51</text>
-<text x="35" y="561" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">See a failing assertion</text>
+<text x="35" y="561" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Run tests after introducing a failing assertion</text>
 <text x="559" y="561" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.02 s</text>
 <text x="718" y="561" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.69 s</text>
-<text x="942" y="561" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.33 s</text>
+<text x="942" y="561" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+2.33 s</text>
 <rect x="24" y="572" width="932" height="34" rx="4" fill="#f0f4f6"/>
 <text x="35" y="595" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Verify the repaired assertion</text>
 <text x="559" y="595" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">3.72 s</text>
 <text x="718" y="595" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.49 s</text>
-<text x="942" y="595" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">+2.23 s</text>
-<text x="32" y="647" font-size="14" font-weight="400" text-anchor="start" fill="#526370">A positive difference means a longer wait with Dagger. A dash means a comparable timing is unavailable.</text>
+<text x="942" y="595" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">+2.23 s</text>
+<text x="32" y="648" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">Switching test scope without editing ripgrep</text>
+<text x="32" y="674" font-size="15" font-weight="400" text-anchor="start" fill="#526370">2026-12-03  ·  Median of 3 rounds on one shared host</text>
+<text x="559" y="703" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger</text>
+<text x="942" y="703" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Local Cargo</text>
+<rect x="24" y="713" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="736" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Switch from workspace tests to the application</text>
+<text x="559" y="736" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">15.75 s</text>
+<text x="942" y="736" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.95 s</text>
+<text x="35" y="770" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the application again</text>
+<text x="559" y="770" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.92 s</text>
+<text x="942" y="770" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.95 s</text>
+<text x="32" y="811" font-size="15" font-weight="400" text-anchor="start" fill="#526370">2026-12-03  ·  One round with detailed Dagger tracing</text>
+<text x="559" y="840" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Dagger</text>
+<text x="750" y="840" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Cargo inside Dagger</text>
+<text x="942" y="840" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Local Cargo</text>
+<rect x="24" y="850" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="873" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Switch from workspace tests to the application</text>
+<text x="559" y="873" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">23.43 s</text>
+<text x="750" y="873" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">10.43 s</text>
+<text x="942" y="873" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.47 s</text>
+<text x="35" y="907" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the application again</text>
+<text x="559" y="907" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.77 s</text>
+<text x="750" y="907" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.90 s</text>
+<text x="942" y="907" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.29 s</text>
+<text x="32" y="946" font-size="17" font-weight="700" text-anchor="start" fill="#14212b">Inside the 23.43 s Dagger run</text>
+<text x="32" y="976" font-size="14" font-weight="400" text-anchor="start" fill="#526370">Prepare dependencies</text>
+<text x="32" y="1001" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">6.2 s</text>
+<text x="264" y="976" font-size="14" font-weight="400" text-anchor="start" fill="#526370">Plan the build twice</text>
+<text x="264" y="1001" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">2.1 s</text>
+<text x="496" y="976" font-size="14" font-weight="400" text-anchor="start" fill="#526370">Prepare 11 compiler targets</text>
+<text x="496" y="1001" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">13.1 s</text>
+<text x="728" y="976" font-size="14" font-weight="400" text-anchor="start" fill="#526370">Run both test programs</text>
+<text x="728" y="1001" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">0.1 s and 1.4 s</text>
+<text x="32" y="1029" font-size="14" font-weight="400" text-anchor="start" fill="#526370">Timings are measured inside the engine. Some steps overlap.</text>
+<text x="32" y="1057" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">Cache experiment on the same ripgrep checkout</text>
+<text x="32" y="1083" font-size="15" font-weight="400" text-anchor="start" fill="#526370">5 paired rounds on one host. The first row starts with empty build caches.</text>
+<text x="559" y="1111" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Saved module</text>
+<text x="750" y="1111" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Cache experiment</text>
+<text x="942" y="1111" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">Local Cargo</text>
+<rect x="24" y="1121" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="1144" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Workspace tests from empty caches</text>
+<text x="559" y="1144" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">26.48 s</text>
+<text x="750" y="1144" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">35.43 s</text>
+<text x="942" y="1144" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">17.90 s</text>
+<text x="35" y="1178" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Switch from workspace tests to the application</text>
+<text x="559" y="1178" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">15.82 s</text>
+<text x="750" y="1178" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">13.11 s</text>
+<text x="942" y="1178" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.94 s</text>
+<rect x="24" y="1189" width="932" height="34" rx="4" fill="#f0f4f6"/>
+<text x="35" y="1212" font-size="15" font-weight="400" text-anchor="start" fill="#14212b">Test the application again</text>
+<text x="559" y="1212" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.95 s</text>
+<text x="750" y="1212" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">1.09 s</text>
+<text x="942" y="1212" font-size="15" font-weight="400" text-anchor="end" fill="#14212b">0.94 s</text>
+<text x="32" y="1266" font-size="21" font-weight="700" text-anchor="start" fill="#14212b">Where these earlier runs spent their time</text>
+<rect x="32" y="1282" width="13" height="13" rx="2" fill="#526f9c"/>
+<text x="52" y="1293" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Cargo planning</text>
+<rect x="216" y="1282" width="13" height="13" rx="2" fill="#ab5a27"/>
+<text x="236" y="1293" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">HEAD compiles</text>
+<rect x="400" y="1282" width="13" height="13" rx="2" fill="#287a86"/>
+<text x="420" y="1293" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Compiles</text>
+<rect x="584" y="1282" width="13" height="13" rx="2" fill="#4f804c"/>
+<text x="604" y="1293" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Tests</text>
+<rect x="768" y="1282" width="13" height="13" rx="2" fill="#798994"/>
+<text x="788" y="1293" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Setup</text>
+<text x="32" y="1328" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">fd · edit: README</text>
+<text x="32" y="1369" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Candidate</text>
+<rect x="178" y="1352" width="678.00" height="25" rx="3" fill="#f0f4f6"/>
+<rect x="182.36" y="1352" width="613.77" height="4" fill="#526f9c"><title>Cargo planning 0.41–58.86 s</title></rect>
+<rect x="830.30" y="1362" width="22.05" height="4" fill="#287a86"><title>Compiles 62.12–64.22 s</title></rect>
+<text x="942" y="1369" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">64.57 s</text>
+<text x="178" y="1395" font-size="13" font-weight="400" text-anchor="start" fill="#526370">1 cargo planning · 1 compiles</text>
+<text x="32" y="1422" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Saved module</text>
+<rect x="178" y="1405" width="31.56" height="25" rx="3" fill="#f0f4f6"/>
+<rect x="183.55" y="1405" width="7.25" height="4" fill="#526f9c"><title>Cargo planning 0.53–1.22 s</title></rect>
+<rect x="192.77" y="1415" width="11.92" height="4" fill="#287a86"><title>Compiles 1.41–2.54 s</title></rect>
+<rect x="205.09" y="1425" width="1.00" height="4" fill="#798994"><title>Setup 2.58–2.61 s</title></rect>
+<text x="942" y="1422" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">3.00 s</text>
+<text x="178" y="1448" font-size="13" font-weight="400" text-anchor="start" fill="#526370">1 cargo planning · 1 compiles · 1 setup</text>
+<text x="32" y="1483" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">fd · edit: top crate</text>
+<text x="32" y="1524" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Candidate</text>
+<rect x="178" y="1507" width="678.00" height="25" rx="3" fill="#f0f4f6"/>
+<rect x="238.10" y="1512" width="9.04" height="4" fill="#ab5a27"><title>HEAD compiles 0.90–1.03 s</title></rect>
+<rect x="240.24" y="1512" width="9.44" height="4" fill="#ab5a27"><title>HEAD compiles 0.93–1.07 s</title></rect>
+<rect x="238.24" y="1512" width="11.98" height="4" fill="#ab5a27"><title>HEAD compiles 0.90–1.08 s</title></rect>
+<rect x="238.24" y="1512" width="11.98" height="4" fill="#ab5a27"><title>HEAD compiles 0.90–1.08 s</title></rect>
+<rect x="237.70" y="1512" width="17.13" height="4" fill="#ab5a27"><title>HEAD compiles 0.89–1.15 s</title></rect>
+<rect x="243.79" y="1512" width="20.61" height="4" fill="#ab5a27"><title>HEAD compiles 0.98–1.29 s</title></rect>
+<rect x="247.00" y="1512" width="17.47" height="4" fill="#ab5a27"><title>HEAD compiles 1.03–1.29 s</title></rect>
+<rect x="243.52" y="1512" width="22.62" height="4" fill="#ab5a27"><title>HEAD compiles 0.98–1.32 s</title></rect>
+<rect x="244.33" y="1512" width="27.44" height="4" fill="#ab5a27"><title>HEAD compiles 0.99–1.40 s</title></rect>
+<rect x="247.47" y="1512" width="25.70" height="4" fill="#ab5a27"><title>HEAD compiles 1.04–1.42 s</title></rect>
+<rect x="242.45" y="1512" width="32.13" height="4" fill="#ab5a27"><title>HEAD compiles 0.96–1.44 s</title></rect>
+<rect x="239.17" y="1512" width="37.88" height="4" fill="#ab5a27"><title>HEAD compiles 0.91–1.48 s</title></rect>
+<rect x="242.92" y="1512" width="39.56" height="4" fill="#ab5a27"><title>HEAD compiles 0.97–1.56 s</title></rect>
+<rect x="238.44" y="1512" width="44.84" height="4" fill="#ab5a27"><title>HEAD compiles 0.90–1.57 s</title></rect>
+<rect x="256.58" y="1512" width="28.91" height="4" fill="#ab5a27"><title>HEAD compiles 1.17–1.61 s</title></rect>
+<rect x="247.14" y="1512" width="40.22" height="4" fill="#ab5a27"><title>HEAD compiles 1.03–1.63 s</title></rect>
+<rect x="248.95" y="1512" width="39.15" height="4" fill="#ab5a27"><title>HEAD compiles 1.06–1.65 s</title></rect>
+<rect x="249.95" y="1512" width="38.42" height="4" fill="#ab5a27"><title>HEAD compiles 1.07–1.65 s</title></rect>
+<rect x="250.95" y="1512" width="39.35" height="4" fill="#ab5a27"><title>HEAD compiles 1.09–1.68 s</title></rect>
+<rect x="256.58" y="1512" width="37.88" height="4" fill="#ab5a27"><title>HEAD compiles 1.17–1.74 s</title></rect>
+<rect x="274.18" y="1512" width="29.05" height="4" fill="#ab5a27"><title>HEAD compiles 1.44–1.87 s</title></rect>
+<rect x="248.48" y="1512" width="58.56" height="4" fill="#ab5a27"><title>HEAD compiles 1.05–1.93 s</title></rect>
+<rect x="243.39" y="1512" width="64.86" height="4" fill="#ab5a27"><title>HEAD compiles 0.98–1.95 s</title></rect>
+<rect x="249.41" y="1512" width="64.99" height="4" fill="#ab5a27"><title>HEAD compiles 1.07–2.04 s</title></rect>
+<rect x="288.10" y="1512" width="26.77" height="4" fill="#ab5a27"><title>HEAD compiles 1.65–2.04 s</title></rect>
+<rect x="267.69" y="1512" width="54.41" height="4" fill="#ab5a27"><title>HEAD compiles 1.34–2.15 s</title></rect>
+<rect x="311.12" y="1512" width="23.63" height="4" fill="#ab5a27"><title>HEAD compiles 1.99–2.34 s</title></rect>
+<rect x="324.44" y="1512" width="25.23" height="4" fill="#ab5a27"><title>HEAD compiles 2.19–2.56 s</title></rect>
+<rect x="311.06" y="1512" width="42.43" height="4" fill="#ab5a27"><title>HEAD compiles 1.99–2.62 s</title></rect>
+<rect x="318.35" y="1512" width="39.35" height="4" fill="#ab5a27"><title>HEAD compiles 2.10–2.69 s</title></rect>
+<rect x="245.53" y="1512" width="113.71" height="4" fill="#ab5a27"><title>HEAD compiles 1.01–2.71 s</title></rect>
+<rect x="337.16" y="1512" width="22.15" height="4" fill="#ab5a27"><title>HEAD compiles 2.38–2.71 s</title></rect>
+<rect x="309.65" y="1512" width="62.65" height="4" fill="#ab5a27"><title>HEAD compiles 1.97–2.90 s</title></rect>
+<rect x="374.31" y="1512" width="5.49" height="4" fill="#ab5a27"><title>HEAD compiles 2.93–3.02 s</title></rect>
+<rect x="245.93" y="1512" width="145.91" height="4" fill="#ab5a27"><title>HEAD compiles 1.01–3.19 s</title></rect>
+<rect x="395.79" y="1512" width="18.41" height="4" fill="#ab5a27"><title>HEAD compiles 3.25–3.53 s</title></rect>
+<rect x="318.42" y="1512" width="106.49" height="4" fill="#ab5a27"><title>HEAD compiles 2.10–3.69 s</title></rect>
+<rect x="395.79" y="1512" width="32.59" height="4" fill="#ab5a27"><title>HEAD compiles 3.25–3.74 s</title></rect>
+<rect x="395.46" y="1512" width="36.21" height="4" fill="#ab5a27"><title>HEAD compiles 3.25–3.79 s</title></rect>
+<rect x="238.10" y="1512" width="201.66" height="4" fill="#ab5a27"><title>HEAD compiles 0.90–3.91 s</title></rect>
+<rect x="430.86" y="1512" width="9.30" height="4" fill="#ab5a27"><title>HEAD compiles 3.78–3.92 s</title></rect>
+<rect x="434.74" y="1512" width="11.45" height="4" fill="#ab5a27"><title>HEAD compiles 3.84–4.01 s</title></rect>
+<rect x="427.31" y="1512" width="25.17" height="4" fill="#ab5a27"><title>HEAD compiles 3.73–4.10 s</title></rect>
+<rect x="395.79" y="1512" width="67.67" height="4" fill="#ab5a27"><title>HEAD compiles 3.25–4.26 s</title></rect>
+<rect x="467.67" y="1512" width="6.16" height="4" fill="#ab5a27"><title>HEAD compiles 4.33–4.42 s</title></rect>
+<rect x="351.82" y="1512" width="190.35" height="4" fill="#ab5a27"><title>HEAD compiles 2.60–5.44 s</title></rect>
+<rect x="382.40" y="1512" width="168.46" height="4" fill="#ab5a27"><title>HEAD compiles 3.05–5.57 s</title></rect>
+<rect x="361.12" y="1512" width="208.42" height="4" fill="#ab5a27"><title>HEAD compiles 2.74–5.85 s</title></rect>
+<rect x="442.44" y="1512" width="151.19" height="4" fill="#ab5a27"><title>HEAD compiles 3.95–6.21 s</title></rect>
+<rect x="544.51" y="1512" width="71.01" height="4" fill="#ab5a27"><title>HEAD compiles 5.48–6.54 s</title></rect>
+<rect x="595.17" y="1512" width="22.09" height="4" fill="#ab5a27"><title>HEAD compiles 6.23–6.56 s</title></rect>
+<rect x="595.17" y="1512" width="23.56" height="4" fill="#ab5a27"><title>HEAD compiles 6.23–6.58 s</title></rect>
+<rect x="618.00" y="1512" width="2.74" height="4" fill="#ab5a27"><title>HEAD compiles 6.57–6.62 s</title></rect>
+<rect x="623.35" y="1512" width="20.15" height="4" fill="#ab5a27"><title>HEAD compiles 6.65–6.96 s</title></rect>
+<rect x="621.01" y="1512" width="41.70" height="4" fill="#ab5a27"><title>HEAD compiles 6.62–7.24 s</title></rect>
+<rect x="666.19" y="1512" width="94.91" height="4" fill="#ab5a27"><title>HEAD compiles 7.29–8.71 s</title></rect>
+<rect x="765.64" y="1517" width="66.80" height="4" fill="#287a86"><title>Compiles 8.78–9.78 s</title></rect>
+<rect x="211.00" y="1527" width="1.20" height="4" fill="#798994"><title>Setup 0.49–0.51 s</title></rect>
+<text x="942" y="1524" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">10.13 s</text>
+<text x="178" y="1550" font-size="13" font-weight="400" text-anchor="start" fill="#526370">1 setup · 56 head compiles · 1 compiles</text>
+<text x="32" y="1577" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Saved module</text>
+<rect x="178" y="1560" width="80.72" height="25" rx="3" fill="#f0f4f6"/>
+<rect x="205.98" y="1570" width="29.11" height="4" fill="#287a86"><title>Compiles 0.42–0.85 s</title></rect>
+<rect x="236.16" y="1580" width="1.00" height="4" fill="#798994"><title>Setup 0.87–0.88 s</title></rect>
+<text x="942" y="1577" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">1.21 s</text>
+<text x="178" y="1603" font-size="13" font-weight="400" text-anchor="start" fill="#526370">1 compiles · 1 setup</text>
+<text x="32" y="1638" font-size="17" font-weight="600" text-anchor="start" fill="#14212b">serde · tests: after top edit</text>
+<text x="32" y="1679" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Candidate</text>
+<rect x="178" y="1662" width="678.00" height="25" rx="3" fill="#f0f4f6"/>
+<rect x="183.90" y="1662" width="15.13" height="4" fill="#526f9c"><title>Cargo planning 0.48–1.72 s</title></rect>
+<rect x="237.57" y="1667" width="19.35" height="4" fill="#ab5a27"><title>HEAD compiles 4.88–6.47 s</title></rect>
+<rect x="257.10" y="1667" width="5.40" height="4" fill="#ab5a27"><title>HEAD compiles 6.49–6.93 s</title></rect>
+<rect x="265.42" y="1667" width="1.00" height="4" fill="#ab5a27"><title>HEAD compiles 7.17–7.22 s</title></rect>
+<rect x="266.28" y="1667" width="3.92" height="4" fill="#ab5a27"><title>HEAD compiles 7.24–7.56 s</title></rect>
+<rect x="270.35" y="1667" width="1.94" height="4" fill="#ab5a27"><title>HEAD compiles 7.57–7.73 s</title></rect>
+<rect x="265.47" y="1667" width="18.33" height="4" fill="#ab5a27"><title>HEAD compiles 7.17–8.67 s</title></rect>
+<rect x="283.99" y="1667" width="5.11" height="4" fill="#ab5a27"><title>HEAD compiles 8.69–9.11 s</title></rect>
+<rect x="272.45" y="1667" width="17.30" height="4" fill="#ab5a27"><title>HEAD compiles 7.74–9.16 s</title></rect>
+<rect x="290.00" y="1667" width="17.53" height="4" fill="#ab5a27"><title>HEAD compiles 9.18–10.62 s</title></rect>
+<rect x="316.09" y="1667" width="5.26" height="4" fill="#ab5a27"><title>HEAD compiles 11.32–11.75 s</title></rect>
+<rect x="321.49" y="1667" width="2.16" height="4" fill="#ab5a27"><title>HEAD compiles 11.76–11.94 s</title></rect>
+<rect x="323.80" y="1667" width="17.10" height="4" fill="#ab5a27"><title>HEAD compiles 11.95–13.36 s</title></rect>
+<rect x="341.10" y="1667" width="4.55" height="4" fill="#ab5a27"><title>HEAD compiles 13.37–13.74 s</title></rect>
+<rect x="349.99" y="1667" width="6.29" height="4" fill="#ab5a27"><title>HEAD compiles 14.10–14.62 s</title></rect>
+<rect x="350.01" y="1667" width="21.53" height="4" fill="#ab5a27"><title>HEAD compiles 14.10–15.87 s</title></rect>
+<rect x="371.79" y="1667" width="21.53" height="4" fill="#ab5a27"><title>HEAD compiles 15.89–17.65 s</title></rect>
+<rect x="400.06" y="1667" width="1.00" height="4" fill="#ab5a27"><title>HEAD compiles 18.20–18.28 s</title></rect>
+<rect x="400.62" y="1667" width="3.98" height="4" fill="#ab5a27"><title>HEAD compiles 18.25–18.58 s</title></rect>
+<rect x="400.17" y="1667" width="4.71" height="4" fill="#ab5a27"><title>HEAD compiles 18.21–18.60 s</title></rect>
+<rect x="400.06" y="1667" width="5.01" height="4" fill="#ab5a27"><title>HEAD compiles 18.20–18.62 s</title></rect>
+<rect x="400.62" y="1667" width="5.45" height="4" fill="#ab5a27"><title>HEAD compiles 18.25–18.70 s</title></rect>
+<rect x="400.44" y="1667" width="7.07" height="4" fill="#ab5a27"><title>HEAD compiles 18.24–18.82 s</title></rect>
+<rect x="400.23" y="1667" width="7.48" height="4" fill="#ab5a27"><title>HEAD compiles 18.22–18.83 s</title></rect>
+<rect x="400.06" y="1667" width="7.78" height="4" fill="#ab5a27"><title>HEAD compiles 18.20–18.84 s</title></rect>
+<rect x="400.06" y="1667" width="8.84" height="4" fill="#ab5a27"><title>HEAD compiles 18.20–18.93 s</title></rect>
+<rect x="400.35" y="1667" width="9.76" height="4" fill="#ab5a27"><title>HEAD compiles 18.23–19.03 s</title></rect>
+<rect x="400.17" y="1667" width="10.08" height="4" fill="#ab5a27"><title>HEAD compiles 18.21–19.04 s</title></rect>
+<rect x="400.10" y="1667" width="10.61" height="4" fill="#ab5a27"><title>HEAD compiles 18.21–19.08 s</title></rect>
+<rect x="400.47" y="1667" width="10.27" height="4" fill="#ab5a27"><title>HEAD compiles 18.24–19.08 s</title></rect>
+<rect x="400.62" y="1667" width="10.23" height="4" fill="#ab5a27"><title>HEAD compiles 18.25–19.09 s</title></rect>
+<rect x="410.57" y="1667" width="5.39" height="4" fill="#ab5a27"><title>HEAD compiles 19.07–19.51 s</title></rect>
+<rect x="411.01" y="1667" width="10.09" height="4" fill="#ab5a27"><title>HEAD compiles 19.10–19.93 s</title></rect>
+<rect x="400.37" y="1667" width="23.64" height="4" fill="#ab5a27"><title>HEAD compiles 18.23–20.17 s</title></rect>
+<rect x="424.26" y="1667" width="3.59" height="4" fill="#ab5a27"><title>HEAD compiles 20.19–20.48 s</title></rect>
+<rect x="416.22" y="1667" width="13.47" height="4" fill="#ab5a27"><title>HEAD compiles 19.53–20.63 s</title></rect>
+<rect x="430.04" y="1667" width="25.40" height="4" fill="#ab5a27"><title>HEAD compiles 20.66–22.75 s</title></rect>
+<rect x="455.89" y="1667" width="2.50" height="4" fill="#ab5a27"><title>HEAD compiles 22.78–22.99 s</title></rect>
+<rect x="464.32" y="1667" width="8.86" height="4" fill="#ab5a27"><title>HEAD compiles 23.47–24.20 s</title></rect>
+<rect x="478.99" y="1667" width="38.92" height="4" fill="#ab5a27"><title>HEAD compiles 24.68–27.87 s</title></rect>
+<rect x="546.57" y="1667" width="5.99" height="4" fill="#ab5a27"><title>HEAD compiles 30.22–30.71 s</title></rect>
+<rect x="558.48" y="1667" width="25.41" height="4" fill="#ab5a27"><title>HEAD compiles 31.19–33.28 s</title></rect>
+<rect x="608.21" y="1667" width="12.49" height="4" fill="#ab5a27"><title>HEAD compiles 35.27–36.29 s</title></rect>
+<rect x="630.51" y="1667" width="2.31" height="4" fill="#ab5a27"><title>HEAD compiles 37.10–37.29 s</title></rect>
+<rect x="636.33" y="1667" width="8.44" height="4" fill="#ab5a27"><title>HEAD compiles 37.58–38.27 s</title></rect>
+<rect x="652.30" y="1667" width="10.93" height="4" fill="#ab5a27"><title>HEAD compiles 38.88–39.78 s</title></rect>
+<rect x="673.05" y="1667" width="9.83" height="4" fill="#ab5a27"><title>HEAD compiles 40.59–41.39 s</title></rect>
+<rect x="690.77" y="1667" width="20.10" height="4" fill="#ab5a27"><title>HEAD compiles 42.04–43.69 s</title></rect>
+<rect x="719.36" y="1667" width="3.38" height="4" fill="#ab5a27"><title>HEAD compiles 44.38–44.66 s</title></rect>
+<rect x="727.25" y="1667" width="2.85" height="4" fill="#ab5a27"><title>HEAD compiles 45.03–45.26 s</title></rect>
+<rect x="734.50" y="1667" width="17.69" height="4" fill="#ab5a27"><title>HEAD compiles 45.62–47.07 s</title></rect>
+<rect x="765.26" y="1667" width="4.09" height="4" fill="#ab5a27"><title>HEAD compiles 48.15–48.48 s</title></rect>
+<rect x="773.25" y="1667" width="4.21" height="4" fill="#ab5a27"><title>HEAD compiles 48.80–49.15 s</title></rect>
+<rect x="782.75" y="1667" width="3.03" height="4" fill="#ab5a27"><title>HEAD compiles 49.58–49.83 s</title></rect>
+<rect x="789.42" y="1667" width="7.84" height="4" fill="#ab5a27"><title>HEAD compiles 50.13–50.77 s</title></rect>
+<rect x="805.40" y="1667" width="1.59" height="4" fill="#ab5a27"><title>HEAD compiles 51.44–51.57 s</title></rect>
+<rect x="810.78" y="1667" width="1.43" height="4" fill="#ab5a27"><title>HEAD compiles 51.88–51.99 s</title></rect>
+<rect x="815.65" y="1667" width="4.21" height="4" fill="#ab5a27"><title>HEAD compiles 52.28–52.62 s</title></rect>
+<rect x="203.76" y="1672" width="4.37" height="4" fill="#287a86"><title>Compiles 2.11–2.47 s</title></rect>
+<rect x="209.04" y="1672" width="4.42" height="4" fill="#287a86"><title>Compiles 2.54–2.91 s</title></rect>
+<rect x="215.37" y="1672" width="4.40" height="4" fill="#287a86"><title>Compiles 3.06–3.42 s</title></rect>
+<rect x="215.78" y="1672" width="20.42" height="4" fill="#287a86"><title>Compiles 3.10–4.77 s</title></rect>
+<rect x="262.69" y="1672" width="2.05" height="4" fill="#287a86"><title>Compiles 6.94–7.11 s</title></rect>
+<rect x="308.19" y="1672" width="7.15" height="4" fill="#287a86"><title>Compiles 10.67–11.26 s</title></rect>
+<rect x="345.84" y="1672" width="2.79" height="4" fill="#287a86"><title>Compiles 13.76–13.99 s</title></rect>
+<rect x="393.57" y="1672" width="4.94" height="4" fill="#287a86"><title>Compiles 17.67–18.08 s</title></rect>
+<rect x="458.90" y="1672" width="3.16" height="4" fill="#287a86"><title>Compiles 23.03–23.29 s</title></rect>
+<rect x="473.70" y="1672" width="3.72" height="4" fill="#287a86"><title>Compiles 24.24–24.55 s</title></rect>
+<rect x="518.28" y="1672" width="25.86" height="4" fill="#287a86"><title>Compiles 27.90–30.02 s</title></rect>
+<rect x="553.04" y="1672" width="4.11" height="4" fill="#287a86"><title>Compiles 30.75–31.08 s</title></rect>
+<rect x="584.36" y="1672" width="21.44" height="4" fill="#287a86"><title>Compiles 33.31–35.07 s</title></rect>
+<rect x="621.23" y="1672" width="7.86" height="4" fill="#287a86"><title>Compiles 36.34–36.98 s</title></rect>
+<rect x="633.37" y="1672" width="1.51" height="4" fill="#287a86"><title>Compiles 37.33–37.46 s</title></rect>
+<rect x="645.23" y="1672" width="5.62" height="4" fill="#287a86"><title>Compiles 38.30–38.77 s</title></rect>
+<rect x="663.67" y="1672" width="7.93" height="4" fill="#287a86"><title>Compiles 39.82–40.47 s</title></rect>
+<rect x="683.41" y="1672" width="5.81" height="4" fill="#287a86"><title>Compiles 41.44–41.91 s</title></rect>
+<rect x="711.43" y="1672" width="6.07" height="4" fill="#287a86"><title>Compiles 43.73–44.23 s</title></rect>
+<rect x="723.29" y="1672" width="2.55" height="4" fill="#287a86"><title>Compiles 44.70–44.91 s</title></rect>
+<rect x="730.61" y="1672" width="2.46" height="4" fill="#287a86"><title>Compiles 45.30–45.51 s</title></rect>
+<rect x="752.67" y="1672" width="11.11" height="4" fill="#287a86"><title>Compiles 47.11–48.02 s</title></rect>
+<rect x="769.87" y="1672" width="2.00" height="4" fill="#287a86"><title>Compiles 48.52–48.69 s</title></rect>
+<rect x="778.03" y="1672" width="3.28" height="4" fill="#287a86"><title>Compiles 49.19–49.46 s</title></rect>
+<rect x="786.25" y="1672" width="1.51" height="4" fill="#287a86"><title>Compiles 49.87–49.99 s</title></rect>
+<rect x="797.69" y="1672" width="6.25" height="4" fill="#287a86"><title>Compiles 50.80–51.32 s</title></rect>
+<rect x="807.56" y="1672" width="1.63" height="4" fill="#287a86"><title>Compiles 51.61–51.75 s</title></rect>
+<rect x="812.77" y="1672" width="1.31" height="4" fill="#287a86"><title>Compiles 52.04–52.15 s</title></rect>
+<rect x="820.39" y="1672" width="2.85" height="4" fill="#287a86"><title>Compiles 52.66–52.90 s</title></rect>
+<rect x="825.92" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.12–53.18 s</title></rect>
+<rect x="826.04" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.13–53.18 s</title></rect>
+<rect x="826.27" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.15–53.22 s</title></rect>
+<rect x="826.14" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.14–53.22 s</title></rect>
+<rect x="826.59" y="1677" width="1.01" height="4" fill="#4f804c"><title>Tests 53.17–53.26 s</title></rect>
+<rect x="826.53" y="1677" width="1.07" height="4" fill="#4f804c"><title>Tests 53.17–53.26 s</title></rect>
+<rect x="826.71" y="1677" width="1.07" height="4" fill="#4f804c"><title>Tests 53.18–53.27 s</title></rect>
+<rect x="827.02" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.21–53.27 s</title></rect>
+<rect x="827.19" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.22–53.30 s</title></rect>
+<rect x="827.27" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.23–53.31 s</title></rect>
+<rect x="827.52" y="1677" width="1.05" height="4" fill="#4f804c"><title>Tests 53.25–53.34 s</title></rect>
+<rect x="826.63" y="1677" width="2.63" height="4" fill="#4f804c"><title>Tests 53.18–53.39 s</title></rect>
+<rect x="828.10" y="1677" width="1.16" height="4" fill="#4f804c"><title>Tests 53.30–53.39 s</title></rect>
+<rect x="828.16" y="1677" width="1.35" height="4" fill="#4f804c"><title>Tests 53.30–53.41 s</title></rect>
+<rect x="828.19" y="1677" width="1.33" height="4" fill="#4f804c"><title>Tests 53.30–53.41 s</title></rect>
+<rect x="828.74" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.35–53.42 s</title></rect>
+<rect x="828.16" y="1677" width="1.41" height="4" fill="#4f804c"><title>Tests 53.30–53.42 s</title></rect>
+<rect x="828.77" y="1677" width="1.00" height="4" fill="#4f804c"><title>Tests 53.35–53.42 s</title></rect>
+<rect x="828.52" y="1677" width="1.37" height="4" fill="#4f804c"><title>Tests 53.33–53.44 s</title></rect>
+<rect x="828.69" y="1677" width="1.20" height="4" fill="#4f804c"><title>Tests 53.34–53.44 s</title></rect>
+<rect x="828.02" y="1677" width="1.87" height="4" fill="#4f804c"><title>Tests 53.29–53.44 s</title></rect>
+<rect x="828.63" y="1677" width="1.26" height="4" fill="#4f804c"><title>Tests 53.34–53.44 s</title></rect>
+<rect x="828.74" y="1677" width="1.15" height="4" fill="#4f804c"><title>Tests 53.35–53.44 s</title></rect>
+<rect x="828.80" y="1677" width="1.12" height="4" fill="#4f804c"><title>Tests 53.35–53.45 s</title></rect>
+<rect x="828.25" y="1677" width="1.67" height="4" fill="#4f804c"><title>Tests 53.31–53.45 s</title></rect>
+<rect x="828.84" y="1677" width="1.11" height="4" fill="#4f804c"><title>Tests 53.36–53.45 s</title></rect>
+<rect x="827.84" y="1677" width="9.53" height="4" fill="#4f804c"><title>Tests 53.27–54.06 s</title></rect>
+<rect x="827.95" y="1677" width="22.10" height="4" fill="#4f804c"><title>Tests 53.28–55.10 s</title></rect>
+<rect x="201.82" y="1682" width="1.00" height="4" fill="#798994"><title>Setup 1.95–1.98 s</title></rect>
+<text x="942" y="1679" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">55.58 s</text>
+<text x="178" y="1705" font-size="13" font-weight="400" text-anchor="start" fill="#526370">1 cargo planning · 1 setup · 29 compiles · 57 head compiles · 28 tests</text>
+<text x="32" y="1732" font-size="14" font-weight="400" text-anchor="start" fill="#14212b">Saved module</text>
+<rect x="178" y="1715" width="147.42" height="25" rx="3" fill="#f0f4f6"/>
+<rect x="182.21" y="1715" width="31.01" height="4" fill="#526f9c"><title>Cargo planning 0.34–2.89 s</title></rect>
+<rect x="221.31" y="1725" width="3.22" height="4" fill="#287a86"><title>Compiles 3.55–3.81 s</title></rect>
+<rect x="221.31" y="1725" width="3.44" height="4" fill="#287a86"><title>Compiles 3.55–3.83 s</title></rect>
+<rect x="221.19" y="1725" width="7.65" height="4" fill="#287a86"><title>Compiles 3.54–4.17 s</title></rect>
+<rect x="220.79" y="1725" width="9.14" height="4" fill="#287a86"><title>Compiles 3.51–4.26 s</title></rect>
+<rect x="220.84" y="1725" width="9.95" height="4" fill="#287a86"><title>Compiles 3.51–4.33 s</title></rect>
+<rect x="230.10" y="1725" width="1.21" height="4" fill="#287a86"><title>Compiles 4.27–4.37 s</title></rect>
+<rect x="229.11" y="1725" width="3.13" height="4" fill="#287a86"><title>Compiles 4.19–4.45 s</title></rect>
+<rect x="230.28" y="1725" width="3.23" height="4" fill="#287a86"><title>Compiles 4.29–4.55 s</title></rect>
+<rect x="230.24" y="1725" width="3.37" height="4" fill="#287a86"><title>Compiles 4.28–4.56 s</title></rect>
+<rect x="230.17" y="1725" width="3.49" height="4" fill="#287a86"><title>Compiles 4.28–4.56 s</title></rect>
+<rect x="233.85" y="1725" width="5.17" height="4" fill="#287a86"><title>Compiles 4.58–5.00 s</title></rect>
+<rect x="232.61" y="1725" width="7.42" height="4" fill="#287a86"><title>Compiles 4.48–5.08 s</title></rect>
+<rect x="233.94" y="1725" width="8.44" height="4" fill="#287a86"><title>Compiles 4.59–5.28 s</title></rect>
+<rect x="230.11" y="1725" width="12.87" height="4" fill="#287a86"><title>Compiles 4.27–5.33 s</title></rect>
+<rect x="233.85" y="1725" width="14.06" height="4" fill="#287a86"><title>Compiles 4.58–5.73 s</title></rect>
+<rect x="248.15" y="1725" width="20.37" height="4" fill="#287a86"><title>Compiles 5.75–7.42 s</title></rect>
+<rect x="269.57" y="1725" width="4.94" height="4" fill="#287a86"><title>Compiles 7.51–7.91 s</title></rect>
+<rect x="270.37" y="1725" width="7.37" height="4" fill="#287a86"><title>Compiles 7.57–8.18 s</title></rect>
+<rect x="271.47" y="1725" width="6.92" height="4" fill="#287a86"><title>Compiles 7.66–8.23 s</title></rect>
+<rect x="269.46" y="1725" width="9.51" height="4" fill="#287a86"><title>Compiles 7.50–8.28 s</title></rect>
+<rect x="270.04" y="1725" width="8.97" height="4" fill="#287a86"><title>Compiles 7.55–8.28 s</title></rect>
+<rect x="270.31" y="1725" width="8.88" height="4" fill="#287a86"><title>Compiles 7.57–8.30 s</title></rect>
+<rect x="270.72" y="1725" width="8.51" height="4" fill="#287a86"><title>Compiles 7.60–8.30 s</title></rect>
+<rect x="271.41" y="1725" width="8.23" height="4" fill="#287a86"><title>Compiles 7.66–8.33 s</title></rect>
+<rect x="269.37" y="1725" width="10.53" height="4" fill="#287a86"><title>Compiles 7.49–8.35 s</title></rect>
+<rect x="270.98" y="1725" width="9.14" height="4" fill="#287a86"><title>Compiles 7.62–8.37 s</title></rect>
+<rect x="271.19" y="1725" width="9.31" height="4" fill="#287a86"><title>Compiles 7.64–8.40 s</title></rect>
+<rect x="270.34" y="1725" width="10.67" height="4" fill="#287a86"><title>Compiles 7.57–8.45 s</title></rect>
+<rect x="270.64" y="1725" width="10.43" height="4" fill="#287a86"><title>Compiles 7.59–8.45 s</title></rect>
+<rect x="271.06" y="1725" width="10.49" height="4" fill="#287a86"><title>Compiles 7.63–8.49 s</title></rect>
+<rect x="271.46" y="1725" width="10.27" height="4" fill="#287a86"><title>Compiles 7.66–8.50 s</title></rect>
+<rect x="271.23" y="1725" width="10.67" height="4" fill="#287a86"><title>Compiles 7.64–8.52 s</title></rect>
+<rect x="271.31" y="1725" width="11.95" height="4" fill="#287a86"><title>Compiles 7.65–8.63 s</title></rect>
+<rect x="270.95" y="1725" width="12.67" height="4" fill="#287a86"><title>Compiles 7.62–8.66 s</title></rect>
+<rect x="270.72" y="1725" width="13.88" height="4" fill="#287a86"><title>Compiles 7.60–8.74 s</title></rect>
+<rect x="270.72" y="1725" width="14.47" height="4" fill="#287a86"><title>Compiles 7.60–8.79 s</title></rect>
+<rect x="269.41" y="1725" width="17.02" height="4" fill="#287a86"><title>Compiles 7.49–8.89 s</title></rect>
+<rect x="295.09" y="1730" width="1.00" height="4" fill="#4f804c"><title>Tests 9.60–9.66 s</title></rect>
+<rect x="295.11" y="1730" width="1.00" height="4" fill="#4f804c"><title>Tests 9.60–9.66 s</title></rect>
+<rect x="294.92" y="1730" width="1.65" height="4" fill="#4f804c"><title>Tests 9.59–9.72 s</title></rect>
+<rect x="295.26" y="1730" width="1.48" height="4" fill="#4f804c"><title>Tests 9.61–9.73 s</title></rect>
+<rect x="295.28" y="1730" width="2.10" height="4" fill="#4f804c"><title>Tests 9.62–9.79 s</title></rect>
+<rect x="294.83" y="1730" width="2.82" height="4" fill="#4f804c"><title>Tests 9.58–9.81 s</title></rect>
+<rect x="296.98" y="1730" width="1.50" height="4" fill="#4f804c"><title>Tests 9.75–9.88 s</title></rect>
+<rect x="297.44" y="1730" width="1.32" height="4" fill="#4f804c"><title>Tests 9.79–9.90 s</title></rect>
+<rect x="297.92" y="1730" width="1.00" height="4" fill="#4f804c"><title>Tests 9.83–9.91 s</title></rect>
+<rect x="298.07" y="1730" width="1.00" height="4" fill="#4f804c"><title>Tests 9.84–9.92 s</title></rect>
+<rect x="298.66" y="1730" width="1.24" height="4" fill="#4f804c"><title>Tests 9.89–9.99 s</title></rect>
+<rect x="298.86" y="1730" width="1.11" height="4" fill="#4f804c"><title>Tests 9.91–10.00 s</title></rect>
+<rect x="298.92" y="1730" width="1.38" height="4" fill="#4f804c"><title>Tests 9.91–10.03 s</title></rect>
+<rect x="299.65" y="1730" width="1.00" height="4" fill="#4f804c"><title>Tests 9.97–10.05 s</title></rect>
+<rect x="299.42" y="1730" width="1.29" height="4" fill="#4f804c"><title>Tests 9.95–10.06 s</title></rect>
+<rect x="299.93" y="1730" width="1.22" height="4" fill="#4f804c"><title>Tests 10.00–10.10 s</title></rect>
+<rect x="300.14" y="1730" width="1.51" height="4" fill="#4f804c"><title>Tests 10.01–10.14 s</title></rect>
+<rect x="300.95" y="1730" width="1.52" height="4" fill="#4f804c"><title>Tests 10.08–10.21 s</title></rect>
+<rect x="301.14" y="1730" width="1.79" height="4" fill="#4f804c"><title>Tests 10.10–10.24 s</title></rect>
+<rect x="301.87" y="1730" width="1.37" height="4" fill="#4f804c"><title>Tests 10.15–10.27 s</title></rect>
+<rect x="301.26" y="1730" width="2.00" height="4" fill="#4f804c"><title>Tests 10.11–10.27 s</title></rect>
+<rect x="301.59" y="1730" width="1.82" height="4" fill="#4f804c"><title>Tests 10.13–10.28 s</title></rect>
+<rect x="300.93" y="1730" width="2.49" height="4" fill="#4f804c"><title>Tests 10.08–10.28 s</title></rect>
+<rect x="301.43" y="1730" width="2.21" height="4" fill="#4f804c"><title>Tests 10.12–10.30 s</title></rect>
+<rect x="301.84" y="1730" width="1.79" height="4" fill="#4f804c"><title>Tests 10.15–10.30 s</title></rect>
+<rect x="301.84" y="1730" width="1.98" height="4" fill="#4f804c"><title>Tests 10.15–10.31 s</title></rect>
+<rect x="301.89" y="1730" width="2.09" height="4" fill="#4f804c"><title>Tests 10.16–10.33 s</title></rect>
+<rect x="295.14" y="1730" width="11.17" height="4" fill="#4f804c"><title>Tests 9.60–10.52 s</title></rect>
+<rect x="294.88" y="1730" width="23.97" height="4" fill="#4f804c"><title>Tests 9.58–11.55 s</title></rect>
+<rect x="289.54" y="1735" width="1.00" height="4" fill="#798994"><title>Setup 9.14–9.22 s</title></rect>
+<text x="942" y="1732" font-size="15" font-weight="600" text-anchor="end" fill="#14212b">12.09 s</text>
+<text x="178" y="1758" font-size="13" font-weight="400" text-anchor="start" fill="#526370">1 cargo planning · 37 compiles · 1 setup · 29 tests</text>
+<text x="32" y="1793" font-size="14" font-weight="400" text-anchor="start" fill="#526370">Bars show actual container executions. The two runs in each example share a time scale.</text>
 </svg>

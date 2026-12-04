@@ -1,0 +1,58 @@
+[
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm package tests",
+    "tool": "dagger check test",
+    "seconds": 105.39639786910266,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm package tests",
+    "tool": "cargo incremental",
+    "seconds": 56.86411193013191,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "failing assertion",
+    "tool": "dagger check test",
+    "seconds": 5.204322216100991,
+    "exit_code": 1,
+    "first_diagnostic_seconds": 5.195997247006744,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "failing assertion",
+    "tool": "cargo incremental",
+    "seconds": 0.60743741504848,
+    "exit_code": 101,
+    "first_diagnostic_seconds": 0.6037040739320219,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "repaired assertion",
+    "tool": "dagger check test",
+    "seconds": 4.5015038452111185,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "repaired assertion",
+    "tool": "cargo incremental",
+    "seconds": 1.2568448409438133,
+    "exit_code": 0,
+    "ok": true
+  }
+]

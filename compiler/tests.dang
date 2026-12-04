@@ -1,0 +1,20 @@
+type TestTarget {
+  let package: String!
+  let id: String!
+  let runner: Container!
+  let command: [String!]!
+}
+
+type PreparedTests {
+  retryIndividually: Boolean! = false
+  let targets: [TestTarget!]!
+
+  pub run(package: String = null): Void {
+    let results = targets.filter { target => package == null or target.package == package }.map { target =>
+      let ran = target.runner.withExec(target.command, disableDaggerInDagger: true, noInit: true)
+      ran.file("/res/" + target.id + ".test")
+    }
+    directory.withFiles(".", results).sync
+    null
+  }
+}

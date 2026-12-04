@@ -1,0 +1,103 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "dagger check test",
+    "seconds": 26.41503234906122,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "plan": 2,
+      "deps": 2,
+      "unit": 27,
+      "run": 23
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "dagger fallback check test",
+    "seconds": 17.165755513124168,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm workspace tests",
+    "tool": "cargo incremental",
+    "seconds": 18.358825594652444,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "dagger fallback check test",
+    "seconds": 10.430171829648316,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "dagger check test",
+    "seconds": 23.428331478033215,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1,
+      "plan": 2,
+      "unit": 11,
+      "run": 2
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "switch to one package",
+    "tool": "cargo incremental",
+    "seconds": 1.4668830842711031,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "dagger check test",
+    "seconds": 0.7722997670061886,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "dagger fallback check test",
+    "seconds": 0.9019606169313192,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "same package again",
+    "tool": "cargo incremental",
+    "seconds": 1.2889029420912266,
+    "exit_code": 0,
+    "ok": true
+  }
+]
