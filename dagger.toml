@@ -2,3 +2,19 @@
 # end-to-end tests; Dagger Cloud Checks runs the same command on every push.
 [modules.tests]
 source = "tests"
+
+[modules.go-sdk]
+source = "github.com/dagger/go-sdk@3adb1f41d00bf45536e727d5baa8ec0ab28c9fd8"
+
+[sdks.go]
+module = "go-sdk"
+
+[sdks.go.scopes."compiler/replay"]
+is-module = true
+name = "replay"
+
+[sdks.go.scopes."compiler/replay".settings]
+dangEntrypoint = true
+unifiedClients = true
+targetVersion = "v1.0.0-beta.26"
+daggerGo = false

@@ -17,6 +17,8 @@ type RustUnit {
   package: String!
   """Path of the recorded command in the plan."""
   script: String!
+  """The recorded command itself, written into the step that replays it."""
+  command: String!
   """Package directory (CARGO_MANIFEST_DIR)."""
   dir: String!
   """Output directory of the unit; empty for doctests."""
@@ -72,5 +74,20 @@ type CompilerInput {
 let mountInputs(from: Container!, inputs: [CompilerInput!]!): Container! {
   inputs.{{mount}}.reduce(from) { mounted, input =>
     mounted.withMountedFile(input.mount.path, input.mount.file)
+  }
+}
+
+# A helper result is selected by ID in one query and loaded back here.
+let replayDirectory(id: ID!): Directory! {
+  case (node(id: id)) {
+    dir: Directory! => dir
+    else => raise "Expected a compiler output directory"
+  }
+}
+
+let replayFile(id: ID!): File! {
+  case (node(id: id)) {
+    file: File! => file
+    else => raise "Expected a compiler output file"
   }
 }
