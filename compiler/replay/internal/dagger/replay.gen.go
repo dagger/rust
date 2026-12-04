@@ -110,11 +110,14 @@ func (r *Replay) Ready(ctx context.Context) (bool, error) {
 // Schedule runs the units of request, each in the container of bases at its
 // index, with its command and generated inputs read from planner, and
 // returns their outputs in the same order.
-func (r *Replay) Schedule(ctx context.Context, planner *Container, bases []*Container, request string) ([]ReplayOutput, error) {
+func (r *Replay) Schedule(ctx context.Context, planner *Container, toolchain *Container, bases []*Container, archives []*File, request string) ([]ReplayOutput, error) {
 	assertNotNil("planner", planner)
+	assertNotNil("toolchain", toolchain)
 	q := r.query.Select("schedule")
 	q = q.Arg("planner", planner)
+	q = q.Arg("toolchain", toolchain)
 	q = q.Arg("bases", bases)
+	q = q.Arg("archives", archives)
 	q = q.Arg("request", request)
 
 	q = q.Select("id")

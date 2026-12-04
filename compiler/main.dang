@@ -149,9 +149,16 @@ type Compiler {
     }
     let request = JSON.encode({{
       jobs: compiles.map { u => {{unit: u}} },
+      crates: plan.crates,
       tolerate: tolerate,
     }}) :: String!
-    let outputs = replay.schedule(planner: built, bases: bases, request: request).{{directory.{{id}}, status.{{id}}, log.{{id}}}}
+    # Each archive is named by its checksum, so the engine holds one copy
+    # for every plan and project that locks the same version.
+    let archives = plan.crates.map { crate =>
+      let file = crate.name + "-" + crate.version + ".crate"
+      http("https://static.crates.io/crates/" + crate.name + "/" + file, checksum: "sha256:" + crate.checksum)
+    }
+    let outputs = replay.schedule(toolchain: toolchain, planner: built, bases: bases, archives: archives, request: request).{{directory.{{id}}, status.{{id}}, log.{{id}}}}
     let outs: Map[Directory!]! = [:]
     let logs: Map[File!]! = [:]
     let marks: [File!]! = []
