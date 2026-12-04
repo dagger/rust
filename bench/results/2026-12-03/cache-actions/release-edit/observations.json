@@ -1,0 +1,407 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 18.280463161878288,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "baseline artifacts",
+    "seconds": 43.00265421997756,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "baseline dev-artifacts",
+    "seconds": 5.031849552877247,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.6837595039978623,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 9.040299848187715,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 5.159680288285017,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.808433628641069,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "baseline artifacts",
+    "seconds": 2.260454310104251,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.8987014284357429,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.4649973316118121,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.987408050801605,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.907008339650929,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "baseline artifacts",
+    "seconds": 0.6986093888990581,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 1.1124731376767159,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.040869269985705614,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "baseline artifacts",
+    "seconds": 22.646883198060095,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 20.73448981810361,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.6702147983014584,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "baseline dev-artifacts",
+    "seconds": 4.895766078028828,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 9.094202871900052,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.8497280520386994,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 5.3804410472512245,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7852734699845314,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "baseline artifacts",
+    "seconds": 2.5451333899982274,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.4759981329552829,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.856084801722318,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.7919304487295449,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7354468172416091,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "baseline artifacts",
+    "seconds": 0.7051691450178623,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.04163831006735563,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 18.037590513937175,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "baseline artifacts",
+    "seconds": 12.204116272740066,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "baseline dev-artifacts",
+    "seconds": 5.027639993932098,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.7491698330268264,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 8.999803957063705,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 4.998514768201858,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 3.023156490176916,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "baseline artifacts",
+    "seconds": 7.541051683016121,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.8141894121654332,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 4.064251657109708,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.3356624338775873,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 8.59454265376553,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "baseline artifacts",
+    "seconds": 1.408648663200438,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 1.0756469797343016,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.041363281197845936,
+    "exit_code": 0,
+    "ok": true
+  }
+]
