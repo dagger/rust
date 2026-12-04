@@ -43,14 +43,22 @@ artifact names and bytes from the per-crate build with a fresh Cargo build
 in the same image. Run timing benchmarks on an otherwise idle machine and
 inspect all rounds.
 
-## Changing a cache key
+## Cache design
 
-Cargo’s selected graph can change when you choose a different test package.
-The compiler and test steps reuse their results whenever their own inputs
-agree. The [cache map](reference.md#how-caching-works) lists those inputs.
-Each compiler step starts from the toolchain and runs the recorded command
-with its own files. The plan chooses which steps to request. Committing an
-already-built edit leaves the compiler inputs unchanged.
+Cargo chooses the targets, features, compiler invocations and test commands.
+Dagger executes each recorded compile or test with its own inputs. The plan
+can change without changing an individual command or the files it reads.
+For example, selecting one package can enable a different feature on a
+dependency. That dependency needs a new result, while an invocation whose
+inputs still agree should reuse its result. The [cache map](reference.md#how-caching-works)
+lists those inputs and the [reference](reference.md#will-it-work-in-my-workspace)
+explains when the module runs a whole Cargo command.
+
+| Version | What determines reuse and when work starts |
+|---|---|
+| Release candidate (`fix/v1-beta-readiness` at `f65bdee`) | Each compiler starts from a container built from the selected plan. The development path can compile `HEAD` to provide rustc’s incremental files. |
+| Local experiment (`experiment/rust-cache-baseline`) | Each compiler starts from the toolchain and receives its own command, sources, generated files and dependency artifacts. Cargo can reuse build-script units across commands. Both artifact commands build the working tree with incremental compilation off. Each compiler gets a Dagger module call so independent jobs can start together. |
+| Single-client prototype | One scheduler waits for each compiler’s own dependencies and a worker slot. It resolves a produced file once and passes it to consumers. The single fd comparison has yet to establish the timing range. |
 
 The fast contract check compares the graph, test targets and failures with
 fresh Cargo. The impact check catches excess work. For example, the first
@@ -116,14 +124,6 @@ compare which executions both tools reused. A workspace member’s build
 script, for example, can get its own Clippy unit. A separate case exercises a
 normal dependency that reads `CLIPPY_ARGS` with `option_env!`. Switching from
 check to Clippy must surface the same compile error as a clean Cargo build.
-
-An experiment with incremental compilation should count old-revision
-compiler jobs as well as time the edit. One fd edit launched 56 compiles
-to recreate the previous revision’s state before compiling the change.
-On Serde a test run launched 57 old-revision compiles. A design that uses
-previously saved compiler state should also exercise a missing state, a
-toolchain or feature change, and committing the already-built bytes.
-[fd trace](../bench/results/2026-12-03/cache-actions/fd-phases.json) · [Serde trace](../bench/results/2026-12-03/cache-actions/serde-phases.json)
 
 Go’s module gets the native compiler commands for a cgo package from
 the Go toolchain’s dry run. It executes them in that package’s cached
@@ -205,9 +205,22 @@ The Dagger module schedules the recorded compiler invocations itself.
 That lets it put both compiles and test results on Dagger’s graph.
 [How Mr. Boxington works](https://github.com/jdx/mr-boxington/blob/v2.0.0/docs/how-it-works.md#from-command-to-result)
 
-Mr. Boxington v2 can also save `rustc`’s incremental files from a successful
-compile. On a later cache miss, it can restore compatible files for that
-unit before compiling the edit. An ordinary cache hit still restores the
-finished outputs. This is a design to test against our earlier rebuild of
-`HEAD`. It would help a crate with previous compiler state and leaves the
-cost of starting new compiler jobs to the scheduler. [Incremental state in v2](https://github.com/jdx/mr-boxington/pull/1086)
+## Performance roadmap
+
+1. **Start ready compilers sooner.** Repeat the single-client comparison on
+   fd. Verify that both schedulers reuse the same build outputs and compile
+   the same test targets. Report all samples and the time before the first
+   compile, between compiles and after the last one.
+2. **Shorten preparation and share metadata earlier.** On fd, measure the
+   time from the Cargo command to the first ready compiler. Find which
+   ready jobs could start from metadata while an upstream crate finishes
+   compiling. Compare the compiler graph and test results with fresh Cargo.
+3. **Reuse incremental state from a real development compile.** Save
+   `rustc`’s state as an optional output of a successful compile. After an
+   artifact miss, check the compiler, target, profile, features, flags,
+   dependency inputs and paths for compatibility. Compile from scratch if
+   the state is missing or unusable. Keep regular `artifacts`
+   independent of the saved state. Measure edit time including state
+   transfer, and count compiles of old revisions. The earlier `HEAD` path
+   ran 56 extra compiles on fd and 57 on Serde. Include a revert and a
+   commit of an already-built edit in the comparison. [Mr. Boxington v2](https://github.com/jdx/mr-boxington/pull/1086) · [Earlier fd trace](../bench/results/2026-12-03/cache-actions/fd-phases.json) · [Earlier Serde trace](../bench/results/2026-12-03/cache-actions/serde-phases.json)
