@@ -132,6 +132,9 @@ class BuildScriptInputs(unittest.TestCase):
             self.assertTrue((received / "script.sh.real").is_file())
             self.assertFalse(placeholder.exists())
             self.assertFalse(unused.exists())
+            # A second restore leaves a unit an earlier one gave as it is.
+            script_cache.restore(cache, received, previous, target, boot)
+            self.assertFalse((compiled.parent / compiled.parent.name).exists())
 
     def test_workspace_links_metadata_blocks_reuse_from_a_partial_tree(self):
         with tempfile.TemporaryDirectory() as temp:
