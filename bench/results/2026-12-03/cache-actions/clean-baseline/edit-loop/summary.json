@@ -1,0 +1,1636 @@
+{
+  "date": "2026-12-03",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 1,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/inputs.dang": "0ac15b76b11dbcfad84bfa6fbf0bcfe84d5183b53889fe22a64cd998678cd38e",
+    "compiler/main.dang": "b778e8587800f15ac4471906f9376ec40370309085774cb775ee4c8e1e881679",
+    "compiler/scripts/links.sh": "89f44fd7944f5b5a74f6f576614c28393b09847f11c365f20751b54bb052f8f2",
+    "compiler/scripts/plan.py": "2268f131c7c0e158733b297ae3a5a9ed80c77d5f2651bd3466252c01721be7b5",
+    "compiler/scripts/plan.sh": "5266c60173a8432a15897c71c47cd06fb98f3614176bd79e2928c46d3852b5b4",
+    "compiler/scripts/plan_inputs.py": "be0eef4c4f3d2b919a2c8ed67840759ec0e1989b68a99e18626746eaf874ed43",
+    "compiler/scripts/record.sh": "81a3153d07140ec786ac9a87ebc68772c8b4d604329ba8c154c929c5e0ac95a5",
+    "compiler/scripts/registry.py": "54c951dcc2a979ce2b819fbd3d0747dc76d8434008c055d2d9d9b57b06812162",
+    "compiler/scripts/registry.sh": "088fd62c3f9011d8dfd8b67fde183bf7e1af0357bb1fe92ce9957accc10e840c",
+    "compiler/scripts/run.sh": "59f40694316b6be9b7be3e09cb12eb1223a5cc3e72f6da0ff21caf332b8b8997",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "76d98286c0f0c4a4c5067088e62c2bf225d8aa22170a663137897bdd4bda021e",
+    "compiler/tests.dang": "0141368af8f3810ed7205e7daff7dc607ebe95ddd018c36077d1dd990f960e01",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "8fd702b3fe97c2f8ceec9469569a753267808a553e6a71e894f978c13983cfe2"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "ripgrep": {
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
+    },
+    "fd": {
+      "repository": "https://github.com/sharkdp/fd",
+      "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d"
+    },
+    "serde": {
+      "repository": "https://github.com/serde-rs/serde",
+      "revision": "5be4690236e16d8a16d80f76703e59091ac3be2e"
+    }
+  },
+  "dagger_timing": "Complete CLI command",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "lockfile_sha256": {
+    "0-ripgrep": "f4b25a9f5dbf63c629d0f9b50bd99585b561c56ed8ff4f8eb6b6ae283d14ca0e",
+    "0-fd": "40f37dc4cce29c91b0009eced5da3e82ec281a4d4960d5d36ddc15f95855387a",
+    "0-serde": "3b052a4ba203834e517bb9a586f4fed95737aa1b53b7bd30ed6c1023d38bf32a"
+  },
+  "results": {
+    "ripgrep": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            18.657046305015683
+          ],
+          "failures": 0,
+          "median": 18.657046305015683,
+          "min": 18.657046305015683,
+          "max": 18.657046305015683
+        },
+        "cargo": {
+          "samples": [
+            8.455153902992606
+          ],
+          "failures": 0,
+          "median": 8.455153902992606,
+          "min": 8.455153902992606,
+          "max": 8.455153902992606
+        },
+        "cargo incremental": {
+          "samples": [
+            9.864920374937356
+          ],
+          "failures": 0,
+          "median": 9.864920374937356,
+          "min": 9.864920374937356,
+          "max": 9.864920374937356
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.7572814631275833
+          ],
+          "failures": 0,
+          "median": 0.7572814631275833,
+          "min": 0.7572814631275833,
+          "max": 0.7572814631275833
+        },
+        "cargo": {
+          "samples": [
+            0.04493220569565892
+          ],
+          "failures": 0,
+          "median": 0.04493220569565892,
+          "min": 0.04493220569565892,
+          "max": 0.04493220569565892
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7620070558041334
+          ],
+          "failures": 0,
+          "median": 0.7620070558041334,
+          "min": 0.7620070558041334,
+          "max": 0.7620070558041334
+        },
+        "cargo incremental": {
+          "samples": [
+            0.0445995619520545
+          ],
+          "failures": 0,
+          "median": 0.0445995619520545,
+          "min": 0.0445995619520545,
+          "max": 0.0445995619520545
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7523594298399985
+          ],
+          "failures": 0,
+          "median": 0.7523594298399985,
+          "min": 0.7523594298399985,
+          "max": 0.7523594298399985
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            5.744746155105531
+          ],
+          "failures": 0,
+          "median": 5.744746155105531,
+          "min": 5.744746155105531,
+          "max": 5.744746155105531
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.6531436578370631
+          ],
+          "failures": 0,
+          "median": 0.6531436578370631,
+          "min": 0.6531436578370631,
+          "max": 0.6531436578370631
+        },
+        "cargo": {
+          "samples": [
+            2.6302551669068635
+          ],
+          "failures": 0,
+          "median": 2.6302551669068635,
+          "min": 2.6302551669068635,
+          "max": 2.6302551669068635
+        },
+        "cargo incremental": {
+          "samples": [
+            0.5561127052642405
+          ],
+          "failures": 0,
+          "median": 0.5561127052642405,
+          "min": 0.5561127052642405,
+          "max": 0.5561127052642405
+        }
+      },
+      "edit: internal crate": {
+        "dagger artifacts": {
+          "samples": [
+            6.500485714059323
+          ],
+          "failures": 0,
+          "median": 6.500485714059323,
+          "min": 6.500485714059323,
+          "max": 6.500485714059323
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7564803780987859
+          ],
+          "failures": 0,
+          "median": 0.7564803780987859,
+          "min": 0.7564803780987859,
+          "max": 0.7564803780987859
+        },
+        "cargo": {
+          "samples": [
+            2.5576102971099317
+          ],
+          "failures": 0,
+          "median": 2.5576102971099317,
+          "min": 2.5576102971099317,
+          "max": 2.5576102971099317
+        },
+        "cargo incremental": {
+          "samples": [
+            0.8461428438313305
+          ],
+          "failures": 0,
+          "median": 0.8461428438313305,
+          "min": 0.8461428438313305,
+          "max": 0.8461428438313305
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            7.929866119287908
+          ],
+          "failures": 0,
+          "median": 7.929866119287908,
+          "min": 7.929866119287908,
+          "max": 7.929866119287908
+        },
+        "cargo incremental": {
+          "samples": [
+            0.5129092531278729
+          ],
+          "failures": 0,
+          "median": 0.5129092531278729,
+          "min": 0.5129092531278729,
+          "max": 0.5129092531278729
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7580870031379163
+          ],
+          "failures": 0,
+          "median": 0.7580870031379163,
+          "min": 0.7580870031379163,
+          "max": 0.7580870031379163
+        },
+        "cargo incremental": {
+          "samples": [
+            0.04398053605109453
+          ],
+          "failures": 0,
+          "median": 0.04398053605109453,
+          "min": 0.04398053605109453,
+          "max": 0.04398053605109453
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            24.719996181782335
+          ],
+          "failures": 0,
+          "median": 24.719996181782335,
+          "min": 24.719996181782335,
+          "max": 24.719996181782335
+        },
+        "cargo incremental": {
+          "samples": [
+            11.724747607950121
+          ],
+          "failures": 0,
+          "median": 11.724747607950121,
+          "min": 11.724747607950121,
+          "max": 11.724747607950121
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            1.1254789009690285
+          ],
+          "failures": 0,
+          "median": 1.1254789009690285,
+          "min": 1.1254789009690285,
+          "max": 1.1254789009690285
+        },
+        "cargo incremental": {
+          "samples": [
+            4.266056729014963
+          ],
+          "failures": 0,
+          "median": 4.266056729014963,
+          "min": 4.266056729014963,
+          "max": 4.266056729014963
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            10.718408168759197
+          ],
+          "failures": 0,
+          "median": 10.718408168759197,
+          "min": 10.718408168759197,
+          "max": 10.718408168759197
+        },
+        "cargo incremental": {
+          "samples": [
+            4.769878557883203
+          ],
+          "failures": 0,
+          "median": 4.769878557883203,
+          "min": 4.769878557883203,
+          "max": 4.769878557883203
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            12.765002632047981
+          ],
+          "failures": 0,
+          "median": 12.765002632047981,
+          "min": 12.765002632047981,
+          "max": 12.765002632047981
+        },
+        "cargo incremental": {
+          "samples": [
+            1.6137117468751967
+          ],
+          "failures": 0,
+          "median": 1.6137117468751967,
+          "min": 1.6137117468751967,
+          "max": 1.6137117468751967
+        }
+      },
+      "feedback: failing test": {
+        "dagger check test": {
+          "samples": [
+            8.203668794129044
+          ],
+          "failures": 0,
+          "median": 8.203668794129044,
+          "min": 8.203668794129044,
+          "max": 8.203668794129044
+        },
+        "cargo incremental": {
+          "samples": [
+            0.7138648042455316
+          ],
+          "failures": 0,
+          "median": 0.7138648042455316,
+          "min": 0.7138648042455316,
+          "max": 0.7138648042455316
+        }
+      },
+      "feedback: repaired test": {
+        "dagger check test": {
+          "samples": [
+            9.12428035074845
+          ],
+          "failures": 0,
+          "median": 9.12428035074845,
+          "min": 9.12428035074845,
+          "max": 9.12428035074845
+        },
+        "cargo incremental": {
+          "samples": [
+            1.5806605638936162
+          ],
+          "failures": 0,
+          "median": 1.5806605638936162,
+          "min": 1.5806605638936162,
+          "max": 1.5806605638936162
+        }
+      },
+      "ci: tested base": {
+        "dagger check test": {
+          "samples": [
+            10.946677623782307
+          ],
+          "failures": 0,
+          "median": 10.946677623782307,
+          "min": 10.946677623782307,
+          "max": 10.946677623782307
+        }
+      },
+      "ci: top crate changed": {
+        "dagger check test": {
+          "samples": [
+            11.413778027053922
+          ],
+          "failures": 0,
+          "median": 11.413778027053922,
+          "min": 11.413778027053922,
+          "max": 11.413778027053922
+        },
+        "cargo, dependencies cached": {
+          "samples": [
+            10.479438874870539
+          ],
+          "failures": 0,
+          "median": 10.479438874870539,
+          "min": 10.479438874870539,
+          "max": 10.479438874870539
+        }
+      },
+      "ci: inner crate changed": {
+        "dagger check test": {
+          "samples": [
+            16.42519944999367
+          ],
+          "failures": 0,
+          "median": 16.42519944999367,
+          "min": 16.42519944999367,
+          "max": 16.42519944999367
+        },
+        "cargo, dependencies cached": {
+          "samples": [
+            10.111637867987156
+          ],
+          "failures": 0,
+          "median": 10.111637867987156,
+          "min": 10.111637867987156,
+          "max": 10.111637867987156
+        }
+      },
+      "check: first run": {
+        "dagger check check": {
+          "samples": [
+            27.01391815301031
+          ],
+          "failures": 0,
+          "median": 27.01391815301031,
+          "min": 27.01391815301031,
+          "max": 27.01391815301031
+        },
+        "cargo incremental": {
+          "samples": [
+            4.220614830031991
+          ],
+          "failures": 0,
+          "median": 4.220614830031991,
+          "min": 4.220614830031991,
+          "max": 4.220614830031991
+        }
+      },
+      "check: no change": {
+        "dagger check check": {
+          "samples": [
+            0.662473504897207
+          ],
+          "failures": 0,
+          "median": 0.662473504897207,
+          "min": 0.662473504897207,
+          "max": 0.662473504897207
+        },
+        "cargo incremental": {
+          "samples": [
+            0.041904843878000975
+          ],
+          "failures": 0,
+          "median": 0.041904843878000975,
+          "min": 0.041904843878000975,
+          "max": 0.041904843878000975
+        }
+      },
+      "clippy: first run": {
+        "dagger check clippy": {
+          "samples": [
+            13.605464137159288
+          ],
+          "failures": 0,
+          "median": 13.605464137159288,
+          "min": 13.605464137159288,
+          "max": 13.605464137159288
+        },
+        "cargo incremental": {
+          "samples": [
+            1.4125263523310423
+          ],
+          "failures": 0,
+          "median": 1.4125263523310423,
+          "min": 1.4125263523310423,
+          "max": 1.4125263523310423
+        }
+      },
+      "clippy: no change": {
+        "dagger check clippy": {
+          "samples": [
+            0.6633447669446468
+          ],
+          "failures": 0,
+          "median": 0.6633447669446468,
+          "min": 0.6633447669446468,
+          "max": 0.6633447669446468
+        },
+        "cargo incremental": {
+          "samples": [
+            0.07670095562934875
+          ],
+          "failures": 0,
+          "median": 0.07670095562934875,
+          "min": 0.07670095562934875,
+          "max": 0.07670095562934875
+        }
+      },
+      "fmt: first run": {
+        "dagger check fmt": {
+          "samples": [
+            1.6719886059872806
+          ],
+          "failures": 0,
+          "median": 1.6719886059872806,
+          "min": 1.6719886059872806,
+          "max": 1.6719886059872806
+        },
+        "cargo incremental": {
+          "samples": [
+            0.39749569771811366
+          ],
+          "failures": 0,
+          "median": 0.39749569771811366,
+          "min": 0.39749569771811366,
+          "max": 0.39749569771811366
+        }
+      },
+      "fmt: no change": {
+        "dagger check fmt": {
+          "samples": [
+            0.6616050689481199
+          ],
+          "failures": 0,
+          "median": 0.6616050689481199,
+          "min": 0.6616050689481199,
+          "max": 0.6616050689481199
+        },
+        "cargo incremental": {
+          "samples": [
+            0.3895554421469569
+          ],
+          "failures": 0,
+          "median": 0.3895554421469569,
+          "min": 0.3895554421469569,
+          "max": 0.3895554421469569
+        }
+      },
+      "check: after top edit": {
+        "dagger check check": {
+          "samples": [
+            4.310402676928788
+          ],
+          "failures": 0,
+          "median": 4.310402676928788,
+          "min": 4.310402676928788,
+          "max": 4.310402676928788
+        },
+        "cargo incremental": {
+          "samples": [
+            0.22712533781304955
+          ],
+          "failures": 0,
+          "median": 0.22712533781304955,
+          "min": 0.22712533781304955,
+          "max": 0.22712533781304955
+        }
+      },
+      "clippy: after top edit": {
+        "dagger check clippy": {
+          "samples": [
+            4.103976620361209
+          ],
+          "failures": 0,
+          "median": 4.103976620361209,
+          "min": 4.103976620361209,
+          "max": 4.103976620361209
+        },
+        "cargo incremental": {
+          "samples": [
+            0.3349174498580396
+          ],
+          "failures": 0,
+          "median": 0.3349174498580396,
+          "min": 0.3349174498580396,
+          "max": 0.3349174498580396
+        }
+      },
+      "fmt: after top edit": {
+        "dagger check fmt": {
+          "samples": [
+            1.0649801129475236
+          ],
+          "failures": 0,
+          "median": 1.0649801129475236,
+          "min": 1.0649801129475236,
+          "max": 1.0649801129475236
+        },
+        "cargo incremental": {
+          "samples": [
+            0.3866557558067143
+          ],
+          "failures": 0,
+          "median": 0.3866557558067143,
+          "min": 0.3866557558067143,
+          "max": 0.3866557558067143
+        }
+      }
+    },
+    "fd": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            65.43258967110887
+          ],
+          "failures": 0,
+          "median": 65.43258967110887,
+          "min": 65.43258967110887,
+          "max": 65.43258967110887
+        },
+        "cargo": {
+          "samples": [
+            52.8740221792832
+          ],
+          "failures": 0,
+          "median": 52.8740221792832,
+          "min": 52.8740221792832,
+          "max": 52.8740221792832
+        },
+        "cargo incremental": {
+          "samples": [
+            50.62337371474132
+          ],
+          "failures": 0,
+          "median": 50.62337371474132,
+          "min": 50.62337371474132,
+          "max": 50.62337371474132
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.749926470220089
+          ],
+          "failures": 0,
+          "median": 0.749926470220089,
+          "min": 0.749926470220089,
+          "max": 0.749926470220089
+        },
+        "cargo": {
+          "samples": [
+            0.057639206293970346
+          ],
+          "failures": 0,
+          "median": 0.057639206293970346,
+          "min": 0.057639206293970346,
+          "max": 0.057639206293970346
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.879276804625988
+          ],
+          "failures": 0,
+          "median": 0.879276804625988,
+          "min": 0.879276804625988,
+          "max": 0.879276804625988
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05562105495482683
+          ],
+          "failures": 0,
+          "median": 0.05562105495482683,
+          "min": 0.05562105495482683,
+          "max": 0.05562105495482683
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7596755772829056
+          ],
+          "failures": 0,
+          "median": 0.7596755772829056,
+          "min": 0.7596755772829056,
+          "max": 0.7596755772829056
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            2.009241077117622
+          ],
+          "failures": 0,
+          "median": 2.009241077117622,
+          "min": 2.009241077117622,
+          "max": 2.009241077117622
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7891697301529348
+          ],
+          "failures": 0,
+          "median": 0.7891697301529348,
+          "min": 0.7891697301529348,
+          "max": 0.7891697301529348
+        },
+        "cargo": {
+          "samples": [
+            1.1088135777972639
+          ],
+          "failures": 0,
+          "median": 1.1088135777972639,
+          "min": 1.1088135777972639,
+          "max": 1.1088135777972639
+        },
+        "cargo incremental": {
+          "samples": [
+            0.44688990991562605
+          ],
+          "failures": 0,
+          "median": 0.44688990991562605,
+          "min": 0.44688990991562605,
+          "max": 0.44688990991562605
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            2.188806605990976
+          ],
+          "failures": 0,
+          "median": 2.188806605990976,
+          "min": 2.188806605990976,
+          "max": 2.188806605990976
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05753346998244524
+          ],
+          "failures": 0,
+          "median": 0.05753346998244524,
+          "min": 0.05753346998244524,
+          "max": 0.05753346998244524
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7614038311876357
+          ],
+          "failures": 0,
+          "median": 0.7614038311876357,
+          "min": 0.7614038311876357,
+          "max": 0.7614038311876357
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05643338290974498
+          ],
+          "failures": 0,
+          "median": 0.05643338290974498,
+          "min": 0.05643338290974498,
+          "max": 0.05643338290974498
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            61.45366118988022
+          ],
+          "failures": 0,
+          "median": 61.45366118988022,
+          "min": 61.45366118988022,
+          "max": 61.45366118988022
+        },
+        "cargo incremental": {
+          "samples": [
+            6.312941493932158
+          ],
+          "failures": 0,
+          "median": 6.312941493932158,
+          "min": 6.312941493932158,
+          "max": 6.312941493932158
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            0.844215689226985
+          ],
+          "failures": 0,
+          "median": 0.844215689226985,
+          "min": 0.844215689226985,
+          "max": 0.844215689226985
+        },
+        "cargo incremental": {
+          "samples": [
+            0.8232512511312962
+          ],
+          "failures": 0,
+          "median": 0.8232512511312962,
+          "min": 0.8232512511312962,
+          "max": 0.8232512511312962
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            4.945411085616797
+          ],
+          "failures": 0,
+          "median": 4.945411085616797,
+          "min": 4.945411085616797,
+          "max": 4.945411085616797
+        },
+        "cargo incremental": {
+          "samples": [
+            1.2683677030727267
+          ],
+          "failures": 0,
+          "median": 1.2683677030727267,
+          "min": 1.2683677030727267,
+          "max": 1.2683677030727267
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            5.221496957354248
+          ],
+          "failures": 0,
+          "median": 5.221496957354248,
+          "min": 5.221496957354248,
+          "max": 5.221496957354248
+        },
+        "cargo incremental": {
+          "samples": [
+            1.2557721151970327
+          ],
+          "failures": 0,
+          "median": 1.2557721151970327,
+          "min": 1.2557721151970327,
+          "max": 1.2557721151970327
+        }
+      },
+      "feedback: failing test": {
+        "dagger check test": {
+          "samples": [
+            4.753799541853368
+          ],
+          "failures": 0,
+          "median": 4.753799541853368,
+          "min": 4.753799541853368,
+          "max": 4.753799541853368
+        },
+        "cargo incremental": {
+          "samples": [
+            0.5594411762431264
+          ],
+          "failures": 0,
+          "median": 0.5594411762431264,
+          "min": 0.5594411762431264,
+          "max": 0.5594411762431264
+        }
+      },
+      "feedback: repaired test": {
+        "dagger check test": {
+          "samples": [
+            5.596262542996556
+          ],
+          "failures": 0,
+          "median": 5.596262542996556,
+          "min": 5.596262542996556,
+          "max": 5.596262542996556
+        },
+        "cargo incremental": {
+          "samples": [
+            1.6138457329943776
+          ],
+          "failures": 0,
+          "median": 1.6138457329943776,
+          "min": 1.6138457329943776,
+          "max": 1.6138457329943776
+        }
+      },
+      "ci: tested base": {
+        "dagger check test": {
+          "samples": [
+            1.0424348306842148
+          ],
+          "failures": 0,
+          "median": 1.0424348306842148,
+          "min": 1.0424348306842148,
+          "max": 1.0424348306842148
+        }
+      },
+      "ci: top crate changed": {
+        "dagger check test": {
+          "samples": [
+            5.137062506750226
+          ],
+          "failures": 0,
+          "median": 5.137062506750226,
+          "min": 5.137062506750226,
+          "max": 5.137062506750226
+        },
+        "cargo, dependencies cached": {
+          "samples": [
+            2.0249361149035394
+          ],
+          "failures": 0,
+          "median": 2.0249361149035394,
+          "min": 2.0249361149035394,
+          "max": 2.0249361149035394
+        }
+      },
+      "check: first run": {
+        "dagger check check": {
+          "samples": [
+            58.153264495078474
+          ],
+          "failures": 0,
+          "median": 58.153264495078474,
+          "min": 58.153264495078474,
+          "max": 58.153264495078474
+        },
+        "cargo incremental": {
+          "samples": [
+            3.6507578077726066
+          ],
+          "failures": 0,
+          "median": 3.6507578077726066,
+          "min": 3.6507578077726066,
+          "max": 3.6507578077726066
+        }
+      },
+      "check: no change": {
+        "dagger check check": {
+          "samples": [
+            0.6654035355895758
+          ],
+          "failures": 0,
+          "median": 0.6654035355895758,
+          "min": 0.6654035355895758,
+          "max": 0.6654035355895758
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05546502023935318
+          ],
+          "failures": 0,
+          "median": 0.05546502023935318,
+          "min": 0.05546502023935318,
+          "max": 0.05546502023935318
+        }
+      },
+      "clippy: first run": {
+        "dagger check clippy": {
+          "samples": [
+            70.34052630187944
+          ],
+          "failures": 0,
+          "median": 70.34052630187944,
+          "min": 70.34052630187944,
+          "max": 70.34052630187944
+        },
+        "cargo incremental": {
+          "samples": [
+            2.4258183976635337
+          ],
+          "failures": 0,
+          "median": 2.4258183976635337,
+          "min": 2.4258183976635337,
+          "max": 2.4258183976635337
+        }
+      },
+      "clippy: no change": {
+        "dagger check clippy": {
+          "samples": [
+            0.7684212569147348
+          ],
+          "failures": 0,
+          "median": 0.7684212569147348,
+          "min": 0.7684212569147348,
+          "max": 0.7684212569147348
+        },
+        "cargo incremental": {
+          "samples": [
+            0.07842755783349276
+          ],
+          "failures": 0,
+          "median": 0.07842755783349276,
+          "min": 0.07842755783349276,
+          "max": 0.07842755783349276
+        }
+      },
+      "fmt: first run": {
+        "dagger check fmt": {
+          "samples": [
+            1.168608251027763
+          ],
+          "failures": 0,
+          "median": 1.168608251027763,
+          "min": 1.168608251027763,
+          "max": 1.168608251027763
+        },
+        "cargo incremental": {
+          "samples": [
+            0.09767657611519098
+          ],
+          "failures": 0,
+          "median": 0.09767657611519098,
+          "min": 0.09767657611519098,
+          "max": 0.09767657611519098
+        }
+      },
+      "fmt: no change": {
+        "dagger check fmt": {
+          "samples": [
+            0.5630691307596862
+          ],
+          "failures": 0,
+          "median": 0.5630691307596862,
+          "min": 0.5630691307596862,
+          "max": 0.5630691307596862
+        },
+        "cargo incremental": {
+          "samples": [
+            0.09692894062027335
+          ],
+          "failures": 0,
+          "median": 0.09692894062027335,
+          "min": 0.09692894062027335,
+          "max": 0.09692894062027335
+        }
+      },
+      "check: after top edit": {
+        "dagger check check": {
+          "samples": [
+            1.4942090138792992
+          ],
+          "failures": 0,
+          "median": 1.4942090138792992,
+          "min": 1.4942090138792992,
+          "max": 1.4942090138792992
+        },
+        "cargo incremental": {
+          "samples": [
+            0.21881330199539661
+          ],
+          "failures": 0,
+          "median": 0.21881330199539661,
+          "min": 0.21881330199539661,
+          "max": 0.21881330199539661
+        }
+      },
+      "clippy: after top edit": {
+        "dagger check clippy": {
+          "samples": [
+            1.4847721410915256
+          ],
+          "failures": 0,
+          "median": 1.4847721410915256,
+          "min": 1.4847721410915256,
+          "max": 1.4847721410915256
+        },
+        "cargo incremental": {
+          "samples": [
+            0.30025934893637896
+          ],
+          "failures": 0,
+          "median": 0.30025934893637896,
+          "min": 0.30025934893637896,
+          "max": 0.30025934893637896
+        }
+      },
+      "fmt: after top edit": {
+        "dagger check fmt": {
+          "samples": [
+            0.6506906361319125
+          ],
+          "failures": 0,
+          "median": 0.6506906361319125,
+          "min": 0.6506906361319125,
+          "max": 0.6506906361319125
+        },
+        "cargo incremental": {
+          "samples": [
+            0.09798890817910433
+          ],
+          "failures": 0,
+          "median": 0.09798890817910433,
+          "min": 0.09798890817910433,
+          "max": 0.09798890817910433
+        }
+      }
+    },
+    "serde": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            9.571317750960588
+          ],
+          "failures": 0,
+          "median": 9.571317750960588,
+          "min": 9.571317750960588,
+          "max": 9.571317750960588
+        },
+        "cargo": {
+          "samples": [
+            4.065010332968086
+          ],
+          "failures": 0,
+          "median": 4.065010332968086,
+          "min": 4.065010332968086,
+          "max": 4.065010332968086
+        },
+        "cargo incremental": {
+          "samples": [
+            4.372965586837381
+          ],
+          "failures": 0,
+          "median": 4.372965586837381,
+          "min": 4.372965586837381,
+          "max": 4.372965586837381
+        }
+      },
+      "no change": {
+        "dagger artifacts": {
+          "samples": [
+            0.7686564261093736
+          ],
+          "failures": 0,
+          "median": 0.7686564261093736,
+          "min": 0.7686564261093736,
+          "max": 0.7686564261093736
+        },
+        "cargo": {
+          "samples": [
+            0.028649075888097286
+          ],
+          "failures": 0,
+          "median": 0.028649075888097286,
+          "min": 0.028649075888097286,
+          "max": 0.028649075888097286
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.8142566583119333
+          ],
+          "failures": 0,
+          "median": 0.8142566583119333,
+          "min": 0.8142566583119333,
+          "max": 0.8142566583119333
+        },
+        "cargo incremental": {
+          "samples": [
+            0.028949385043233633
+          ],
+          "failures": 0,
+          "median": 0.028949385043233633,
+          "min": 0.028949385043233633,
+          "max": 0.028949385043233633
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.8228248590603471
+          ],
+          "failures": 0,
+          "median": 0.8228248590603471,
+          "min": 0.8228248590603471,
+          "max": 0.8228248590603471
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            1.869203011970967
+          ],
+          "failures": 0,
+          "median": 1.869203011970967,
+          "min": 1.869203011970967,
+          "max": 1.869203011970967
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.818408484570682
+          ],
+          "failures": 0,
+          "median": 0.818408484570682,
+          "min": 0.818408484570682,
+          "max": 0.818408484570682
+        },
+        "cargo": {
+          "samples": [
+            0.3844849430024624
+          ],
+          "failures": 0,
+          "median": 0.3844849430024624,
+          "min": 0.3844849430024624,
+          "max": 0.3844849430024624
+        },
+        "cargo incremental": {
+          "samples": [
+            0.1638639490120113
+          ],
+          "failures": 0,
+          "median": 0.1638639490120113,
+          "min": 0.1638639490120113,
+          "max": 0.1638639490120113
+        }
+      },
+      "edit: internal crate": {
+        "dagger artifacts": {
+          "samples": [
+            3.159798553213477
+          ],
+          "failures": 0,
+          "median": 3.159798553213477,
+          "min": 3.159798553213477,
+          "max": 3.159798553213477
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7997891930863261
+          ],
+          "failures": 0,
+          "median": 0.7997891930863261,
+          "min": 0.7997891930863261,
+          "max": 0.7997891930863261
+        },
+        "cargo": {
+          "samples": [
+            1.7259562108665705
+          ],
+          "failures": 0,
+          "median": 1.7259562108665705,
+          "min": 1.7259562108665705,
+          "max": 1.7259562108665705
+        },
+        "cargo incremental": {
+          "samples": [
+            0.5800339477136731
+          ],
+          "failures": 0,
+          "median": 0.5800339477136731,
+          "min": 0.5800339477136731,
+          "max": 0.5800339477136731
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            4.981289018876851
+          ],
+          "failures": 0,
+          "median": 4.981289018876851,
+          "min": 4.981289018876851,
+          "max": 4.981289018876851
+        },
+        "cargo incremental": {
+          "samples": [
+            0.02880398789420724
+          ],
+          "failures": 0,
+          "median": 0.02880398789420724,
+          "min": 0.02880398789420724,
+          "max": 0.02880398789420724
+        }
+      },
+      "after a commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.7906031049787998
+          ],
+          "failures": 0,
+          "median": 0.7906031049787998,
+          "min": 0.7906031049787998,
+          "max": 0.7906031049787998
+        },
+        "cargo incremental": {
+          "samples": [
+            0.02760718809440732
+          ],
+          "failures": 0,
+          "median": 0.02760718809440732,
+          "min": 0.02760718809440732,
+          "max": 0.02760718809440732
+        }
+      },
+      "tests: first run": {
+        "dagger check test": {
+          "samples": [
+            46.70855480572209
+          ],
+          "failures": 0,
+          "median": 46.70855480572209,
+          "min": 46.70855480572209,
+          "max": 46.70855480572209
+        },
+        "cargo incremental": {
+          "samples": [
+            13.98280541272834
+          ],
+          "failures": 0,
+          "median": 13.98280541272834,
+          "min": 13.98280541272834,
+          "max": 13.98280541272834
+        }
+      },
+      "tests: no change": {
+        "dagger check test": {
+          "samples": [
+            0.8861516253091395
+          ],
+          "failures": 0,
+          "median": 0.8861516253091395,
+          "min": 0.8861516253091395,
+          "max": 0.8861516253091395
+        },
+        "cargo incremental": {
+          "samples": [
+            1.7911419118754566
+          ],
+          "failures": 0,
+          "median": 1.7911419118754566,
+          "min": 1.7911419118754566,
+          "max": 1.7911419118754566
+        }
+      },
+      "tests: after top edit": {
+        "dagger check test": {
+          "samples": [
+            22.05417079757899
+          ],
+          "failures": 0,
+          "median": 22.05417079757899,
+          "min": 22.05417079757899,
+          "max": 22.05417079757899
+        },
+        "cargo incremental": {
+          "samples": [
+            4.790403141640127
+          ],
+          "failures": 0,
+          "median": 4.790403141640127,
+          "min": 4.790403141640127,
+          "max": 4.790403141640127
+        }
+      },
+      "tests: one package": {
+        "dagger check test": {
+          "samples": [
+            3.876539505086839
+          ],
+          "failures": 0,
+          "median": 3.876539505086839,
+          "min": 3.876539505086839,
+          "max": 3.876539505086839
+        },
+        "cargo incremental": {
+          "samples": [
+            2.2474461691454053
+          ],
+          "failures": 0,
+          "median": 2.2474461691454053,
+          "min": 2.2474461691454053,
+          "max": 2.2474461691454053
+        }
+      },
+      "feedback: failing test": {
+        "dagger check test": {
+          "samples": [
+            1.765658206306398
+          ],
+          "failures": 0,
+          "median": 1.765658206306398,
+          "min": 1.765658206306398,
+          "max": 1.765658206306398
+        },
+        "cargo incremental": {
+          "samples": [
+            0.21673930110409856
+          ],
+          "failures": 0,
+          "median": 0.21673930110409856,
+          "min": 0.21673930110409856,
+          "max": 0.21673930110409856
+        }
+      },
+      "feedback: repaired test": {
+        "dagger check test": {
+          "samples": [
+            1.9497569589875638
+          ],
+          "failures": 0,
+          "median": 1.9497569589875638,
+          "min": 1.9497569589875638,
+          "max": 1.9497569589875638
+        },
+        "cargo incremental": {
+          "samples": [
+            0.2668985049240291
+          ],
+          "failures": 0,
+          "median": 0.2668985049240291,
+          "min": 0.2668985049240291,
+          "max": 0.2668985049240291
+        }
+      },
+      "ci: tested base": {
+        "dagger check test": {
+          "samples": [
+            21.98274012375623
+          ],
+          "failures": 0,
+          "median": 21.98274012375623,
+          "min": 21.98274012375623,
+          "max": 21.98274012375623
+        }
+      },
+      "ci: top crate changed": {
+        "dagger check test": {
+          "samples": [
+            21.758600405883044
+          ],
+          "failures": 0,
+          "median": 21.758600405883044,
+          "min": 21.758600405883044,
+          "max": 21.758600405883044
+        },
+        "cargo, dependencies cached": {
+          "samples": [
+            10.49080056278035
+          ],
+          "failures": 0,
+          "median": 10.49080056278035,
+          "min": 10.49080056278035,
+          "max": 10.49080056278035
+        }
+      },
+      "ci: inner crate changed": {
+        "dagger check test": {
+          "samples": [
+            24.539703828282654
+          ],
+          "failures": 0,
+          "median": 24.539703828282654,
+          "min": 24.539703828282654,
+          "max": 24.539703828282654
+        },
+        "cargo, dependencies cached": {
+          "samples": [
+            10.402060240041465
+          ],
+          "failures": 0,
+          "median": 10.402060240041465,
+          "min": 10.402060240041465,
+          "max": 10.402060240041465
+        }
+      },
+      "check: first run": {
+        "dagger check check": {
+          "samples": [
+            5.4052272592671216
+          ],
+          "failures": 0,
+          "median": 5.4052272592671216,
+          "min": 5.4052272592671216,
+          "max": 5.4052272592671216
+        },
+        "cargo incremental": {
+          "samples": [
+            2.2352536050602794
+          ],
+          "failures": 0,
+          "median": 2.2352536050602794,
+          "min": 2.2352536050602794,
+          "max": 2.2352536050602794
+        }
+      },
+      "check: no change": {
+        "dagger check check": {
+          "samples": [
+            0.9601220209151506
+          ],
+          "failures": 0,
+          "median": 0.9601220209151506,
+          "min": 0.9601220209151506,
+          "max": 0.9601220209151506
+        },
+        "cargo incremental": {
+          "samples": [
+            0.02768514072522521
+          ],
+          "failures": 0,
+          "median": 0.02768514072522521,
+          "min": 0.02768514072522521,
+          "max": 0.02768514072522521
+        }
+      },
+      "clippy: first run": {
+        "dagger check clippy": {
+          "samples": [
+            7.1223456100560725
+          ],
+          "failures": 0,
+          "median": 7.1223456100560725,
+          "min": 7.1223456100560725,
+          "max": 7.1223456100560725
+        },
+        "cargo incremental": {
+          "samples": [
+            2.1431208113208413
+          ],
+          "failures": 0,
+          "median": 2.1431208113208413,
+          "min": 2.1431208113208413,
+          "max": 2.1431208113208413
+        }
+      },
+      "clippy: no change": {
+        "dagger check clippy": {
+          "samples": [
+            0.7628977098502219
+          ],
+          "failures": 0,
+          "median": 0.7628977098502219,
+          "min": 0.7628977098502219,
+          "max": 0.7628977098502219
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05089438799768686
+          ],
+          "failures": 0,
+          "median": 0.05089438799768686,
+          "min": 0.05089438799768686,
+          "max": 0.05089438799768686
+        }
+      },
+      "fmt: first run": {
+        "dagger check fmt": {
+          "samples": [
+            1.4760640957392752
+          ],
+          "failures": 0,
+          "median": 1.4760640957392752,
+          "min": 1.4760640957392752,
+          "max": 1.4760640957392752
+        },
+        "cargo incremental": {
+          "samples": [
+            0.2834502151235938
+          ],
+          "failures": 0,
+          "median": 0.2834502151235938,
+          "min": 0.2834502151235938,
+          "max": 0.2834502151235938
+        }
+      },
+      "fmt: no change": {
+        "dagger check fmt": {
+          "samples": [
+            0.5613931301049888
+          ],
+          "failures": 0,
+          "median": 0.5613931301049888,
+          "min": 0.5613931301049888,
+          "max": 0.5613931301049888
+        },
+        "cargo incremental": {
+          "samples": [
+            0.2762781302444637
+          ],
+          "failures": 0,
+          "median": 0.2762781302444637,
+          "min": 0.2762781302444637,
+          "max": 0.2762781302444637
+        }
+      },
+      "check: after top edit": {
+        "dagger check check": {
+          "samples": [
+            1.67719064373523
+          ],
+          "failures": 0,
+          "median": 1.67719064373523,
+          "min": 1.67719064373523,
+          "max": 1.67719064373523
+        },
+        "cargo incremental": {
+          "samples": [
+            0.16506761126220226
+          ],
+          "failures": 0,
+          "median": 0.16506761126220226,
+          "min": 0.16506761126220226,
+          "max": 0.16506761126220226
+        }
+      },
+      "clippy: after top edit": {
+        "dagger check clippy": {
+          "samples": [
+            1.666897944174707
+          ],
+          "failures": 0,
+          "median": 1.666897944174707,
+          "min": 1.666897944174707,
+          "max": 1.666897944174707
+        },
+        "cargo incremental": {
+          "samples": [
+            0.20592517405748367
+          ],
+          "failures": 0,
+          "median": 0.20592517405748367,
+          "min": 0.20592517405748367,
+          "max": 0.20592517405748367
+        }
+      },
+      "fmt: after top edit": {
+        "dagger check fmt": {
+          "samples": [
+            0.8625793131068349
+          ],
+          "failures": 0,
+          "median": 0.8625793131068349,
+          "min": 0.8625793131068349,
+          "max": 0.8625793131068349
+        },
+        "cargo incremental": {
+          "samples": [
+            0.26918693678453565
+          ],
+          "failures": 0,
+          "median": 0.26918693678453565,
+          "min": 0.26918693678453565,
+          "max": 0.26918693678453565
+        }
+      }
+    }
+  }
+}

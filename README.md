@@ -35,13 +35,13 @@ reused 21 test and doctest results from the other nine packages.
 
 ## How fast is it after an edit?
 
-On ripgrep, workspace tests after a CLI change took **4.53 s with Dagger
-and 4.78 s with Cargo** at the median. One Dagger run took **15.51 s**.
-The same three targets took ten seconds longer to compile in that run.
-Builds, Clippy and type-checks still favor warm local Cargo in this
-benchmark.
+After a CLI edit in ripgrep, the workspace tests took **10.72 s with
+Dagger and 4.77 s with Cargo** in one run of this experiment. Dagger
+ran the two affected test programs. Most of the wait was preparing them.
+The chart also shows how long each command took the first time we used
+it on ripgrep, fd and Serde.
 
-<img src="docs/benchmark.svg" alt="Ripgrep edit timings with Dagger and Cargo, plus the cost of switching from workspace tests to one package with no source edit.">
+<img src="docs/benchmark.svg" alt="Dagger and Cargo timings for ripgrep edits, first invocations on three Rust projects, and an earlier test-selection comparison.">
 
 [Benchmark methods and raw timings](docs/benchmarks.md)
 

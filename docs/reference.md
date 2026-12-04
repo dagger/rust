@@ -35,7 +35,7 @@ in the engine’s cache, where another client on the same engine can reuse it.
 |---|---|
 | Toolchain and installed packages | The image, project toolchain file, components or system packages change. |
 | Downloaded crates from crates.io | A different crate name, version or lockfile checksum. Cargo handles registry overrides and other sources. |
-| Cargo’s plan and generated files | The selected packages, manifests, target, toolchain, source layout or watched build-script inputs change. |
+| Cargo’s plan and generated files | The requested command, selected packages, manifests, target, toolchain, source layout or watched build-script inputs change. |
 | One compiler invocation | Its command, environment, visible sources, generated files or dependency file contents change. |
 | One test program | Its executable, helper binaries, dynamic libraries, arguments, environment or visible fixtures change. Rustdoc has its own step for doctests. |
 | Formatting and lockfile checks | Formatting sees the workspace. Lockfile resolution sees manifests, configuration and the lockfile. |
@@ -52,6 +52,10 @@ The parser library and its tests can stay cached. Switching from both
 packages to the CLI asks Cargo for a new plan. Cargo can change features or
 the compiler environment for a library that becomes a dependency. Identical
 downloads, compiler inputs and test inputs can still reuse their results.
+
+Build scripts currently run inside the plan. If a dependency builds a C
+library there, switching from building your application to testing it can
+build the library again. We measured this on fd. [Command timings](benchmarks.md#why-does-fd-spend-a-minute-starting-its-tests)
 
 Selecting several packages prepares their binaries together. If compilation
 fails, the module retries by package so other results can still appear.

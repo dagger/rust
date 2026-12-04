@@ -1,0 +1,685 @@
+[
+  {
+    "round": 0,
+    "scenario": "regression",
+    "whole_seconds": 4.587185923010111,
+    "engine_execs": [
+      {
+        "command": "[bash /w/links.sh]",
+        "start": 1.025,
+        "end": 1.047
+      },
+      {
+        "command": "[bash /w/unit.sh /rec/test_de-4efab7925f292c55.sh /t/debug/build/serde_test_suite/4efab7925f292c55/out",
+        "start": 1.175,
+        "end": 2.626
+      },
+      {
+        "command": "[bash /w/run.sh serde_test_suite /rec/test_de-4efab7925f292c55.sh",
+        "start": 2.732,
+        "end": 2.749
+      }
+    ],
+    "engine_gap_notes": {
+      "before_setup": {
+        "counts": {
+          "executing GraphQL request": 271,
+          "all client connections closed": 168,
+          "content digest": 13,
+          "skipping non-class public binding": 12,
+          "function call": 7,
+          "client DB telemetry write": 6,
+          "initializing new client": 5,
+          "flushing session telemetry": 5,
+          "function call done": 5,
+          "copy ref": 2,
+          "initializing new session": 1,
+          "initialized new session": 1,
+          "session attachables handling conn": 1,
+          "starting container": 1
+        },
+        "log_gaps": [
+          {
+            "start": 0.056,
+            "end": 0.179,
+            "before": "copy ref",
+            "after": "skipping non-class public binding"
+          },
+          {
+            "start": 0.584,
+            "end": 0.796,
+            "before": "executing GraphQL request",
+            "after": "all client connections closed"
+          },
+          {
+            "start": 0.808,
+            "end": 0.894,
+            "before": "executing GraphQL request",
+            "after": "all client connections closed"
+          }
+        ]
+      },
+      "compiler_to_test": {
+        "counts": {
+          "executing GraphQL request": 37,
+          "all client connections closed": 9,
+          "content digest": 2,
+          "container done": 1,
+          "flushing session telemetry": 1,
+          "function call done": 1,
+          "function call": 1,
+          "initializing new client": 1,
+          "starting container": 1
+        },
+        "log_gaps": []
+      }
+    },
+    "after_test": {
+      "events": [
+        [
+          2.714,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.714,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.715,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.715,
+          "flushing session telemetry",
+          {
+            "reason": "FlushSessionTelemetry"
+          }
+        ],
+        [
+          2.716,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.716,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.717,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.717,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.718,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.718,
+          "function call done",
+          {
+            "function": "prepareTests",
+            "object": "Compiler"
+          }
+        ],
+        [
+          2.72,
+          "function call",
+          {
+            "function": "run",
+            "object": "CompilerPreparedTests"
+          }
+        ],
+        [
+          2.723,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.723,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.724,
+          "initializing new client",
+          {}
+        ],
+        [
+          2.726,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.726,
+          "executing GraphQL request",
+          {}
+        ],
+        [
+          2.732,
+          "starting container",
+          {}
+        ],
+        [
+          2.749,
+          "container done",
+          {}
+        ],
+        [
+          2.749,
+          "executor run",
+          {}
+        ],
+        [
+          2.751,
+          "process did not complete successfully",
+          {}
+        ],
+        [
+          2.753,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.753,
+          "function call done",
+          {
+            "function": "run",
+            "object": "CompilerPreparedTests"
+          }
+        ],
+        [
+          2.753,
+          "function call errored",
+          {
+            "function": "run",
+            "object": "CompilerPreparedTests"
+          }
+        ],
+        [
+          2.754,
+          "all client connections closed",
+          {}
+        ],
+        [
+          2.755,
+          "function call done",
+          {
+            "function": "test",
+            "object": "RustCrate"
+          }
+        ],
+        [
+          2.755,
+          "function call errored",
+          {
+            "function": "test",
+            "object": "RustCrate"
+          }
+        ],
+        [
+          2.757,
+          "flushing session telemetry",
+          {
+            "reason": "client"
+          }
+        ],
+        [
+          2.758,
+          "client DB telemetry write",
+          {
+            "duration": "45.409\u00b5s"
+          }
+        ],
+        [
+          3.062,
+          "flushing session telemetry",
+          {
+            "reason": "client"
+          }
+        ],
+        [
+          3.175,
+          "client shutdown",
+          {}
+        ],
+        [
+          3.175,
+          "shutdown drain phase starting",
+          {
+            "phase": "close"
+          }
+        ],
+        [
+          3.175,
+          "shutdown drain phase done",
+          {
+            "phase": "close",
+            "duration": "18.264\u00b5s"
+          }
+        ],
+        [
+          3.175,
+          "main client is shutting down",
+          {}
+        ],
+        [
+          3.175,
+          "shutdown drain phase starting",
+          {
+            "phase": "flush"
+          }
+        ],
+        [
+          3.175,
+          "shutdown drain phase done",
+          {
+            "phase": "flush",
+            "duration": "1.402\u00b5s"
+          }
+        ],
+        [
+          3.175,
+          "shutdown drain phase starting",
+          {
+            "phase": "flush"
+          }
+        ],
+        [
+          4.544,
+          "exporting bytes",
+          {}
+        ],
+        [
+          4.547,
+          "refreshed cloud credentials",
+          {}
+        ],
+        [
+          4.547,
+          "shutdown drain phase done",
+          {
+            "phase": "flush",
+            "duration": "1.371294356s"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase starting",
+          {
+            "phase": "stop"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase done",
+          {
+            "phase": "stop",
+            "duration": "3.031\u00b5s"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase starting",
+          {
+            "phase": "shutdown"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase done",
+          {
+            "phase": "shutdown",
+            "duration": "183.697\u00b5s"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase starting",
+          {
+            "phase": "flush"
+          }
+        ],
+        [
+          4.547,
+          "flushing session telemetry",
+          {
+            "reason": "client"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase done",
+          {
+            "phase": "flush",
+            "duration": "226.913\u00b5s"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase starting",
+          {
+            "phase": "flush"
+          }
+        ],
+        [
+          4.547,
+          "shutdown drain phase done",
+          {
+            "phase": "flush",
+            "duration": "20.583\u00b5s"
+          }
+        ],
+        [
+          4.547,
+          "client shutdown done",
+          {
+            "duration": "1.371968009s"
+          }
+        ],
+        [
+          4.548,
+          "session attachables handle conn done",
+          {}
+        ],
+        [
+          4.548,
+          "all client connections closed",
+          {}
+        ],
+        [
+          4.548,
+          "removing session; stopping client services and flushing",
+          {}
+        ],
+        [
+          4.548,
+          "stopped services",
+          {}
+        ],
+        [
+          4.552,
+          "released dagql cache refs for session",
+          {}
+        ],
+        [
+          4.553,
+          "session telemetry dropped spans",
+          {}
+        ],
+        [
+          4.553,
+          "session telemetry protected spans",
+          {}
+        ],
+        [
+          4.649,
+          "session telemetry published to Cloud",
+          {}
+        ]
+      ]
+    }
+  },
+  {
+    "round": 0,
+    "scenario": "repair",
+    "whole_seconds": 6.459533468820155,
+    "engine_execs": [
+      {
+        "command": "[bash /w/links.sh]",
+        "start": 4.152,
+        "end": 4.175
+      },
+      {
+        "command": "[bash /w/unit.sh /rec/test_de-4efab7925f292c55.sh /t/debug/build/serde_test_suite/4efab7925f292c55/out",
+        "start": 4.332,
+        "end": 5.815
+      },
+      {
+        "command": "[bash /w/run.sh serde_test_suite /rec/test_de-4efab7925f292c55.sh",
+        "start": 5.921,
+        "end": 5.938
+      }
+    ],
+    "engine_gap_notes": {
+      "before_setup": {
+        "counts": {
+          "executing GraphQL request": 271,
+          "all client connections closed": 168,
+          "remove snapshot": 91,
+          "removed snapshot": 91,
+          "function call": 6,
+          "initializing new client": 5,
+          "client DB telemetry write": 5,
+          "flushing session telemetry": 4,
+          "function call done": 4,
+          "copy ref": 3,
+          "content digest": 3,
+          "initializing new session": 1,
+          "initialized new session": 1,
+          "session attachables handling conn": 1,
+          "schedule snapshotter cleanup": 1
+        },
+        "log_gaps": [
+          {
+            "start": 0.096,
+            "end": 3.039,
+            "before": "initializing new client",
+            "after": "remove snapshot"
+          },
+          {
+            "start": 3.11,
+            "end": 3.43,
+            "before": "copy ref",
+            "after": "removed snapshot"
+          },
+          {
+            "start": 3.434,
+            "end": 3.584,
+            "before": "removed snapshot",
+            "after": "collected snapshot garbage"
+          }
+        ]
+      },
+      "compiler_to_test": {
+        "counts": {
+          "executing GraphQL request": 37,
+          "all client connections closed": 7,
+          "content digest": 2,
+          "container done": 1,
+          "flushing session telemetry": 1,
+          "function call done": 1,
+          "function call": 1,
+          "initializing new client": 1,
+          "starting container": 1
+        },
+        "log_gaps": []
+      }
+    }
+  },
+  {
+    "round": 2,
+    "scenario": "repair",
+    "whole_seconds": 2.9899729900062084,
+    "engine_execs": [
+      {
+        "command": "[bash /w/links.sh]",
+        "start": 0.649,
+        "end": 0.672
+      },
+      {
+        "command": "[bash /w/unit.sh /rec/test_de-4efab7925f292c55.sh /t/debug/build/serde_test_suite/4efab7925f292c55/out",
+        "start": 0.811,
+        "end": 2.4
+      },
+      {
+        "command": "[bash /w/run.sh serde_test_suite /rec/test_de-4efab7925f292c55.sh",
+        "start": 2.501,
+        "end": 2.518
+      }
+    ],
+    "engine_gap_notes": {
+      "before_setup": {
+        "counts": {
+          "executing GraphQL request": 271,
+          "all client connections closed": 170,
+          "content digest": 13,
+          "skipping non-class public binding": 12,
+          "flushing session telemetry": 7,
+          "shutdown drain phase starting": 7,
+          "shutdown drain phase done": 7,
+          "client DB telemetry write": 7,
+          "function call": 7,
+          "initializing new client": 5,
+          "function call done": 5,
+          "copy ref": 2,
+          "client shutdown": 1,
+          "main client is shutting down": 1,
+          "client shutdown done": 1
+        },
+        "log_gaps": [
+          {
+            "start": -0.226,
+            "end": -0.115,
+            "before": "flushing session telemetry",
+            "after": "client shutdown"
+          },
+          {
+            "start": -0.115,
+            "end": -0.033,
+            "before": "stopped services",
+            "after": "released dagql cache refs for session"
+          },
+          {
+            "start": 0.07,
+            "end": 0.19,
+            "before": "copy ref",
+            "after": "skipping non-class public binding"
+          }
+        ]
+      },
+      "compiler_to_test": {
+        "counts": {
+          "executing GraphQL request": 37,
+          "all client connections closed": 8,
+          "content digest": 2,
+          "container done": 1,
+          "flushing session telemetry": 1,
+          "function call done": 1,
+          "function call": 1,
+          "initializing new client": 1,
+          "starting container": 1
+        },
+        "log_gaps": []
+      }
+    }
+  },
+  {
+    "round": 4,
+    "scenario": "repair",
+    "whole_seconds": 8.229453954845667,
+    "engine_execs": [
+      {
+        "command": "[bash /w/links.sh]",
+        "start": 1.087,
+        "end": 1.11
+      },
+      {
+        "command": "[bash /w/unit.sh /rec/test_de-4efab7925f292c55.sh /t/debug/build/serde_test_suite/4efab7925f292c55/out",
+        "start": 1.237,
+        "end": 2.849
+      },
+      {
+        "command": "[bash /w/run.sh serde_test_suite /rec/test_de-4efab7925f292c55.sh",
+        "start": 7.798,
+        "end": 7.815
+      }
+    ],
+    "engine_gap_notes": {
+      "before_setup": {
+        "counts": {
+          "executing GraphQL request": 271,
+          "all client connections closed": 169,
+          "function call": 6,
+          "initializing new client": 5,
+          "client DB telemetry write": 4,
+          "flushing session telemetry": 4,
+          "function call done": 4,
+          "copy ref": 3,
+          "content digest": 3,
+          "initializing new session": 1,
+          "initialized new session": 1,
+          "session attachables handling conn": 1,
+          "starting container": 1
+        },
+        "log_gaps": [
+          {
+            "start": 0.04,
+            "end": 0.649,
+            "before": "initializing new client",
+            "after": "copy ref"
+          }
+        ]
+      },
+      "compiler_to_test": {
+        "counts": {
+          "remove snapshot": 603,
+          "removed snapshot": 603,
+          "executing GraphQL request": 37,
+          "all client connections closed": 7,
+          "dagql prune skip policy: no reclaim target": 2,
+          "content digest": 2,
+          "container done": 1,
+          "engine metrics": 1,
+          "schedule snapshotter cleanup": 1,
+          "flushing session telemetry": 1,
+          "function call done": 1,
+          "function call": 1,
+          "initializing new client": 1,
+          "starting container": 1
+        },
+        "log_gaps": [
+          {
+            "start": 2.849,
+            "end": 3.272,
+            "before": "container done",
+            "after": "dagql prune skip policy: no reclaim target"
+          },
+          {
+            "start": 3.316,
+            "end": 5.021,
+            "before": "content digest",
+            "after": "engine metrics"
+          },
+          {
+            "start": 5.021,
+            "end": 7.206,
+            "before": "engine metrics",
+            "after": "remove snapshot"
+          },
+          {
+            "start": 7.289,
+            "end": 7.616,
+            "before": "schedule snapshotter cleanup",
+            "after": "removed snapshot"
+          },
+          {
+            "start": 7.627,
+            "end": 7.779,
+            "before": "removed snapshot",
+            "after": "all client connections closed"
+          }
+        ]
+      }
+    }
+  }
+]

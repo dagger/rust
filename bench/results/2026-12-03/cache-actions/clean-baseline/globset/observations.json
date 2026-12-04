@@ -1,0 +1,502 @@
+[
+  {
+    "round": 0,
+    "scenario": "regression",
+    "tool": "cargo",
+    "seconds": 0.4070625612512231,
+    "exit_code": 101,
+    "first_diagnostic_seconds": 0.4042703970335424,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "regression",
+    "tool": "dagger",
+    "seconds": 2.3837400558404624,
+    "exit_code": 1,
+    "first_diagnostic_seconds": 2.369170276913792,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "regression",
+    "tool": "bazel",
+    "seconds": 2.2738762022927403,
+    "exit_code": 3,
+    "first_diagnostic_seconds": 2.250134811270982,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "regression",
+    "tool": "buck2",
+    "seconds": 1.2997368779033422,
+    "exit_code": 32,
+    "first_diagnostic_seconds": 1.294650108087808,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "repair",
+    "tool": "buck2",
+    "seconds": 1.2960460227914155,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "repair",
+    "tool": "bazel",
+    "seconds": 1.9708617399446666,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "repair",
+    "tool": "dagger",
+    "seconds": 2.89106836123392,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "repair",
+    "tool": "cargo",
+    "seconds": 0.41749370470643044,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "unchanged control",
+    "tool": "cargo",
+    "seconds": 0.04683046508580446,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "unchanged control",
+    "tool": "dagger",
+    "seconds": 1.1293842997401953,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "unchanged control",
+    "tool": "bazel",
+    "seconds": 0.606987186241895,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "scenario": "unchanged control",
+    "tool": "buck2",
+    "seconds": 0.19670771714299917,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "regression",
+    "tool": "dagger",
+    "seconds": 2.596298734191805,
+    "exit_code": 1,
+    "first_diagnostic_seconds": 2.589050592854619,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "regression",
+    "tool": "bazel",
+    "seconds": 1.9627957986667752,
+    "exit_code": 3,
+    "first_diagnostic_seconds": 1.9469051067717373,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "regression",
+    "tool": "buck2",
+    "seconds": 1.3008206239901483,
+    "exit_code": 32,
+    "first_diagnostic_seconds": 1.2960267290472984,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "regression",
+    "tool": "cargo",
+    "seconds": 0.40023193415254354,
+    "exit_code": 101,
+    "first_diagnostic_seconds": 0.39818797539919615,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "repair",
+    "tool": "cargo",
+    "seconds": 0.3985256813466549,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "repair",
+    "tool": "buck2",
+    "seconds": 1.2879391089081764,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "repair",
+    "tool": "bazel",
+    "seconds": 1.9722351408563554,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "repair",
+    "tool": "dagger",
+    "seconds": 2.2522150888107717,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "unchanged control",
+    "tool": "dagger",
+    "seconds": 0.8773907739669085,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "unchanged control",
+    "tool": "bazel",
+    "seconds": 0.5682501140981913,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "unchanged control",
+    "tool": "buck2",
+    "seconds": 0.19676379999145865,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "scenario": "unchanged control",
+    "tool": "cargo",
+    "seconds": 0.047377048060297966,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "regression",
+    "tool": "bazel",
+    "seconds": 1.888079660013318,
+    "exit_code": 3,
+    "first_diagnostic_seconds": 1.8745978618972003,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "regression",
+    "tool": "buck2",
+    "seconds": 1.2982596480287611,
+    "exit_code": 32,
+    "first_diagnostic_seconds": 1.2935142805799842,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "regression",
+    "tool": "cargo",
+    "seconds": 0.4079611198976636,
+    "exit_code": 101,
+    "first_diagnostic_seconds": 0.4047578009776771,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "regression",
+    "tool": "dagger",
+    "seconds": 2.2757062572054565,
+    "exit_code": 1,
+    "first_diagnostic_seconds": 2.2623455710709095,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "repair",
+    "tool": "dagger",
+    "seconds": 2.287842696066946,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "repair",
+    "tool": "cargo",
+    "seconds": 0.4283366948366165,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "repair",
+    "tool": "buck2",
+    "seconds": 1.3020546017214656,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "repair",
+    "tool": "bazel",
+    "seconds": 2.0000277515500784,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "unchanged control",
+    "tool": "bazel",
+    "seconds": 0.6694996589794755,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "unchanged control",
+    "tool": "buck2",
+    "seconds": 0.19143199687823653,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "unchanged control",
+    "tool": "cargo",
+    "seconds": 0.04635851178318262,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "scenario": "unchanged control",
+    "tool": "dagger",
+    "seconds": 0.9443375002592802,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "regression",
+    "tool": "buck2",
+    "seconds": 1.3697827979922295,
+    "exit_code": 32,
+    "first_diagnostic_seconds": 1.3647979898378253,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "regression",
+    "tool": "cargo",
+    "seconds": 0.3978901063092053,
+    "exit_code": 101,
+    "first_diagnostic_seconds": 0.39593032700940967,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "regression",
+    "tool": "dagger",
+    "seconds": 2.5693003768101335,
+    "exit_code": 1,
+    "first_diagnostic_seconds": 2.565394864883274,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "regression",
+    "tool": "bazel",
+    "seconds": 1.9294864730909467,
+    "exit_code": 3,
+    "first_diagnostic_seconds": 1.9145141984336078,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "repair",
+    "tool": "bazel",
+    "seconds": 1.9316059816628695,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "repair",
+    "tool": "dagger",
+    "seconds": 7.235756509006023,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "repair",
+    "tool": "cargo",
+    "seconds": 0.4221297171898186,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "repair",
+    "tool": "buck2",
+    "seconds": 1.303776151034981,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "unchanged control",
+    "tool": "buck2",
+    "seconds": 0.1896738102659583,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "unchanged control",
+    "tool": "cargo",
+    "seconds": 0.04881700919941068,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "unchanged control",
+    "tool": "dagger",
+    "seconds": 1.1437505860812962,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 3,
+    "scenario": "unchanged control",
+    "tool": "bazel",
+    "seconds": 0.6788961510173976,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "regression",
+    "tool": "cargo",
+    "seconds": 0.39549425709992647,
+    "exit_code": 101,
+    "first_diagnostic_seconds": 0.3935700529254973,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "regression",
+    "tool": "dagger",
+    "seconds": 2.177086187992245,
+    "exit_code": 1,
+    "first_diagnostic_seconds": 2.161092968657613,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "regression",
+    "tool": "bazel",
+    "seconds": 2.2192251477390528,
+    "exit_code": 3,
+    "first_diagnostic_seconds": 2.2052395660430193,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "regression",
+    "tool": "buck2",
+    "seconds": 1.3017252925783396,
+    "exit_code": 32,
+    "first_diagnostic_seconds": 1.2968476889654994,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "repair",
+    "tool": "buck2",
+    "seconds": 1.3014036831445992,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "repair",
+    "tool": "bazel",
+    "seconds": 1.8832472949288785,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "repair",
+    "tool": "dagger",
+    "seconds": 2.256882406771183,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "repair",
+    "tool": "cargo",
+    "seconds": 0.43651536107063293,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "unchanged control",
+    "tool": "cargo",
+    "seconds": 0.046028326731175184,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "unchanged control",
+    "tool": "dagger",
+    "seconds": 1.141442410647869,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "unchanged control",
+    "tool": "bazel",
+    "seconds": 0.6681818012148142,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 4,
+    "scenario": "unchanged control",
+    "tool": "buck2",
+    "seconds": 0.1952526457607746,
+    "exit_code": 0,
+    "ok": true
+  }
+]
