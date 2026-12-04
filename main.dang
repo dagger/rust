@@ -223,15 +223,33 @@ type Rust {
     source.filter(exclude: exclusions)
   }
 
-  let planLayer(source: Directory!, kind: String!, packages: [String!]! = []): Container! {
+  # Cargo's normal build gives the other commands a common starting point
+  # for build scripts. Only genuine Cargo units are carried across commands.
+  let withScriptUnits(base: Container!, plan: Container!): Container! {
+    let indexed = exec(plan, ["python3", "-B", "/w/script_cache.py", "index", "/rec/actions", "/script-cache"])
+    let inputs = base.withMountedDirectory("/view/script-target", plan.directory("/t"))
+      .withMountedDirectory("/view/script-cache", indexed.directory("/script-cache"))
+    exec(inputs, ["python3", "-B", "/w/script_cache.py", "restore", "/rec/actions", "/view/script-cache"])
+      .withoutMount("/view/script-target").withoutMount("/view/script-cache")
+  }
+
+  let partialPlan(source: Directory!, kind: String!, packages: [String!]!): Container! {
     let deps = discovery(source, kind, packages)
-    let command = ["bash", "/w/plan.sh", kind]
-    let args = cargoCommand(kind, packages)
     let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
     let files = if (workspaceScripts) { planFiles(source) } else { directory }
-    let partial = exec(deps.withMountedDirectory("/view/files", files), command + ["partial"] + args)
+    let hasScripts = (deps.file("/boot/required").size > 0) rescue false
+    let base = if (kind == "build" or !hasScripts) { deps } else {
+      withScriptUnits(deps, partialPlan(source, "build", packages))
+    }
+    exec(base.withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+  }
+
+  let planLayer(source: Directory!, kind: String!, packages: [String!]! = []): Container! {
+    let partial = partialPlan(source, kind, packages)
     if (partial.directory("/rec/actions").exists("needs-source")) {
-      exec(deps.withMountedDirectory("/view/files", source), command + ["full"] + args)
+      let prepared = if (kind == "build") { partial } else { planLayer(source, "build", packages) }
+      let base = withScriptUnits(discovery(source, kind, packages), prepared)
+      exec(base.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
     } else {
       partial
     }
