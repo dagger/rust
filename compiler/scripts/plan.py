@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -208,6 +209,40 @@ def registry_root(directory):
     raise Unsupported(f"source directory outside the workspace or Cargo home: {directory}")
 
 
+# What rustup and Clippy's launcher add to a compiler's environment. Cargo
+# passes them to every crate, and reuses a dependency's result across check
+# and Clippy unless the crate reads one (env! and option_env! are tracked).
+LAUNCHER = ("CLIPPY_ARGS", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN_SOURCE", "RUST_RECURSION_COUNT")
+
+
+def launcher_readers():
+    """Third-party package sources that name a launcher variable."""
+    roots = [str(p) for p in (CARGO_HOME / "registry/src", CARGO_HOME / "git/checkouts") if p.is_dir()]
+    if not roots:
+        return []
+    found = subprocess.run(["grep", "-rlE", "--include=*.rs", "|".join(LAUNCHER), *roots],
+                           capture_output=True, text=True)
+    if found.returncode > 1:
+        raise Unsupported("could not search dependency sources for launcher variables")
+    return [Path(line) for line in found.stdout.splitlines()]
+
+
+def without_launcher(command, readers):
+    """Rewrite a dependency's recorded command without the launcher's variables.
+
+    The same crate compiled by the same compiler then has one command under
+    check and under Clippy, so the second reuses the first. A crate whose
+    source names one of the variables keeps them all.
+    """
+    if any(reader.is_relative_to(command.package_dir) for reader in readers):
+        return
+    prefixes = tuple(f"export {name}=" for name in LAUNCHER)
+    lines = command.script.read_text().splitlines(keepends=True)
+    kept = [line for line in lines if not line.startswith(prefixes)]
+    if kept != lines:
+        command.script.write_text("".join(kept))
+
+
 def artifact_input(output, name, path=None):
     return dict(output=output, name=name, path=path or str(Path(output) / name))
 
@@ -229,12 +264,18 @@ def final_plan(records, commands, messages):
     runners = {str(Path(c.program).resolve()): c for c in commands if c.kind == "run"}
     bins = {}
     units = {}
+    # A build script that names a launcher variable is compiled and run by
+    # Cargo itself during planning; only the package's other sources decide.
+    entry_points = {Path(m["target"]["src_path"]) for m in scripts}
+    readers = [path for path in launcher_readers() if path not in entry_points]
     for command in commands:
         if command.kind == "run" or command.out in script_outputs:
             continue
         external = not command.package_dir.is_relative_to(SOURCE)
         if external and command.script.with_suffix(".sh.real").exists():
             continue
+        if external and command.kind == "rustc" and Path(command.program).name != "clippy-driver":
+            without_launcher(command, readers)
         out = command.out
         package = command.env["CARGO_PKG_NAME"]
         name = next(values(command.args, "--crate-name"))
