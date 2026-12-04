@@ -1,6 +1,7 @@
 """Turn Cargo's recorded invocations into the inputs of individual actions."""
 
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 import hashlib
 import json
 import os
@@ -307,16 +308,11 @@ def final_plan(records, commands, messages):
     if runners:
         raise Unsupported("Cargo ran targets that were absent from the recorded plan")
 
-    ordered = []
-    pending = dict(units)
-    wave = 0
-    while pending:
-        ready = [key for key, unit in pending.items() if all(dep not in pending for dep in unit["deps"])]
-        if not ready:
-            raise Unsupported("a cycle in the recorded dependency graph")
-        for key in ready:
-            ordered.append(dict(pending.pop(key), wave=wave))
-        wave += 1
+    graph = TopologicalSorter({key: unit["deps"] for key, unit in units.items()})
+    try:
+        ordered = [units[key] for key in graph.static_order()]
+    except CycleError as error:
+        raise Unsupported("a cycle in the recorded dependency graph") from error
     (records / "plan.json").write_text(json.dumps({"supported": True, "units": ordered}))
 
 

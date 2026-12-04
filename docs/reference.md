@@ -60,10 +60,13 @@ the build plan. Cargo decides whether each one is still usable. If a script
 needs a wider view of the workspace, the planner reruns it with the real
 sources. [What happens when fd switches commands](benchmarks.md#switching-commands-on-fd)
 
-Selecting several packages prepares their binaries together. If compilation
-fails, the module retries by package so other results can still appear.
-Commit an already-built edit and both artifact commands reuse the same
-compiler results. The command builds the files in your working tree.
+The `crates` collection has one test check per Cargo package. Select
+several packages to plan and prepare their binaries together. Each test
+binary and doctest runs in its own cached step. If preparation fails,
+the module retries by package so other results can still appear.
+
+Both artifact commands build the working tree. Commit an already-built
+edit and they can reuse the same compiler results.
 
 ## Will it work in my workspace?
 

@@ -38,8 +38,6 @@ type RustUnit {
   runtime: [ArtifactInput!]!
   runtimeView: String!
   runtimeTmp: String!
-  """Units at the same dependency depth can prepare their inputs in parallel."""
-  wave: Int!
   """Artifacts Cargo publishes."""
   finals: [ArtifactFile!]!
   """
@@ -74,16 +72,5 @@ type CompilerInput {
 let mountInputs(from: Container!, inputs: [CompilerInput!]!): Container! {
   inputs.{{mount}}.reduce(from) { mounted, input =>
     mounted.withMountedFile(input.mount.path, input.mount.file)
-  }
-}
-
-type CompileJob {
-  let unit: RustUnit!
-  let from: Container!
-  let inputs: [CompilerInput!]!
-  let command: [String!]!
-
-  let compiled: Container! {
-    mountInputs(from, inputs).withExec(command, disableDaggerInDagger: true, noInit: true)
   }
 }
