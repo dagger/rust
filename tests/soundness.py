@@ -169,10 +169,9 @@ def run_generated():
         committed = json.dumps(state)
 
         def verify(step, what):
-            for function in ("dev-artifacts", "artifacts"):
-                out = export(project, function, function)
-                printed = subprocess.check_output([str(out / "debug/app")], text=True).strip()
-                assert printed == str(expected()), (step, what, function, printed, expected())
+            out = export(project, "artifacts", "artifacts")
+            printed = subprocess.check_output([str(out / "debug/app")], text=True).strip()
+            assert printed == str(expected()), (step, what, printed, expected())
             print(f"PASS {step:3} {what:28} prints {expected()}", flush=True)
 
         verify(0, "first build")

@@ -172,25 +172,18 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     git("checkout", "--quiet", "--", "c/tests/c_it.rs")
     print("PASS tests  switch between single packages and an overlapping pair after an edit", flush=True)
 
-    # The library is compiled without an incremental seed, so committing
-    # the already-built edit preserves its result too.
+    # A development build shares the regular build's results. A commit only
+    # changes Git metadata, so both entry points keep the already-built edit.
     trace(project, "build")
-    append("c/src/lib.rs", "\npub fn committed_edit() {}\n")
-    changed = trace(project, "build")
-    git("add", "c/src/lib.rs")
+    append("app/src/main.rs", "\n#[allow(dead_code)]\nfn development_edit() {}\n")
+    changed = trace(project, "dev-artifacts")
+    git("add", "app/src/main.rs")
     git("commit", "--quiet", "-m", "save the already built change")
     committed = trace(project, "build")
-    steady = trace(project, "build")
-    assert changed["compiled"] == {"c"} and not committed["compiled"], (changed, committed)
-    assert not committed["layers"] and not steady["compiled"], (committed, steady)
-    print("PASS build  committing an edit preserves unaffected compiler results", flush=True)
-
-    trace(project, "dev-artifacts")
-    append("app/src/main.rs", "\n#[allow(dead_code)]\nfn development_edit() {}\n")
-    development = trace(project, "dev-artifacts")
-    assert development["compiled"] == {"app"} and development["counts"]["unit"] == 1, development
-    git("checkout", "--quiet", "--", "app/src/main.rs")
-    print("PASS development build uses the seed produced by its previous build", flush=True)
+    steady = trace(project, "dev-artifacts")
+    assert changed["compiled"] == {"app"} and changed["counts"]["unit"] == 1, changed
+    assert not (committed["compiled"] or committed["layers"] or steady["compiled"]), (committed, steady)
+    print("PASS build and dev-artifacts share the edited binary across a commit", flush=True)
 
     # An upgrade that changes only module documentation must keep the
     # toolchain, compiled crates and test results from the previous revision.
