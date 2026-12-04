@@ -1,0 +1,496 @@
+{
+  "project": "fd",
+  "module": "8fb5e01",
+  "scenario": "First workspace test after a successful build of the same checkout",
+  "incremental": {
+    "dagger": false,
+    "cargo": true
+  },
+  "engine_profile_sha256": "e024cc68f918c0abcde16d9a49d9626f576031f7303e394af41f2b78149fb337",
+  "method": "Start and end offsets are seconds from each tool's own invocation. Dagger executions are completed containers in the engine log. File.sync and session.serveQuery are the parent requests of each final compiler process in wcprof. Native Cargo reports when each unit started and finished in its own --timings output. Its test harness ran 170 unit tests and 126 integration tests.",
+  "dagger": {
+    "tool": "dagger check test",
+    "seconds": 15.114,
+    "phases": {
+      "Cargo planning": [
+        [
+          0.378,
+          0.845
+        ],
+        [
+          1.171,
+          2.482
+        ]
+      ],
+      "Index Cargo build-script units": [
+        [
+          0.887,
+          0.968
+        ]
+      ],
+      "Restore Cargo build-script units": [
+        [
+          0.982,
+          1.16
+        ]
+      ],
+      "Compiles": [
+        [
+          3.771,
+          3.856
+        ],
+        [
+          3.768,
+          3.89
+        ],
+        [
+          3.771,
+          5.1
+        ],
+        [
+          5.164,
+          5.212
+        ],
+        [
+          5.272,
+          7.36
+        ],
+        [
+          7.44,
+          7.864
+        ],
+        [
+          7.439,
+          8.285
+        ],
+        [
+          7.45,
+          9.004
+        ],
+        [
+          9.068,
+          9.105
+        ],
+        [
+          9.055,
+          9.229
+        ],
+        [
+          9.566,
+          9.631
+        ],
+        [
+          9.564,
+          9.685
+        ],
+        [
+          9.563,
+          9.706
+        ],
+        [
+          9.577,
+          9.803
+        ],
+        [
+          9.601,
+          10.07
+        ],
+        [
+          10.189,
+          11.256
+        ],
+        [
+          11.454,
+          12.524
+        ],
+        [
+          12.943,
+          13.467
+        ]
+      ],
+      "Tests": [
+        [
+          13.741,
+          13.806
+        ],
+        [
+          13.742,
+          14.636
+        ]
+      ]
+    },
+    "schedule": {
+      "same_records_as_previous_command": 62,
+      "dagger_compilers": [
+        {
+          "unit": "fastrand-bbaea297714d7a5f",
+          "package": "fastrand",
+          "crate": "fastrand",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 3.768,
+          "end": 3.89
+        },
+        {
+          "unit": "getrandom-c83caa16021c3a2e",
+          "package": "getrandom",
+          "crate": "getrandom",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 3.771,
+          "end": 3.856
+        },
+        {
+          "unit": "rustix-ddcc3a9306d8600f",
+          "package": "rustix",
+          "crate": "rustix",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 3.771,
+          "end": 5.1
+        },
+        {
+          "unit": "terminal_size-1560127684c942ea",
+          "package": "terminal_size",
+          "crate": "terminal_size",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 5.164,
+          "end": 5.212
+        },
+        {
+          "unit": "syn-fa1df841e3dd82e8",
+          "package": "syn",
+          "crate": "syn",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 5.272,
+          "end": 7.36
+        },
+        {
+          "unit": "clap_derive-049c026b0d45b510",
+          "package": "clap_derive",
+          "crate": "clap_derive",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 7.439,
+          "end": 8.285
+        },
+        {
+          "unit": "test_case_core-643bb6a7e3603c22",
+          "package": "test-case-core",
+          "crate": "test_case_core",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 7.44,
+          "end": 7.864
+        },
+        {
+          "unit": "clap_builder-6e095257903719c8",
+          "package": "clap_builder",
+          "crate": "clap_builder",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 7.45,
+          "end": 9.004
+        },
+        {
+          "unit": "test_case_macros-e5835f6a5c743b2e",
+          "package": "test-case-macros",
+          "crate": "test_case_macros",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.055,
+          "end": 9.229
+        },
+        {
+          "unit": "clap-544d59ef9dfb408d",
+          "package": "clap",
+          "crate": "clap",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.068,
+          "end": 9.105
+        },
+        {
+          "unit": "diff-c5755e946906a1e5",
+          "package": "diff",
+          "crate": "diff",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.563,
+          "end": 9.706
+        },
+        {
+          "unit": "filetime-c3392cf1660436b5",
+          "package": "filetime",
+          "crate": "filetime",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.564,
+          "end": 9.685
+        },
+        {
+          "unit": "test_case-23b75232b7a5e4da",
+          "package": "test-case",
+          "crate": "test_case",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.566,
+          "end": 9.631
+        },
+        {
+          "unit": "tempfile-45f50d2154a486f9",
+          "package": "tempfile",
+          "crate": "tempfile",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.577,
+          "end": 9.803
+        },
+        {
+          "unit": "clap_complete-51c11942660c2a4a",
+          "package": "clap_complete",
+          "crate": "clap_complete",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 9.601,
+          "end": 10.07
+        },
+        {
+          "unit": "fd-2af02ecbe23e8380",
+          "package": "fd-find",
+          "crate": "fd",
+          "test": false,
+          "same_record_as_previous_command": false,
+          "start": 10.189,
+          "end": 11.256,
+          "File.sync": {
+            "id": 130034,
+            "start": 10.127,
+            "end": 11.349
+          },
+          "session.serveQuery": {
+            "id": 128905,
+            "start": 10.1,
+            "end": 11.349
+          }
+        },
+        {
+          "unit": "fd-a8834cb3895aebe7",
+          "package": "fd-find",
+          "crate": "fd",
+          "test": true,
+          "same_record_as_previous_command": false,
+          "start": 11.454,
+          "end": 12.524,
+          "File.sync": {
+            "id": 132507,
+            "start": 11.377,
+            "end": 12.616
+          },
+          "session.serveQuery": {
+            "id": 131635,
+            "start": 11.353,
+            "end": 12.616
+          }
+        },
+        {
+          "unit": "tests-63619cd46803f6ec",
+          "package": "fd-find",
+          "crate": "tests",
+          "test": true,
+          "same_record_as_previous_command": false,
+          "start": 12.943,
+          "end": 13.467,
+          "File.sync": {
+            "id": 135254,
+            "start": 12.88,
+            "end": 13.515
+          },
+          "session.serveQuery": {
+            "id": 134303,
+            "start": 12.817,
+            "end": 13.516
+          }
+        }
+      ],
+      "cargo_units": [
+        {
+          "package": "syn",
+          "target": "",
+          "mode": "todo",
+          "start": 0.16,
+          "end": 2.49
+        },
+        {
+          "package": "rustix",
+          "target": "build-script",
+          "mode": "todo",
+          "start": 0.16,
+          "end": 0.32
+        },
+        {
+          "package": "diff",
+          "target": "",
+          "mode": "todo",
+          "start": 0.16,
+          "end": 0.3
+        },
+        {
+          "package": "fastrand",
+          "target": "",
+          "mode": "todo",
+          "start": 0.16,
+          "end": 0.3
+        },
+        {
+          "package": "getrandom",
+          "target": "build-script",
+          "mode": "todo",
+          "start": 0.16,
+          "end": 0.27
+        },
+        {
+          "package": "filetime",
+          "target": "",
+          "mode": "todo",
+          "start": 0.16,
+          "end": 0.26
+        },
+        {
+          "package": "getrandom",
+          "target": "",
+          "mode": "todo",
+          "start": 0.27,
+          "end": 0.35
+        },
+        {
+          "package": "getrandom",
+          "target": "build-script (run)",
+          "mode": "run-custom-build",
+          "start": 0.27,
+          "end": 0.27
+        },
+        {
+          "package": "rustix",
+          "target": "build-script (run)",
+          "mode": "run-custom-build",
+          "start": 0.32,
+          "end": 0.36
+        },
+        {
+          "package": "rustix",
+          "target": "",
+          "mode": "todo",
+          "start": 0.36,
+          "end": 1.73
+        },
+        {
+          "package": "terminal_size",
+          "target": "",
+          "mode": "todo",
+          "start": 1.6,
+          "end": 1.66
+        },
+        {
+          "package": "tempfile",
+          "target": "",
+          "mode": "todo",
+          "start": 1.6,
+          "end": 1.81
+        },
+        {
+          "package": "clap_builder",
+          "target": "",
+          "mode": "todo",
+          "start": 1.64,
+          "end": 3.37
+        },
+        {
+          "package": "test-case-core",
+          "target": "",
+          "mode": "todo",
+          "start": 2.07,
+          "end": 2.59
+        },
+        {
+          "package": "clap_derive",
+          "target": "",
+          "mode": "todo",
+          "start": 2.49,
+          "end": 3.38
+        },
+        {
+          "package": "test-case-macros",
+          "target": "",
+          "mode": "todo",
+          "start": 2.6,
+          "end": 2.77
+        },
+        {
+          "package": "test-case",
+          "target": "",
+          "mode": "todo",
+          "start": 2.76,
+          "end": 2.78
+        },
+        {
+          "package": "clap",
+          "target": "",
+          "mode": "todo",
+          "start": 3.37,
+          "end": 3.39
+        },
+        {
+          "package": "clap_complete",
+          "target": "",
+          "mode": "todo",
+          "start": 3.39,
+          "end": 3.66
+        },
+        {
+          "package": "fd-find",
+          "target": "tests \"test\" (test)",
+          "mode": "todo",
+          "start": 3.66,
+          "end": 4.32
+        },
+        {
+          "package": "fd-find",
+          "target": "fd \"bin\"",
+          "mode": "todo",
+          "start": 3.66,
+          "end": 5.28
+        },
+        {
+          "package": "fd-find",
+          "target": "fd \"bin\" (test)",
+          "mode": "todo",
+          "start": 3.66,
+          "end": 5.22
+        }
+      ],
+      "dagger_test_programs": [
+        {
+          "package": "fd-find",
+          "unit": "fd-a8834cb3895aebe7",
+          "start": 13.741,
+          "end": 13.806
+        },
+        {
+          "package": "fd-find",
+          "unit": "tests-63619cd46803f6ec",
+          "start": 13.742,
+          "end": 14.636
+        }
+      ]
+    }
+  },
+  "native_command_seconds": 6.053810892160982,
+  "native_targets_ready_seconds": 5.28,
+  "native_test_harness_seconds": [
+    0.01,
+    0.74
+  ]
+}

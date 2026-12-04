@@ -1,0 +1,407 @@
+[
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 64.95249127782881,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "baseline artifacts",
+    "seconds": 55.07925605820492,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.018625995144248,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.9473041342571378,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 51.27178476937115,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 2.214257889892906,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.1763937561772764,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "baseline artifacts",
+    "seconds": 1.6356124370358884,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.9298876081593335,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.44508571131154895,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.7700698100961745,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.1050256537273526,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "baseline artifacts",
+    "seconds": 0.6751903602853417,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.680172367952764,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.05579938925802708,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "baseline artifacts",
+    "seconds": 54.24872477725148,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 70.81863830517977,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.6532541350461543,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.437026657164097,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 50.78374571306631,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.265955749899149,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 2.488301219884306,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7776455641724169,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "baseline artifacts",
+    "seconds": 1.6495545208454132,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.4396941657178104,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.0724090500734746,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.8011339530348778,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7957941298373044,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "baseline artifacts",
+    "seconds": 0.6131278560496867,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 1,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.05436637485399842,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 65.06302229175344,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "baseline artifacts",
+    "seconds": 54.96372788865119,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.068200052715838,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.7598233567550778,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 51.38239360973239,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 2.551708369050175,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 1.9169316906481981,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "baseline artifacts",
+    "seconds": 2.3873108699917793,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.8150451607070863,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.4733766708523035,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 0.7822152599692345,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "seconds": 2.58788422588259,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "baseline artifacts",
+    "seconds": 0.7933058901689947,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.7827494931407273,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 2,
+    "project": "fd",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.055659892968833447,
+    "exit_code": 0,
+    "ok": true
+  }
+]

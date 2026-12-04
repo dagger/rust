@@ -1,0 +1,237 @@
+{
+  "date": "2026-12-04",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 3,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/inputs.dang": "0ac15b76b11dbcfad84bfa6fbf0bcfe84d5183b53889fe22a64cd998678cd38e",
+    "compiler/main.dang": "b778e8587800f15ac4471906f9376ec40370309085774cb775ee4c8e1e881679",
+    "compiler/scripts/links.sh": "89f44fd7944f5b5a74f6f576614c28393b09847f11c365f20751b54bb052f8f2",
+    "compiler/scripts/plan.py": "16b3856518a43a2a8d85ad297d022ef2c804d4cd9362dcca096490e893d41c47",
+    "compiler/scripts/plan.sh": "52ade8f3d0cdb6f69179c21041ee0181a4cf9b5d342fef9f83030b7e0ddbcd2d",
+    "compiler/scripts/plan_inputs.py": "be0eef4c4f3d2b919a2c8ed67840759ec0e1989b68a99e18626746eaf874ed43",
+    "compiler/scripts/record.sh": "81a3153d07140ec786ac9a87ebc68772c8b4d604329ba8c154c929c5e0ac95a5",
+    "compiler/scripts/registry.py": "54c951dcc2a979ce2b819fbd3d0747dc76d8434008c055d2d9d9b57b06812162",
+    "compiler/scripts/registry.sh": "088fd62c3f9011d8dfd8b67fde183bf7e1af0357bb1fe92ce9957accc10e840c",
+    "compiler/scripts/run.sh": "59f40694316b6be9b7be3e09cb12eb1223a5cc3e72f6da0ff21caf332b8b8997",
+    "compiler/scripts/script_cache.py": "8807804a612c832ea294aeb2e1404f12605262650c24f710091ddde8bf820718",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "76d98286c0f0c4a4c5067088e62c2bf225d8aa22170a663137897bdd4bda021e",
+    "compiler/tests.dang": "0141368af8f3810ed7205e7daff7dc607ebe95ddd018c36077d1dd990f960e01",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "4fa35fd4e22a7cddd47e9ba8171d906a80cf9a5a431ef8bd4f9de3443a371d9e"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "ripgrep": {
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
+    }
+  },
+  "dagger_timing": "Complete CLI command",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "lockfile_sha256": {
+    "0-ripgrep": "f4b25a9f5dbf63c629d0f9b50bd99585b561c56ed8ff4f8eb6b6ae283d14ca0e",
+    "1-ripgrep": "f4b25a9f5dbf63c629d0f9b50bd99585b561c56ed8ff4f8eb6b6ae283d14ca0e",
+    "2-ripgrep": "f4b25a9f5dbf63c629d0f9b50bd99585b561c56ed8ff4f8eb6b6ae283d14ca0e"
+  },
+  "results": {
+    "ripgrep": {
+      "warm build": {
+        "dagger artifacts": {
+          "samples": [
+            19.995153821073472,
+            21.81513666920364,
+            21.561625392641872
+          ],
+          "failures": 0,
+          "median": 21.561625392641872,
+          "min": 19.995153821073472,
+          "max": 21.81513666920364
+        },
+        "baseline artifacts": {
+          "samples": [
+            28.348216423299164,
+            15.881843104958534,
+            25.80225311499089
+          ],
+          "failures": 0,
+          "median": 25.80225311499089,
+          "min": 15.881843104958534,
+          "max": 28.348216423299164
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            5.124430818017572,
+            5.361746606882662,
+            5.238844067789614
+          ],
+          "failures": 0,
+          "median": 5.238844067789614,
+          "min": 5.124430818017572,
+          "max": 5.361746606882662
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.5811958527192473,
+            0.8866054196842015,
+            1.1276875091716647
+          ],
+          "failures": 0,
+          "median": 0.8866054196842015,
+          "min": 0.5811958527192473,
+          "max": 1.1276875091716647
+        },
+        "cargo incremental": {
+          "samples": [
+            9.658537750132382,
+            9.479146696161479,
+            9.428129335865378
+          ],
+          "failures": 0,
+          "median": 9.479146696161479,
+          "min": 9.428129335865378,
+          "max": 9.658537750132382
+        }
+      },
+      "before commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            3.3882903261110187,
+            4.4873933698982,
+            3.574426821898669
+          ],
+          "failures": 0,
+          "median": 3.574426821898669,
+          "min": 3.3882903261110187,
+          "max": 4.4873933698982
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            1.8921392899937928,
+            2.6197533877566457,
+            1.7991799381561577
+          ],
+          "failures": 0,
+          "median": 1.8921392899937928,
+          "min": 1.7991799381561577,
+          "max": 2.6197533877566457
+        },
+        "baseline artifacts": {
+          "samples": [
+            2.37071240413934,
+            2.5412103589624166,
+            2.4375144890509546
+          ],
+          "failures": 0,
+          "median": 2.4375144890509546,
+          "min": 2.37071240413934,
+          "max": 2.5412103589624166
+        },
+        "dagger artifacts": {
+          "samples": [
+            0.8764338912442327,
+            0.8875111020170152,
+            1.0266259079799056
+          ],
+          "failures": 0,
+          "median": 0.8875111020170152,
+          "min": 0.8764338912442327,
+          "max": 1.0266259079799056
+        },
+        "cargo incremental": {
+          "samples": [
+            0.4794560642912984,
+            0.47820343589410186,
+            0.5226300694048405
+          ],
+          "failures": 0,
+          "median": 0.4794560642912984,
+          "min": 0.47820343589410186,
+          "max": 0.5226300694048405
+        }
+      },
+      "after commit": {
+        "dagger dev-artifacts": {
+          "samples": [
+            0.9778141798451543,
+            0.6797353615984321,
+            0.878776797093451
+          ],
+          "failures": 0,
+          "median": 0.878776797093451,
+          "min": 0.6797353615984321,
+          "max": 0.9778141798451543
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            2.9533316353335977,
+            3.093797851819545,
+            3.4220393686555326
+          ],
+          "failures": 0,
+          "median": 3.093797851819545,
+          "min": 2.9533316353335977,
+          "max": 3.4220393686555326
+        },
+        "baseline artifacts": {
+          "samples": [
+            0.7009667600505054,
+            1.1217177170328796,
+            0.6771950856782496
+          ],
+          "failures": 0,
+          "median": 0.7009667600505054,
+          "min": 0.6771950856782496,
+          "max": 1.1217177170328796
+        },
+        "dagger artifacts": {
+          "samples": [
+            1.0619583479128778,
+            1.0487273447215557,
+            0.8249585703015327
+          ],
+          "failures": 0,
+          "median": 1.0487273447215557,
+          "min": 0.8249585703015327,
+          "max": 1.0619583479128778
+        },
+        "cargo incremental": {
+          "samples": [
+            0.04221950611099601,
+            0.04351935628801584,
+            0.04305325308814645
+          ],
+          "failures": 0,
+          "median": 0.04305325308814645,
+          "min": 0.04221950611099601,
+          "max": 0.04351935628801584
+        }
+      }
+    }
+  },
+  "comparison_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "40ead8b644f192dc355722e847e504d9bdbefa0d6196ddd1b40ddc0789665633",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "494647372c732d06286c2cc6d8d8d942212c65badd58c9748b4c49759cb67490",
+    "scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "scripts/plan.sh": "61a84b98f852d79dc97b4be059993b6b34463ce8986a8fc2e5eb4b73ad0e077c",
+    "scripts/record.sh": "126687309e66aac65ee9f4c94b013207dce1818f85c1a39dadbd27de9ac8588e",
+    "scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "scripts/run.sh": "6cb3a62caabb71071f9ea730be597dc9343ed29feff7db74f3403296416951f0",
+    "scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "scripts/unit.sh": "97ceef9a992cfe32e614bd96f4d1d588cd5f9f99405fef6e83838675529dca19"
+  },
+  "feedback": {
+    "focus": "commit",
+    "compare_fallback": false
+  }
+}

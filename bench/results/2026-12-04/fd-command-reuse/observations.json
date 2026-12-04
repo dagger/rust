@@ -1,0 +1,413 @@
+[
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "dagger artifacts",
+    "seconds": 65.3526441580616,
+    "exit_code": 0,
+    "ok": true,
+    "planner_timings": {
+      "partial": {
+        "sha256": "b4438edd4ccce230f9b7f2d8006c93d26997044fe11c59f0c0c93a92bee76626",
+        "executed": [
+          {
+            "name": "crossbeam-utils",
+            "version": "0.8.23",
+            "features": [
+              "std"
+            ],
+            "duration": 0.0
+          },
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "duration": 0.01
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "duration": 0.12
+          },
+          {
+            "name": "crossbeam-epoch",
+            "version": "0.9.21",
+            "features": [
+              "alloc",
+              "std"
+            ],
+            "duration": 0.01
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "std",
+              "termios"
+            ],
+            "duration": 0.06
+          },
+          {
+            "name": "libc",
+            "version": "0.2.191",
+            "features": [
+              "default",
+              "extra_traits",
+              "std"
+            ],
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-deque",
+            "version": "0.8.8",
+            "features": [
+              "default",
+              "std"
+            ],
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.31.3",
+            "features": [
+              "feature",
+              "hostname",
+              "process",
+              "signal",
+              "user"
+            ],
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.30.1",
+            "features": [
+              "feature"
+            ],
+            "duration": 0.0
+          },
+          {
+            "name": "anyhow",
+            "version": "1.0.104",
+            "features": [
+              "default",
+              "std"
+            ],
+            "duration": 0.03
+          },
+          {
+            "name": "tikv-jemalloc-sys",
+            "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+            "features": [
+              "background_threads_runtime_support"
+            ],
+            "duration": 44.04
+          }
+        ],
+        "python_projection_seconds": 0.835,
+        "other_units": 71
+      }
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "cargo incremental",
+    "seconds": 52.83784169703722,
+    "exit_code": 0,
+    "ok": true,
+    "cargo_timings": {
+      "sha256": "cd7d22046b8c30dc950059cc14ad4f3cf35bc481d080510b635d9b6d3c5b0f5b",
+      "executed": [
+        {
+          "name": "crossbeam-utils",
+          "version": "0.8.23",
+          "features": [
+            "std"
+          ],
+          "duration": 0.01
+        },
+        {
+          "name": "proc-macro2",
+          "version": "1.0.107",
+          "features": [
+            "default",
+            "proc-macro"
+          ],
+          "duration": 0.15
+        },
+        {
+          "name": "quote",
+          "version": "1.0.47",
+          "features": [
+            "default",
+            "proc-macro"
+          ],
+          "duration": 0.03
+        },
+        {
+          "name": "rustix",
+          "version": "1.1.6",
+          "features": [
+            "alloc",
+            "default",
+            "std",
+            "termios"
+          ],
+          "duration": 0.1
+        },
+        {
+          "name": "libc",
+          "version": "0.2.191",
+          "features": [
+            "default",
+            "extra_traits",
+            "std"
+          ],
+          "duration": 0.03
+        },
+        {
+          "name": "crossbeam-epoch",
+          "version": "0.9.21",
+          "features": [
+            "alloc",
+            "std"
+          ],
+          "duration": 0.01
+        },
+        {
+          "name": "nix",
+          "version": "0.30.1",
+          "features": [
+            "feature"
+          ],
+          "duration": 0.01
+        },
+        {
+          "name": "nix",
+          "version": "0.31.3",
+          "features": [
+            "feature",
+            "hostname",
+            "process",
+            "signal",
+            "user"
+          ],
+          "duration": 0.02
+        },
+        {
+          "name": "crossbeam-deque",
+          "version": "0.8.8",
+          "features": [
+            "default",
+            "std"
+          ],
+          "duration": 0.0
+        },
+        {
+          "name": "anyhow",
+          "version": "1.0.104",
+          "features": [
+            "default",
+            "std"
+          ],
+          "duration": 0.1
+        },
+        {
+          "name": "tikv-jemalloc-sys",
+          "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "features": [
+            "background_threads_runtime_support"
+          ],
+          "duration": 46.7
+        }
+      ],
+      "other_units": 71
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "dagger check test",
+    "seconds": 15.114156316965818,
+    "exit_code": 0,
+    "ok": true,
+    "planner_timings": {
+      "partial": {
+        "sha256": "2a7eac308ddc06164d3185017f54086f76c870aa05596511d301fc9e7540fa77",
+        "executed": [
+          {
+            "name": "getrandom",
+            "version": "0.4.3",
+            "features": [],
+            "duration": 0.0
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "fs",
+              "std",
+              "termios"
+            ],
+            "duration": 0.04
+          }
+        ],
+        "python_projection_seconds": 0.86,
+        "other_units": 68
+      }
+    },
+    "compiler_comparison": {
+      "earlier": 71,
+      "later": 82,
+      "matching_unit_names": [
+        {
+          "same_argv_and_cwd": true,
+          "changed_env_names": [],
+          "count": 62
+        }
+      ]
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "cargo incremental",
+    "seconds": 6.053810892160982,
+    "exit_code": 0,
+    "ok": true,
+    "cargo_timings": {
+      "sha256": "d9e9e3681314de465b533644ac9f10e3bf6f759658d390e29d31463f9c03eb22",
+      "executed": [
+        {
+          "name": "getrandom",
+          "version": "0.4.3",
+          "features": [],
+          "duration": 0.0
+        },
+        {
+          "name": "rustix",
+          "version": "1.1.6",
+          "features": [
+            "alloc",
+            "default",
+            "fs",
+            "std",
+            "termios"
+          ],
+          "duration": 0.04
+        }
+      ],
+      "other_units": 20
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "3 check",
+    "tool": "dagger check check",
+    "seconds": 11.195126163307577,
+    "exit_code": 0,
+    "ok": true,
+    "planner_timings": {
+      "partial": {
+        "sha256": "b63a0732fa68cc8f68b87ba013a8d885e295e7a842a0af32625fd02d3f5351a4",
+        "executed": [],
+        "python_projection_seconds": 0.866,
+        "other_units": 56
+      }
+    },
+    "compiler_comparison": {
+      "earlier": 82,
+      "later": 71,
+      "matching_unit_names": [
+        {
+          "same_argv_and_cwd": true,
+          "changed_env_names": [],
+          "count": 18
+        }
+      ]
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "3 check",
+    "tool": "cargo incremental",
+    "seconds": 3.660632099956274,
+    "exit_code": 0,
+    "ok": true,
+    "cargo_timings": {
+      "sha256": "5d016996ddd9943785b7bdd095981538c0dea66e7f3070571db128edd6ff26d9",
+      "executed": [],
+      "other_units": 50
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "4 clippy",
+    "tool": "dagger check clippy",
+    "seconds": 14.897233117837459,
+    "exit_code": 0,
+    "ok": true,
+    "planner_timings": {
+      "partial": {
+        "sha256": "271779ad43d8539ee411fc3c66d2d2c606f6b0e8090b002f5a3439107238bcaa",
+        "executed": [],
+        "python_projection_seconds": 0.842,
+        "other_units": 56
+      }
+    },
+    "compiler_comparison": {
+      "earlier": 71,
+      "later": 71,
+      "matching_unit_names": [
+        {
+          "same_argv_and_cwd": true,
+          "changed_env_names": [
+            "CLIPPY_ARGS",
+            "RUSTC_WORKSPACE_WRAPPER",
+            "RUSTUP_TOOLCHAIN_SOURCE",
+            "RUST_RECURSION_COUNT"
+          ],
+          "count": 55
+        },
+        {
+          "same_argv_and_cwd": true,
+          "changed_env_names": [],
+          "count": 15
+        }
+      ]
+    }
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "4 clippy",
+    "tool": "cargo incremental",
+    "seconds": 0.5729654007591307,
+    "exit_code": 0,
+    "ok": true,
+    "cargo_timings": {
+      "sha256": "cfc3fd714c6e66958067d045cd98b0e6853f7c1de7109058f8ef1c1150372c67",
+      "executed": [],
+      "other_units": 1
+    }
+  }
+]
