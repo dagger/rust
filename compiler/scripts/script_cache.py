@@ -85,6 +85,9 @@ def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
             if not saved.is_dir():
                 continue
             dest = target / key
+            if dest.exists():
+                # An earlier restore already gave this unit.
+                continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["cp", "-a", "--reflink=auto", previous / key, dest], check=True)
             for file in saved.glob("*.sh*"):
