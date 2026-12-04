@@ -1,0 +1,251 @@
+[
+  {
+    "round": 0,
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "phases": {
+      "Cargo planning": [
+        [
+          0.377,
+          0.877
+        ]
+      ],
+      "Setup": [
+        [
+          1.005,
+          1.017
+        ]
+      ],
+      "Compiles": [
+        [
+          1.389,
+          3.077
+        ]
+      ]
+    }
+  },
+  {
+    "round": 0,
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "phases": {
+      "Cargo planning": [
+        [
+          0.319,
+          0.84
+        ]
+      ],
+      "Compiles": [
+        [
+          1.011,
+          1.574
+        ]
+      ],
+      "Setup": [
+        [
+          1.596,
+          1.621
+        ]
+      ]
+    }
+  },
+  {
+    "round": 0,
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "phases": {}
+  },
+  {
+    "round": 0,
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "phases": {
+      "Setup": [
+        [
+          0.317,
+          0.347
+        ],
+        [
+          0.434,
+          0.464
+        ],
+        [
+          2.673,
+          2.697
+        ]
+      ],
+      "HEAD compiles": [
+        [
+          0.525,
+          2.651
+        ]
+      ]
+    }
+  },
+  {
+    "round": 1,
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "phases": {
+      "Cargo planning": [
+        [
+          0.322,
+          1.14
+        ]
+      ],
+      "Compiles": [
+        [
+          1.505,
+          2.289
+        ]
+      ],
+      "Setup": [
+        [
+          2.352,
+          2.379
+        ]
+      ]
+    }
+  },
+  {
+    "round": 1,
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "phases": {
+      "Cargo planning": [
+        [
+          0.625,
+          1.294
+        ]
+      ],
+      "Setup": [
+        [
+          1.512,
+          1.527
+        ]
+      ],
+      "Compiles": [
+        [
+          2.242,
+          4.215
+        ]
+      ]
+    }
+  },
+  {
+    "round": 1,
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "phases": {
+      "Setup": [
+        [
+          0.306,
+          0.336
+        ],
+        [
+          0.44,
+          0.471
+        ],
+        [
+          2.832,
+          2.859
+        ]
+      ],
+      "HEAD compiles": [
+        [
+          0.529,
+          2.807
+        ]
+      ]
+    }
+  },
+  {
+    "round": 1,
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "phases": {}
+  },
+  {
+    "round": 2,
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "phases": {
+      "Cargo planning": [
+        [
+          0.434,
+          1.0
+        ]
+      ],
+      "Setup": [
+        [
+          1.127,
+          1.139
+        ]
+      ],
+      "Compiles": [
+        [
+          1.59,
+          3.274
+        ]
+      ]
+    }
+  },
+  {
+    "round": 2,
+    "scenario": "before commit",
+    "tool": "baseline dev-artifacts",
+    "phases": {
+      "Cargo planning": [
+        [
+          0.342,
+          0.834
+        ]
+      ],
+      "Compiles": [
+        [
+          1.005,
+          1.524
+        ]
+      ],
+      "Setup": [
+        [
+          1.547,
+          1.571
+        ]
+      ]
+    }
+  },
+  {
+    "round": 2,
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "phases": {}
+  },
+  {
+    "round": 2,
+    "scenario": "after commit",
+    "tool": "baseline dev-artifacts",
+    "phases": {
+      "Setup": [
+        [
+          0.419,
+          0.512
+        ],
+        [
+          0.619,
+          0.649
+        ],
+        [
+          2.955,
+          2.989
+        ]
+      ],
+      "HEAD compiles": [
+        [
+          0.711,
+          2.924
+        ]
+      ]
+    }
+  }
+]

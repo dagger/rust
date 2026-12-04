@@ -1,0 +1,55 @@
+{
+  "project": "fd",
+  "crate": "memchr 2.8.3",
+  "source_sha256": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "method": "Replayed the real recorded rustc argv and full recorded environment from fd check and Clippy. The registry archive matched the checksum in fd\u2019s Cargo.lock. Both invocations ran in the same image, with the same source and working paths and a fresh empty output directory each time. No network. tracked_env lists rustc\u2019s # env-dep lines from its .d file.",
+  "changed_environment": {
+    "CLIPPY_ARGS": [
+      null,
+      ""
+    ],
+    "RUSTC_WORKSPACE_WRAPPER": [
+      null,
+      "/usr/local/rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/clippy-driver"
+    ],
+    "RUSTUP_TOOLCHAIN_SOURCE": [
+      "default",
+      "env"
+    ],
+    "RUST_RECURSION_COUNT": [
+      "1",
+      "2"
+    ]
+  },
+  "results": {
+    "check": {
+      "invocation_sha256": "f1fafd7c4c5e6139067eba46f7ddf71793a8c6151b9ba61dc24a3d96466b2bd8",
+      "outputs": {
+        "libmemchr-4e8aa502c743ead8.rmeta": {
+          "bytes": 1125466,
+          "sha256": "06152fd89805df86a47d4ccd686a469ac9ab25a187c39d286c68d2de39f69cc3"
+        },
+        "memchr-4e8aa502c743ead8.d": {
+          "bytes": 8246,
+          "sha256": "e066be4b34e9289572d63d970a3d8385f31a40af1bfcb4f43d3cf9fe87553bd2"
+        }
+      },
+      "tracked_env": []
+    },
+    "clippy": {
+      "invocation_sha256": "f1fafd7c4c5e6139067eba46f7ddf71793a8c6151b9ba61dc24a3d96466b2bd8",
+      "outputs": {
+        "libmemchr-4e8aa502c743ead8.rmeta": {
+          "bytes": 1125466,
+          "sha256": "06152fd89805df86a47d4ccd686a469ac9ab25a187c39d286c68d2de39f69cc3"
+        },
+        "memchr-4e8aa502c743ead8.d": {
+          "bytes": 8246,
+          "sha256": "e066be4b34e9289572d63d970a3d8385f31a40af1bfcb4f43d3cf9fe87553bd2"
+        }
+      },
+      "tracked_env": []
+    }
+  }
+}

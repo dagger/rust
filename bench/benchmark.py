@@ -90,6 +90,11 @@ parser.add_argument("--checkouts", type=Path, required=True, help="directory to 
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--rounds", type=int, default=3)
 parser.add_argument("--trace-dagger", action="store_true", help="include individual Dagger steps in each timed command's log")
+parser.add_argument("--wcprof", action="store_true", help="save a separate engine wall-clock profile for each Dagger command")
+parser.add_argument("--script-timings", action="store_true",
+                    help="collect Cargo's executed build-script units for a build-first command sequence")
+parser.add_argument("--no-cargo-incremental", action="store_true",
+                    help="for a command sequence, match the module's CARGO_INCREMENTAL=0 and target directory /t and keep Cargo timings")
 parser.add_argument("--only", nargs="+", choices=sorted(PROJECTS))
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--history", choices=sorted(HISTORIES),
@@ -140,6 +145,11 @@ if args.history and args.only:
     parser.error("--history selects its own project")
 if args.rounds < 1:
     parser.error("--rounds must be positive")
+if args.no_cargo_incremental and not args.command_sequence:
+    parser.error("--no-cargo-incremental applies to --command-sequence")
+if args.script_timings and (not args.command_sequence or args.command_sequence[0] != "build"
+                            or "fmt" in args.command_sequence or args.compare_module):
+    parser.error("--script-timings requires a build-first command sequence for one module, without fmt")
 if args.globset_package_only and not args.globset_loop:
     parser.error("--globset-package-only requires --globset-loop")
 if args.globset_loop:
@@ -178,6 +188,9 @@ def snapshot(path, name):
 
 
 module = snapshot(args.module, "module")
+if args.script_timings:
+    from script_timings import compare_compilers, enable_reports, read_report
+    enable_reports(module)
 comparison = snapshot(args.compare_module, "comparison") if args.compare_module else None
 second_engine = comparison is not None or args.compare_fallback
 rows = []
@@ -190,6 +203,14 @@ def sh(*command, **kw):
         print(result.stderr or result.stdout, file=sys.stderr)
         result.check_returncode()
     return result.stdout.strip()
+
+
+def dump_profile(engine_name, destination):
+    # The endpoint is loopback-only inside our isolated benchmark engine.
+    # Reading it flushes the recorder. Downloads stay outside command timing.
+    subprocess.run(["docker", "run", "--rm", "--network", "container:" + engine_name, IMAGE,
+                    "curl", "--silent", "--show-error", "--fail", "http://127.0.0.1:6060/debug/wcprof/dump"],
+                   stdout=destination, check=True)
 
 
 def git(directory, *command):
@@ -316,6 +337,9 @@ for round_no in range(args.rounds):
         def dagger_command(scenario, tool, *command, formatting=False, failure=None, client=None):
             path = work / f"{len(rows):03}.log"
             trace_flags = ["--progress=plain", "-vvv"] if args.trace_dagger else []
+            if args.wcprof:
+                profiled_engine = engines[clients.index(client or env)]
+                dump_profile(profiled_engine, subprocess.DEVNULL)
             wall_start = time.time()
             timing = run_logged([str(args.cli), *trace_flags, *command], path, cwd=source, env=client or env,
                                 timeout=args.timeout, diagnostic=failure)
@@ -323,26 +347,37 @@ for round_no in range(args.rounds):
                 print(json.dumps({"log": path.name, "scenario": scenario, "tool": tool,
                                   "start": wall_start, "end": time.time()}), file=windows)
             evidence = {}
+            if args.wcprof:
+                dump = path.with_suffix(".wcprof")
+                with dump.open("wb") as output:
+                    dump_profile(profiled_engine, output)
+                evidence["wcprof"] = str(dump.relative_to(args.output))
             if args.trace_dagger:
                 evidence["runs"] = dict(trace_steps(path, require_steps=False)["counts"])
             record(round_no, name, scenario, tool, timing,
                    completed(timing["exit_code"], path, formatting, failure, 1), **evidence)
 
-        def measure(scenario, tool, *command, failure=None, formatting=False):
+        def measure(scenario, tool, *command, failure=None, formatting=False, native_run=None):
             variants = [(module, env, tool, False)]
             if second_engine:
                 label = "dagger fallback" if args.compare_fallback else "baseline"
                 variants.append((comparison or module, clients[1], tool.replace("dagger", label, 1), args.compare_fallback))
             if next(order) % 2:
                 variants.reverse()
-            for path, client, label, fallback in variants:
+            if native_run is not None:
+                variants.insert(round_no % (len(variants) + 1), None)
+            for variant in variants:
+                if variant is None:
+                    native_run()
+                    continue
+                path, client, label, fallback = variant
                 use_module(path, fallback)
                 dagger_command(scenario, label, *command, failure=failure, formatting=formatting, client=client)
 
         def native(scenario, tool, incremental, command, selection=None, formatting=False, failure=None):
             diagnostic = ["--diagnostic", failure] if failure else []
             timing = json.loads(sh("docker", "exec", "-w", "/src", "-e", f"CARGO_INCREMENTAL={incremental}",
-                                   "-e", f"CARGO_TARGET_DIR=/t{incremental}", cargo,
+                                   "-e", "CARGO_TARGET_DIR=" + ("/t" if args.no_cargo_incremental else f"/t{incremental}"), cargo,
                                    "python3", "/tmp/bench-command.py", "--log", "/tmp/log", "--timeout", str(args.timeout),
                                    *diagnostic, "--", "cargo", *shlex.split(command), *shlex.split(selection or flags)))
             path = work / f"{len(rows):03}.log"
@@ -409,8 +444,10 @@ for round_no in range(args.rounds):
             (prime / "dagger.toml").write_text("")
             (prime / "prime.graphql").write_text('{container{from(address:' + json.dumps(IMAGE) + '){sync}}}\n')
             for engine_name, client in zip(engines, clients):
+                profiling = ["--debugaddr", "127.0.0.1:6060", "--wcprof"] if args.wcprof else []
                 sh("docker", "run", "--detach", "--privileged", "--name", engine_name, "--publish", "127.0.0.1::1234",
-                   "--mount", f"type=volume,src={engine_name},dst=/var/lib/dagger", ENGINE, "--addr", "tcp://0.0.0.0:1234")
+                   "--mount", f"type=volume,src={engine_name},dst=/var/lib/dagger", ENGINE, "--addr", "tcp://0.0.0.0:1234",
+                   *profiling)
                 port = json.loads(sh("docker", "inspect", engine_name))[0]["NetworkSettings"]["Ports"]["1234/tcp"][0]["HostPort"]
                 client["DAGGER_ENGINE"] = f"tcp://127.0.0.1:{port}"
                 for attempt in range(60):
@@ -427,6 +464,7 @@ for round_no in range(args.rounds):
                               if kind in actions]
                 if components:
                     sh("docker", "exec", "-w", "/src", cargo, "rustup", "component", "add", *components)
+                previous_reports = None
                 for index, kind in enumerate(actions, start=1):
                     scenario = f"{index} {kind}" if args.command_sequence else f"cold: {kind}"
                     format_check = kind == "fmt"
@@ -441,10 +479,37 @@ for round_no in range(args.rounds):
                         command = ["check", "--rust", "--rust-crate=tokio-stream"]
                         selection = "--package tokio-stream" + (" --locked" if locked else "")
                     # Changing this flag also changes the native target directory.
-                    incremental = args.cold_action != "build"
-                    measure(scenario, label, *command, formatting=format_check)
-                    native(scenario, "cargo incremental" if incremental else "cargo",
-                           int(incremental), kind, selection, formatting=format_check)
+                    incremental = args.cold_action != "build" and not args.no_cargo_incremental
+                    def run_cargo():
+                        timed = (args.script_timings or args.no_cargo_incremental) and not format_check
+                        native(scenario, "cargo incremental" if incremental else "cargo", int(incremental), kind,
+                               selection + (" --timings" if timed else ""), formatting=format_check)
+                        if args.no_cargo_incremental and not args.script_timings and timed and rows[-1]["ok"]:
+                            sh("docker", "cp", f"{cargo}:/t/cargo-timings/cargo-timing.html", str(work / f"{index}-{kind}-cargo.html"))
+                    rotate_cargo = args.no_cargo_incremental and not args.script_timings
+                    measure(scenario, label, *command, formatting=format_check, native_run=run_cargo if rotate_cargo else None)
+                    if not rotate_cargo:
+                        run_cargo()
+                    if args.script_timings:
+                        reports = work / f"{index}-{kind}-reports"
+                        sh(str(args.cli), "api", "call", "rust", "benchmark-reports", "--kind", kind,
+                           "export", "--path", str(reports), cwd=source, env=env)
+                        planner = {p.stem: read_report(p) for p in sorted(reports.glob("*.html"))}
+                        for stage, report in planner.items():
+                            timing_file = reports / (stage + ".seconds")
+                            if timing_file.exists():
+                                report["python_projection_seconds"] = float(timing_file.read_text())
+                        if not planner:
+                            raise ValueError(f"No Cargo planning report for {scenario}")
+                        native_report = reports / "cargo.html"
+                        target = "/t" if args.no_cargo_incremental else f"/t{int(incremental)}"
+                        sh("docker", "cp", f"{cargo}:{target}/cargo-timings/cargo-timing.html", str(native_report))
+                        rows[-2]["planner_timings"] = planner
+                        rows[-1]["cargo_timings"] = read_report(native_report)
+                        if previous_reports is not None:
+                            rows[-2]["compiler_comparison"] = compare_compilers(previous_reports, reports)
+                        previous_reports = reports
+                        (args.output / "observations.json").write_text(json.dumps(rows, indent=2) + "\n")
                 continue
 
             if args.history:
@@ -647,6 +712,8 @@ summary = {"date": date.today().isoformat(), "engine_image": ENGINE, "rust_image
            "results": {}}
 if args.trace_dagger:
     summary["dagger_timing"] += " with --progress=plain -vvv"
+if args.wcprof:
+    summary["dagger_timing"] += " with engine wcprof recording enabled"
 if comparison:
     summary["comparison_files"] = {str(p.relative_to(comparison)): hashlib.sha256(p.read_bytes()).hexdigest()
                                    for p in sorted(comparison.rglob("*")) if p.is_file() and ".git" not in p.parts}
@@ -654,6 +721,9 @@ if args.feedback:
     summary["feedback"] = {"focus": args.focus, "compare_fallback": args.compare_fallback}
 if args.command_sequence:
     summary["command_sequence"] = args.command_sequence
+    summary["cargo_incremental"] = not args.no_cargo_incremental
+if args.script_timings:
+    summary["script_timings"] = "Cargo --timings in the real planning passes and native Cargo. Report exports are outside the timed commands."
 for row in rows:
     cell = summary["results"].setdefault(row["project"], {}).setdefault(row["scenario"], {}).setdefault(
         row["tool"], {"samples": [], "failures": 0})
