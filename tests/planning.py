@@ -1,13 +1,16 @@
 """Check the planner's file boundaries without compiling a project."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
 from plan import Command, Unsupported, command_outputs, compiler_inputs
 from plan_inputs import needs_source
+import script_cache
 from trace_steps import trace_steps
 
 
@@ -80,6 +83,63 @@ class BuildScriptInputs(unittest.TestCase):
             self.assertIsNone(needs_source(messages))
             output.write_text("cargo::rerun-if-changed=/src/workspace-input\n")
             self.assertEqual(needs_source(messages), manifest)
+
+    def test_restore_uses_only_real_units_requested_by_the_new_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target, records, boot = root / "t", root / "records", root / "boot"
+            records.mkdir()
+            boot.mkdir()
+            def output(name):
+                path = target / "debug/build/pkg" / name
+                (path / "out").mkdir(parents=True)
+                (path / "fingerprint").mkdir()
+                return path / "out"
+            compiled, run, placeholder, unused = (output(n) for n in ("script", "run", "fake", "unused"))
+            for name, out in (("script", compiled), ("fake", placeholder), ("unused", unused)):
+                base = records / (name + ".sh")
+                base.touch()
+                base.with_suffix(".sh.args").write_bytes(f"rustc\0/src\0rustc\0--out-dir\0{out}\0".encode())
+                base.with_suffix(".sh.env").write_bytes(b"CARGO_MANIFEST_DIR=/registry/pkg\0")
+                if name != "fake":
+                    base.with_suffix(".sh.real").touch()
+            messages = [dict(reason="compiler-artifact", package_id="pkg", manifest_path="/registry/pkg/Cargo.toml",
+                             filenames=[str(compiled / "build_script_build")],
+                             target={"kind": ["custom-build"]}),
+                        dict(reason="build-script-executed", package_id="pkg", out_dir=str(run))]
+            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
+            (records / "cargo-complete").touch()
+            (run / "value.a").write_bytes(b"native archive")
+            (run.parent / "run").mkdir()
+            (run.parent / "run/stdout").write_text("cargo::rustc-link-lib=static=value\n")
+            (boot / "required").write_text(f"{compiled}\n{placeholder}\n")
+            (boot / "script-runs").write_text(f"{run}\n")
+            cache = root / "index"
+            script_cache.index(records, cache, target)
+            messages[0]["filenames"] = [str(placeholder / "build_script_build")]
+            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
+            invalid = root / "invalid"
+            script_cache.index(records, invalid, target)
+            self.assertEqual(list(invalid.iterdir()), [])
+            previous = root / "previous"
+            target.rename(previous)
+            received = root / "received"
+            received.mkdir()
+            script_cache.restore(cache, received, previous, target, boot)
+            self.assertEqual((run / "value.a").read_bytes(), b"native archive")
+            self.assertEqual((run.parent / "run/stdout").read_text(), "cargo::rustc-link-lib=static=value\n")
+            self.assertTrue((compiled.parent / "fingerprint").is_dir())
+            self.assertTrue((received / "script.sh.real").is_file())
+            self.assertFalse(placeholder.exists())
+            self.assertFalse(unused.exists())
+
+    def test_workspace_links_metadata_blocks_reuse_from_a_partial_tree(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            manifest = workspace / "Cargo.toml"
+            manifest.write_text('[package]\nlinks = "fixture"\n')
+            with patch.object(script_cache, "SOURCE", workspace):
+                self.assertTrue(script_cache.registry_needs_workspace({"fixture": manifest}, []))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ set -eu
 kind="$1" coverage="$2"
 shift 2
 export REC="/rec/actions"
-mkdir -p "$REC"
+mkdir -p "$REC" /t
 unsupported() {
   printf '{"supported":false,"units":[]}\n' > "$REC/plan.json"
   exit 0
@@ -21,7 +21,7 @@ if [ "$coverage" = bootstrap ]; then
   RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl" || unsupported
   project bootstrap || unsupported
   rm -rf /t "$REC"
-  mkdir -p "$REC"
+  mkdir -p "$REC" /t
   exit 0
 fi
 
@@ -45,6 +45,7 @@ if ! RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnost
   if [ "$coverage" = partial ]; then touch "$REC/needs-source"; exit 0; fi
   unsupported
 fi
+touch "$REC/cargo-complete"
 status=0
 project project || status=$?
 if [ "$status" = 2 ] && [ "$coverage" = partial ]; then

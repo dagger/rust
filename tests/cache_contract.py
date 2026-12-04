@@ -236,10 +236,23 @@ def compare_switch(contract, compare_plan=False):
 def compare_native_build(contract):
     # The app enables b's feature. Selecting b alone leaves it disabled.
     # Cargo's build script compiles a C archive and tells rustc how to link it.
+    # A workspace member also gets linted by Clippy. A dependency outside
+    # the member set lets us check Cargo's different reuse decision there.
+    root = contract.project / "Cargo.toml"
+    root.write_text(root.read_text().replace("[workspace]\n", '[workspace]\nexclude = ["native-helper"]\n'))
+    with (contract.project / "b/Cargo.toml").open("a") as manifest:
+        manifest.write('\n[dependencies.native-helper]\npath = "../native-helper"\n')
+    contract.write("native-helper/Cargo.toml", '[package]\nname = "native-helper"\nversion = "0.1.0"\nedition = "2021"\n')
+    contract.write("native-helper/src/lib.rs", "")
+    marker = '''eprintln!("fixture build-script run {} {}", env!("CARGO_PKG_NAME"),
+        std::fs::read_to_string("/proc/sys/kernel/random/uuid").unwrap().trim());'''
+    contract.write("native-helper/build.rs", 'fn main() { println!("cargo::rerun-if-changed=build.rs");\n' + marker + '\n}')
+    contract.run("native-lock", ["cargo", "generate-lockfile", "--offline"])
     contract.write("b/build.rs", """use std::{env, path::PathBuf, process::Command};
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    """ + marker + """
     let offset = if env::var_os("CARGO_FEATURE_APP_FEATURE").is_some() { 7 } else { 0 };
     let object = out.join("value.o");
     assert!(Command::new("cc").arg(format!("-DOFFSET={offset}"))
@@ -275,6 +288,36 @@ fn linked_archive_matches_features() {
     app.write_text(app.read_text().replace("b::answer()", "b::linked_value()"))
     cli = str(contract.args.cli)
 
+    def markers(files):
+        seen = {}
+        for file in files:
+            for line in file.read_text().splitlines():
+                if line.startswith("fixture build-script run "):
+                    package, token = line.split()[-2:]
+                    if package in seen:
+                        raise ContractError(f"Ambiguous build-script executions for {package}")
+                    seen[package] = token
+        if seen.keys() != {"b", "native-helper"}:
+            raise ContractError(f"Missing build-script execution logs: {seen}")
+        return seen
+
+    def script_runs(label, kind):
+        # Cargo keeps stderr from the actual script execution, including on
+        # a cache hit. A new UUID identifies a rerun even for identical output.
+        path = contract.logs / (label + "-stderr")
+        contract.run(label + "-script", [cli, "api", "call", "rust", "contract-script-logs",
+                                         "--kind", kind, "export", f"--path={path}"])
+        return markers(path.rglob("stderr"))
+
+    def cargo_runs(kind):
+        args = ["test", "--no-run"] if kind == "test" else [kind]
+        _, log = contract.run("native-reuse-" + kind, ["cargo", *args, "--workspace", "--locked",
+                              "--offline", "--message-format=json"], extra_env={
+                                  "CARGO_TARGET_DIR": str(contract.logs / "shared-native-target")})
+        messages = (json.loads(line) for line in log.read_text().splitlines() if line.startswith("{"))
+        return markers(Path(m["out_dir"]).parent / "run/stderr" for m in messages
+                       if m["reason"] == "build-script-executed")
+
     def compare_app(label, expected):
         target = contract.logs / (label + "-target")
         _, native = contract.run(label + "-cargo", ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "app"],
@@ -291,9 +334,20 @@ fn linked_archive_matches_features() {
         return archive.read_bytes()
 
     original = compare_app("native-build", 42)
+    built = script_runs("native-build", "build")
+    native_built = cargo_runs("build")
     contract.compare("native-workspace-tests")
-    for kind in ("check", "clippy"):
-        contract.run("native-" + kind, [cli, "check", "--rust", "--check=" + kind])
+    contract.run("native-clippy-component", ["rustup", "component", "add", "clippy"])
+    for kind in ("test", "check", "clippy"):
+        if kind != "test":
+            contract.run("native-" + kind, [cli, "check", "--rust", "--check=" + kind])
+        actual = script_runs("native-" + kind, kind)
+        native = cargo_runs(kind)
+        reused = {p for p in actual if actual[p] == built[p]}
+        expected = {p for p in native if native[p] == native_built[p]}
+        if reused != expected:
+            raise ContractError(f"{kind}: Cargo reused build scripts {expected}, Dagger reused {reused}")
+        print(f"PASS {kind}: both reused build scripts {sorted(reused)}", flush=True)
     contract.compare("native-feature-off", ("b",))
     contract.compare("native-feature-on", ("b", "app"))
 
@@ -301,6 +355,8 @@ fn linked_archive_matches_features() {
     contract.compare("native-header-changed", ("b",), failure="cache contract: native archive")
     if compare_app("native-edited-build", 43) == original:
         raise ContractError("The header edit did not change the native control archive")
+    if script_runs("native-edited-build", "build")["b"] == built["b"]:
+        raise ContractError("The native build script was reused after its header changed")
     contract.write("b/value.h", header)
     contract.compare("native-header-repaired", ("b",))
 
@@ -349,6 +405,9 @@ def main():
     debug = '''
   pub contractPlan(ws: Workspace!, packages: [String!]! = []): Directory! {
     planLayer(projectSource(ws), "test", packages).directory("/rec/actions")
+  }
+  pub contractScriptLogs(ws: Workspace!, kind: String!): Directory! {
+    planLayer(projectSource(ws), kind).directory("/t").filter(include: ["**/run/stderr"])
   }
 '''
     main_file.write_text(main_file.read_text().replace(definition, definition + debug, 1))
