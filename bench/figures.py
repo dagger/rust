@@ -105,6 +105,46 @@ def feedback_figures():
                    samples, stages, ticks)
 
 
+def fd_compilers():
+    source = Path(__file__).resolve().parent / "results/2026-12-04/fd-scheduling/timeline.json"
+    data = json.loads(source.read_text())
+    cargo = {(u["package"], u["target"]): (u["start"], u["end"]) for u in data["cargo_units"]}
+    test_ids = {u["unit"] for u in data["test_programs"]}
+    dagger = {}
+    for unit in data["dagger_compilers"]["units"]:
+        name = unit["unit"].rsplit("-", 1)[0]
+        if name == "fd":
+            name = 'fd "bin" (test)' if unit["unit"] in test_ids else 'fd "bin"'
+        elif name == "tests":
+            name = 'tests "test" (test)'
+        dagger[name] = (unit["start_ms"] / 1000, unit["end_ms"] / 1000)
+    jobs = [("syn", "syn", ""), ("rustix", "rustix", ""), ("diff", "diff", ""),
+            ("clap_builder", "clap_builder", ""), ("fd executable", "fd-find", 'fd "bin"'),
+            ("fd unit tests", "fd-find", 'fd "bin" (test)'),
+            ("fd integration tests", "fd-find", 'tests "test" (test)')]
+    f = Figure(960, 495, "When each compiler started on fd",
+               "First workspace test after a build · same checkout · incremental compilation off · selected jobs from one paired round",
+               "Cargo starts independent crates early and compiles the three fd programs together. The current Dagger scheduler starts them in sequence.")
+    left, scale = 185, 51
+    for x, label, color in [(32, "Cargo", "#a25429"), (127, "Dagger", "#246477")]:
+        f.parts.append(f'<rect x="{x}" y="92" width="17" height="9" rx="2" fill="{color}"/>')
+        f.text(x + 23, 102, label, size=14, weight="600", muted=False)
+    for tick in range(0, 15, 2):
+        x = left + scale * tick
+        f.parts.append(f'<path d="M{x} 130 V439" stroke="{f.c["line"]}" stroke-opacity="0.55"/>')
+        f.text(x, 123, f"{tick} s", anchor="middle")
+    for i, (title, package, target_name) in enumerate(jobs):
+        y = 139 + 44 * i
+        f.text(32, y + 17, title, size=14, weight="600", muted=False)
+        native, replay = cargo[package, target_name], dagger[target_name or package]
+        for dy, (start, end), color in ((0, native, "#a25429"), (12, replay, "#246477")):
+            f.parts.append(f'<rect x="{left + scale * start:.2f}" y="{y + dy}" width="{scale * (end - start):.2f}" '
+                           f'height="9" rx="2" fill="{color}"><title>{start:.2f}–{end:.2f} s</title></rect>')
+    f.text(32, 460, "Each bar spans one compiler job. Its left edge is the time since that tool’s command started.", size=14)
+    f.text(32, 481, "Both tools compiled 18 Rust targets. The bars for the fd tests show compilation of their executables.", size=13)
+    f.save("fd-test-schedule")
+
+
 def plan():
     f = Figure(1100, 518, "From a Cargo workspace to the Dagger graph",
                "dagger check --rust --rust-crate=cli --rust-crate=parser",
@@ -149,5 +189,6 @@ def plan():
 
 
 feedback_figures()
+fd_compilers()
 plan()
 print(f"wrote the figures to {target}")

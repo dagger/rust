@@ -53,9 +53,12 @@ packages to the CLI asks Cargo for a new plan. Cargo can change features or
 the compiler environment for a library that becomes a dependency. Identical
 downloads, compiler inputs and test inputs can still reuse their results.
 
-Build scripts currently run inside the plan. If a dependency builds a C
-library there, switching from building your application to testing it can
-build the library again. We measured this on fd. [Command timings](benchmarks.md#why-does-fd-spend-a-minute-starting-its-tests)
+Cargo runs build scripts while it prepares the plan. The module keeps the
+files a script generated, its instructions to Cargo and Cargo’s freshness
+records. Later commands for the same selection can reuse those units from
+the build plan. Cargo decides whether each one is still usable. If a script
+needs a wider view of the workspace, the planner reruns it with the real
+sources. [What happens when fd switches commands](benchmarks.md#switching-commands-on-fd)
 
 Selecting several packages prepares their binaries together. If compilation
 fails, the module retries by package so other results can still appear.

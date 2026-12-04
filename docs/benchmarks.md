@@ -29,31 +29,42 @@ second name immediately afterward returned the cached binary in 0.79 s.
 
 ![Full ripgrep edit loop and first invocations on all three projects](benchmark.svg)
 
-### Why did ripgrep’s edit times get worse?
+### Building an edited CLI
 
-We reran the release candidate (`0f2560b`) and the experiment (`05c4f7b`)
-side by side. Each had its own warm engine. Both ran `dev-artifacts sync`
-first after the same CLI edit. These are medians of three paired rounds.
+We added a private function to each project’s CLI. The release candidate
+(`0f2560b`) and this branch (`8fb5e01`) each kept the engine that built
+the original checkout. Cargo kept its build directory with incremental
+compilation enabled. We timed the edit, committed those same bytes, and
+timed the next build. These are medians of three paired rounds on December 4.
 
-| Development build | Release candidate | Experimental cache | Local Cargo |
+| Project and action | Release candidate | This branch | Incremental Cargo |
 |---|---:|---:|---:|
-| After editing the CLI | 1.85 s | 5.16 s | 0.48 s |
-| After committing those same bytes | 2.91 s | 0.99 s | 0.04 s |
+| ripgrep, edit the CLI | 1.89 s | 3.57 s | 0.48 s |
+| ripgrep, commit the built edit | 3.09 s | 0.88 s | 0.04 s |
+| fd, edit the CLI | 1.27 s | 2.49 s | 0.45 s |
+| fd, commit the built edit | 2.11 s | 0.78 s | 0.06 s |
 
-The experiment was slower on the edit in all three pairs. Both modules
-compiled **one target** each time. Preparing the plan went from **0.48 s**
-to **2.26 s** at the median. Compiling that target went from **0.51 s**
-with an incremental snapshot to **1.66 s** with a clean compile.
-Committing the edit made the release candidate compile a new snapshot.
-The experiment reused the result it had just built.
-[All 45 commands](../bench/results/2026-12-03/cache-actions/release-edit/observations.json) · [Paired engine traces](../bench/results/2026-12-03/cache-actions/release-edit/engine-traces.json)
+Both modules compiled one target on each edit. The release candidate gave
+`rustc` intermediate files from a build of `HEAD`. Compiling ripgrep’s
+edited CLI took **0.56 s** with them. This branch compiled the same target
+from scratch in **1.69 s**. Planning took **0.52 s** and **0.57 s**
+respectively. On fd the compiler step took **0.52 s** and **1.11 s**.
+After the commit this branch reused the finished binary on both projects.
+[ripgrep timings](../bench/results/2026-12-04/ripgrep-build/observations.json) · [ripgrep compiler spans](../bench/results/2026-12-04/ripgrep-build/engine-traces.json) · [fd timings](../bench/results/2026-12-04/fd-build/observations.json) · [fd compiler spans](../bench/results/2026-12-04/fd-build/engine-traces.json)
+
+<details>
+<summary>Earlier ripgrep measurements and where the time went</summary>
+
+Before the build-script fix, a separate three-round comparison measured **5.16 s**
+on the edit, including **2.26 s** of planning. The release candidate
+finished in **1.85 s** in that comparison. [Previous paired timings](../bench/results/2026-12-03/cache-actions/release-edit/observations.json)
 
 The previous chart showed **1.37 s** after the regular build had already
 seen the edit. The current chart’s **5.74 s** was the first build to see
 it. The paired run above gives each revision the same starting point.
 [Previous chart data](../bench/results/2026-12-02/ripgrep-dev-loop/summary.json)
 
-Here is what actually ran after a CLI edit in the new round. A compiler
+Here is what ran on December 3 at `05c4f7b`. A compiler
 or test interval goes from the first program starting to the last one
 finishing. The whole-command column also includes the waits between steps.
 
@@ -73,45 +84,98 @@ In the package switch, Cargo reported only ripgrep recompiling and had
 the test executables ready in 0.65 s.
 [Engine spans for each edit](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/engine-phases.json) · [ripgrep’s build script](https://github.com/BurntSushi/ripgrep/blob/6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30/build.rs)
 
-## Why does fd spend a minute starting its tests?
+</details>
 
-Both tools had already built fd. Cargo reused that build and took 5.53 s
-to prepare two test programs. Its 170 unit tests and 126 integration tests
-finished in 0.02 s and 0.74 s. With Dagger the two programs also finished
-in under a second. Most of the extra wait came before the first test.
+## Switching commands on fd
 
-| First invocation in the session | Dagger, whole command | Cargo, whole command | Dagger’s main planning pass |
+fd depends on jemalloc, a C library that takes about 45 seconds to compile.
+The earlier module built it four times on an untouched checkout. At
+`8fb5e01`, Dagger and Cargo each built it once. During tests both ran only
+the newly required build scripts for `getrandom` and `rustix`. Both reused
+all build-script results during type-checking and Clippy.
+[Earlier build-script timings](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json) · [Cargo’s execution records for the fix](../bench/results/2026-12-04/fd-command-reuse/observations.json)
+
+| Command, in order | Earlier Dagger | Dagger with the fix | Cargo in the same run | Extra wait over Cargo |
+|---|---:|---:|---:|---:|
+| Build from empty caches | 65.34 s | 65.35 s | 52.84 s | 12.51 s |
+| Test | 60.85 s | 15.11 s | 6.05 s | 9.06 s |
+| Type-check | 58.62 s | 11.20 s | 3.66 s | 7.54 s |
+| Clippy | 61.31 s | 14.90 s | 0.57 s | 14.33 s |
+
+Each column comes from one eight-CPU machine. Each sequence started with a
+fresh engine and a fresh Cargo target. The earlier Dagger column is a
+separate run. The new run enabled engine wall-clock profiling and Cargo
+timings. The checkout stayed unchanged between commands.
+[Earlier sequence](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-sequence/) · [Versions, workload and timings](../bench/results/2026-12-04/fd-command-reuse/summary.json)
+
+### Why do fd’s tests start late?
+
+Testing fd enables `syn`’s `extra-traits` feature. Both tools need that
+version. Dagger reused all 62 compiler commands it shared with the build.
+Both tools compiled 18 additional Rust targets and ran the same two test
+programs. Cargo reported 170 unit tests and 126 integration tests. The
+test programs finished in under a second in the profiled run.
+[Compiler records](../bench/results/2026-12-04/fd-command-reuse/test-dispatch.json)
+
+We then matched Cargo’s target directory and disabled incremental
+compilation in both tools. In the middle Dagger run of three, the whole
+command took **14.64 s** with Dagger and **5.76 s** with Cargo.
+
+![Start and finish times for the same compiler jobs on fd in Cargo and Dagger](fd-test-schedule.svg)
+
+- **Before compilation.** Dagger’s first ordinary Rust compiler started at 3.79 s. Discovering the test plan, carrying forward build-script results and running the real planning pass took 2.06 s. In a separate profile, looking up files accounted for 0.97 s on the critical path around the hand-off to compilation. [Command timeline](../bench/results/2026-12-04/fd-scheduling/timeline.json) · [Engine profile](../bench/results/2026-12-04/fd-command-reuse/profile.json)
+- **During compilation.** `diff` had no compiler dependencies. Cargo started it at 0.16 s. Dagger reached it at 9.69 s because the module requested its output while preparing a later test target. Cargo also started `test-case-core` at 2.15 s when `syn` had produced its metadata. `syn` finished at 2.57 s. The module waits for complete compiler outputs. [Jobs and their prerequisites](../bench/results/2026-12-04/fd-scheduling/timeline.json)
+- **After compilation.** Dagger’s last compile finished at 13.22 s. The test programs ran from 13.36 s to 14.17 s. The CLI exited another 0.47 s later. [Test and command completion times](../bench/results/2026-12-04/fd-scheduling/dispatch.json)
+
+**Can the module close the gap by starting compilers sooner?** We tried
+two changes. Each row gives the medians from a separate three-round
+comparison. The project, toolchain, compiler commands and two test
+programs stayed the same within each comparison.
+
+| Change to the module | Current module | Experiment | Cargo |
 |---|---:|---:|---:|
-| Build | 65.43 s | 52.87 s | 47.30 s |
-| Test | 61.45 s | 6.31 s | 48.29 s |
-| Type-check | 58.15 s | 3.65 s | 48.01 s |
-| Clippy | 70.34 s | 2.43 s | 49.27 s |
+| Request the final executable and test programs together | 14.64 s | 13.77 s | 5.76 s |
+| Also request newly needed crates as early as their group allows | 14.84 s | 13.17 s | 5.70 s |
 
-A second run used the same files throughout, with one engine and one Cargo
-target directory. Build, test, check and Clippy took **65.34, 60.85, 58.62
-and 61.31 s** with Dagger. Cargo took **56.86, 6.25, 3.77 and 0.59 s**.
-The gap persists when switching commands is the only change.
-[Unedited sequence and engine spans](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-sequence/)
+The second change helped in every pair. In the first pair, `diff` started
+at 3.76 s instead of 9.57 s. But grouping jobs still held back another
+crate. `terminal_size` had its last input at 5.28 s and started at 6.26 s,
+after `syn` finished on a different branch. The Go module lets each job
+start as soon as its own inputs and a worker are available.
+[Final-program experiment](../bench/results/2026-12-04/fd-scheduling/dispatch.json) · [Earlier-crate experiment](../bench/results/2026-12-04/fd-scheduling/ready/dispatch.json) · [Go’s scheduler](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L170-L310)
 
-The plans do real work. fd uses jemalloc, a C library compiled by a
-dependency’s Cargo build script. We ran the planner again on the pinned
-checkout with Cargo’s own `--timings` report. It built jemalloc for
-45.62 s during build, 45.90 s during test, 44.93 s during check and
-45.01 s during Clippy. All four produced the same two archive checksums.
-With one warm target directory, Cargo built jemalloc once. During tests it
-ran only the build scripts for `getrandom` and `rustix`. During check and
-Clippy it ran zero build scripts. This replay identifies the work inside
-the earlier spans. Its timings are a separate measurement.
-[Executed build scripts, Cargo report hashes and archive checksums](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
+**How much time does one Dagger command add?** We ran ordinary `cargo test`
+as a single Dagger step, three times. Each run started from the same snapshot
+of a completed `cargo build`. We timed the same process from inside the
+container and from the CLI. Time outside Cargo was **3.11 s, 0.45 s and
+0.53 s** in run order. In the slowest sample, 2.05 s elapsed between the
+container finishing and client shutdown, overlapping 0.55 s of snapshot
+cleanup. A separate six-round control measured **0.48 s** at the median
+for a simple engine query and **1.21 s** for an entirely cached fd test
+check (range **1.07–4.98 s**). The compiler timeline above shows where
+the module consistently made ready jobs wait.
+[One Cargo process, two clocks](../bench/results/2026-12-04/fd-scheduling/one-cargo.json) · [Warm CLI measurements](../bench/results/2026-12-04/fd-scheduling/dispatch-control.json)
 
-The release candidate carried Cargo’s prepared dependencies from the
-workspace build into the test command. The experiment gives each Rust
-compile its own cache entry. A build script still runs inside the plan
-for each command. Starting the test plan therefore builds jemalloc again.
-A cache entry for the script must include its generated files and the
-linker instructions it printed. The same inputs should build jemalloc
-once across all four commands. Changing a watched header or feature must
-still change the linked program. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
+**Why was Clippy still 14 seconds behind?** The preceding type-check had
+already built `memchr`. Clippy requested the same compiler and arguments
+for that crate. Four launcher environment variables changed. Replaying
+both commands produced byte-identical metadata, and `rustc` recorded
+zero environment dependencies for `memchr`. Cargo reused the metadata
+and checked only fd. [Replayed commands and output checksums](../bench/results/2026-12-04/fd-command-reuse/memchr.json)
+
+The module looks up each compile by a script that includes its inherited
+environment. A change to that script was enough to miss on 55 dependencies.
+The compiler’s record of which variables the crate read does not inform
+that lookup today. A dependency that reads `CLIPPY_ARGS` with `option_env!`
+really does need another compile. The cache contract exercises that case.
+[Compiler command comparison](../bench/results/2026-12-04/fd-command-reuse/observations.json) · [Clippy’s launcher](https://github.com/rust-lang/rust-clippy/blob/master/src/main.rs) · [Cargo’s environment tracking](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rerun-if-env-changed)
+
+The Python code that converts Cargo’s plan into compiler inputs took
+**0.84 s** on Clippy. The helper that restored Cargo’s script units took
+**0.15 s** including the file copies and container start. The 56 Rust
+compiler steps spanned **10.49 s**. Dagger’s profiler also attributed
+**1.29 s** on the critical path to looking up individual files. These
+measurements overlap. [wcprof critical paths and compiler counts](../bench/results/2026-12-04/fd-command-reuse/profile.json)
 
 ## What accounts for the wait on other projects?
 
@@ -151,6 +215,11 @@ targets. Each tool used its own default compiler and linker settings.
 | Dagger | 2.37 / 2.29 s | 3.15 / 2.99 s |
 
 ![Time to the globset assertion and to a passing repair](four-tool-feedback.svg)
+
+In a saved globset repair trace, Bazel compiled one test executable in
+1.29 s. Buck2 recorded one Rust compile-and-link action in 1.09 s.
+Both then ran globset’s tests. These rules declare the test target’s
+sources and dependencies up front. [Actions from the same edit](../bench/results/2026-12-03/globset-four-tool/repair-actions.json) · [Rules and toolchains](../bench/results/2026-12-03/globset-four-tool/fixture.json)
 
 On Serde the Dagger repairs ranged from 2.69 to 8.23 s. The 8.23 s
 repair compiled one test target in 1.61 s, then waited 4.95 s before

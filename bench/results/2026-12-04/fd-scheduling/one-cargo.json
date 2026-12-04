@@ -1,0 +1,106 @@
+{
+  "workload": "Three fresh test executions on the same immutable snapshot of cargo build --workspace --locked. Pinned fd and Linux/amd64 Rust image as the fd scheduling run. CARGO_TARGET_DIR=/t and CARGO_INCREMENTAL=0. Cargo retains the native build target in that snapshot. Vary only bash argv[0] to force evaluation. Each test command starts from that build snapshot and includes downloading any additional test dependencies. Both clocks observe exactly the same test process; the outer one wraps the CLI and the inner one wraps Cargo in the container. Separate engine run from per-crate scheduling. This control measures one exec and does not isolate an engine tax per compiler action.",
+  "samples": [
+    {
+      "sample": 0,
+      "whole_command": 9.9305,
+      "inside_cargo": 6.818,
+      "outside_cargo": 3.1125,
+      "passed": [
+        170,
+        126
+      ]
+    },
+    {
+      "sample": 1,
+      "whole_command": 6.283,
+      "inside_cargo": 5.834,
+      "outside_cargo": 0.449,
+      "passed": [
+        170,
+        126
+      ]
+    },
+    {
+      "sample": 2,
+      "whole_command": 6.1979,
+      "inside_cargo": 5.666,
+      "outside_cargo": 0.5319,
+      "passed": [
+        170,
+        126
+      ]
+    }
+  ],
+  "fd": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+  "engine": "v1.0.0-beta.31, persistent local engine on Linux/amd64",
+  "control_module_files": {
+    "dagger-module.toml": "name = \"control\"\nengineVersion = \"v1.0.0-beta.31\"\n[runtime]\nsource = \"dang\"\n",
+    "main.dang": "type Control {\n  pub warm(ws: Workspace!): Container! {\n    let source = ws.directory(\"/\", exclude: [\".git\", \"dagger.toml\", \"dagger.lock\", \"target\"], gitignore: true)\n    container.from(\"rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86\")\n      .withDirectory(\"/src\", source).withWorkdir(\"/src\")\n      .withEnvVariable(\"CARGO_TARGET_DIR\", \"/t\").withEnvVariable(\"CARGO_INCREMENTAL\", \"0\")\n      .withExec([\"cargo\", \"build\", \"--workspace\", \"--locked\"], disableDaggerInDagger: true, noInit: true)\n  }\n  pub test(ws: Workspace!, sample: String!): String! {\n    warm(ws).withExec([\"bash\", \"-c\", \"set -eu\\nTIMEFORMAT='cargo_seconds=%R'\\n{ time cargo test --workspace --locked --timings >/tmp/tests.stdout; } 2>/tmp/cargo.stderr || { cat /tmp/cargo.stderr >&2; exit 1; }\\ngrep '^test result:' /tmp/tests.stdout\\ngrep '^cargo_seconds=' /tmp/cargo.stderr\", sample], disableDaggerInDagger: true, noInit: true).stdout\n  }\n}\n"
+  },
+  "commands": [
+    "dagger api call control warm sync",
+    "dagger api call control test --sample 0",
+    "dagger api call control test --sample 1",
+    "dagger api call control test --sample 2"
+  ],
+  "engine_events": [
+    {
+      "utc": "2026-12-04T18:01:26.750742018Z",
+      "sample": 0,
+      "event": "starting container"
+    },
+    {
+      "utc": "2026-12-04T18:01:33.580491421Z",
+      "sample": 0,
+      "event": "container done"
+    },
+    {
+      "utc": "2026-12-04T18:01:34.941571772Z",
+      "event": "schedule snapshotter cleanup"
+    },
+    {
+      "utc": "2026-12-04T18:01:35.493574348Z",
+      "event": "collected snapshot garbage",
+      "overlayfs_duration": "551.844903ms"
+    },
+    {
+      "utc": "2026-12-04T18:01:35.629421723Z",
+      "event": "client shutdown done"
+    },
+    {
+      "utc": "2026-12-04T18:01:35.827578103Z",
+      "sample": 1,
+      "event": "starting container"
+    },
+    {
+      "utc": "2026-12-04T18:01:41.672926085Z",
+      "sample": 1,
+      "event": "container done"
+    },
+    {
+      "utc": "2026-12-04T18:01:41.895091771Z",
+      "event": "client shutdown done"
+    },
+    {
+      "utc": "2026-12-04T18:01:42.205080320Z",
+      "sample": 2,
+      "event": "starting container"
+    },
+    {
+      "utc": "2026-12-04T18:01:47.882778915Z",
+      "sample": 2,
+      "event": "container done"
+    },
+    {
+      "utc": "2026-12-04T18:01:48.094417670Z",
+      "event": "client shutdown done"
+    }
+  ],
+  "cleanup": {
+    "snapshot_removals": 549,
+    "first_removal": "2026-12-04T18:01:35.271202239Z",
+    "last_removal": "2026-12-04T18:01:35.282352770Z",
+    "interpretation": "Cleanup overlapped returning the first result. The engine logged about 0.55 s of overlayfs cleanup. Event overlap does not identify the cause of the whole 3.11 s outside Cargo."
+  }
+}
