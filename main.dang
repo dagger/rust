@@ -248,7 +248,13 @@ type Rust {
     let partial = partialPlan(source, kind, packages)
     if (partial.directory("/rec/actions").exists("needs-source")) {
       let prepared = if (kind == "build") { partial } else { planLayer(source, "build", packages) }
-      let base = withScriptUnits(discovery(source, kind, packages), prepared)
+      # A command's own first pass compiled the build scripts' dependencies
+      # as that command builds them: check and Clippy don't share them with
+      # a build. The build's plan gives the scripts that read the workspace.
+      let own = if (kind == "build") { discovery(source, kind, packages) } else {
+        withScriptUnits(discovery(source, kind, packages), partial)
+      }
+      let base = withScriptUnits(own, prepared)
       exec(base.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
     } else {
       partial
