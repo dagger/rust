@@ -42,15 +42,17 @@ type Entrypoint implements ModuleEntrypoint {
         .withFunction(
           function("Ready", typeDef.withKind(TypeDefKind.BOOLEAN_KIND))
             .withDescription("Ready answers once the helper is built: an engine that has built it\nkeeps it, so a caller can pay for the build ahead of the first compile.")
-            .withSourceMap(sourceMap("main.go", 92, 1))
+            .withSourceMap(sourceMap("main.go", 101, 1))
         )
         .withFunction(
           function("Schedule", typeDef.withListOf(typeDef.withObject("ReplayOutput")))
             .withDescription("Schedule runs the units of request, each in the container of bases at its\nindex, with its command and generated inputs read from planner, and\nreturns their outputs in the same order.")
-            .withSourceMap(sourceMap("main.go", 97, 1))
-            .withArg("planner", typeDef.withObject("Container"), description: "The container Cargo planned in, which holds each unit's recorded\ncommand and its archive of generated inputs.", sourceMap: sourceMap("main.go", 101, 2))
-            .withArg("bases", typeDef.withListOf(typeDef.withObject("Container")), description: "Each unit's toolchain with its sources mounted, in request's order.", sourceMap: sourceMap("main.go", 103, 2))
-            .withArg("request", typeDef.withKind(TypeDefKind.STRING_KIND), description: "The units and what they read, as JSON.", sourceMap: sourceMap("main.go", 105, 2))
+            .withSourceMap(sourceMap("main.go", 106, 1))
+            .withArg("planner", typeDef.withObject("Container"), description: "The container Cargo planned in, which holds each unit's recorded\ncommand and its archive of generated inputs.", sourceMap: sourceMap("main.go", 110, 2))
+            .withArg("toolchain", typeDef.withObject("Container"), description: "The toolchain, which unpacks the archives.", sourceMap: sourceMap("main.go", 112, 2))
+            .withArg("bases", typeDef.withListOf(typeDef.withObject("Container")), description: "Each unit's toolchain with its sources mounted, in request's order.", sourceMap: sourceMap("main.go", 114, 2))
+            .withArg("archives", typeDef.withListOf(typeDef.withObject("File")), description: "The crates.io archives of the request's crates, in their order.", sourceMap: sourceMap("main.go", 116, 2))
+            .withArg("request", typeDef.withKind(TypeDefKind.STRING_KIND), description: "The units and what they read, as JSON.", sourceMap: sourceMap("main.go", 118, 2))
         )
         .withConstructor(function("", typeDef.withObject("Replay"))),
       typeDef.withObject("ReplayOutput", description: "ReplayOutput is what one unit's exec leaves for the rust module.", sourceMap: sourceMap("main.go", 31, 6))

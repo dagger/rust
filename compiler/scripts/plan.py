@@ -243,6 +243,23 @@ def without_launcher(command, readers):
         command.script.write_text("".join(kept))
 
 
+def locked_archives():
+    """crates.io packages Cargo.lock pins by checksum, by unpacked directory name."""
+    try:
+        from registry import locked_crates
+        return {f"{crate['name']}-{crate['version']}": crate for crate in locked_crates()}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def crate_archive(root, locked):
+    """The checksummed archive a registry source directory was unpacked from."""
+    if root.parent.parent != CARGO_HOME / "registry/src" or not root.parent.name.startswith("index.crates.io-"):
+        return None
+    crate = locked.get(root.name)
+    return dict(crate, path=str(root)) if crate else None
+
+
 def artifact_input(output, name, path=None):
     return dict(output=output, name=name, path=path or str(Path(output) / name))
 
@@ -268,6 +285,8 @@ def final_plan(records, commands, messages):
     # Cargo itself during planning; only the package's other sources decide.
     entry_points = {Path(m["target"]["src_path"]) for m in scripts}
     readers = [path for path in launcher_readers() if path not in entry_points]
+    locked = locked_archives()
+    crates = {}
     for command in commands:
         if command.kind == "run" or command.out in script_outputs:
             continue
@@ -310,8 +329,17 @@ def final_plan(records, commands, messages):
         for path, names in edges.items():
             if path not in units:
                 generated.update(Path(path) / name for name in names)
+        sources = []
         if unit["external"]:
-            generated.add(registry_root(command.package_dir))
+            # A crates.io source is mounted from its own checksummed archive,
+            # the same for every plan. Other sources travel with the plan.
+            root = registry_root(command.package_dir)
+            archived = crate_archive(root, locked) if command.kind == "rustc" else None
+            if archived:
+                crates[str(root)] = archived
+                sources = [str(root)]
+            else:
+                generated.add(root)
         helpers = []
         for name, path in sorted(command.env.items()):
             if not name.startswith("CARGO_BIN_EXE_"):
@@ -323,7 +351,7 @@ def final_plan(records, commands, messages):
                 helpers.append(artifact_input(out, filename, path))
         unit.update(deps=sorted(compiled_edges.keys() | {h["output"] for h in helpers}),
                     inputs=[artifact_input(p, f) for p, names in sorted(compiled_edges.items()) for f in sorted(names)],
-                    helpers=helpers,
+                    helpers=helpers, sources=sources,
                     view=archive(records, generated), runner="", executable="", runtime=[], runtimeView="", runtimeTmp="")
         if unit["kind"] == "test":
             executable = tests[command.out]
@@ -355,7 +383,8 @@ def final_plan(records, commands, messages):
         ordered = [units[key] for key in graph.static_order()]
     except CycleError as error:
         raise Unsupported("a cycle in the recorded dependency graph") from error
-    (records / "plan.json").write_text(json.dumps({"supported": True, "units": ordered}))
+    (records / "plan.json").write_text(json.dumps({"supported": True, "units": ordered,
+                                                 "crates": [crates[path] for path in sorted(crates)]}))
 
 
 if __name__ == "__main__":
