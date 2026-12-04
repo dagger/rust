@@ -457,6 +457,13 @@ for round_no in range(args.rounds):
                     time.sleep(1)
                 else:
                     raise RuntimeError(f"{tag}: could not prime the Rust image on the engine")
+                # An engine keeps the module's compiled helper once it has built
+                # it. Build it outside timing, as the toolchain image is pulled.
+                used = module if client is clients[0] else (comparison or module)
+                helper = used / "compiler" / "replay"
+                if helper.is_dir():
+                    subprocess.run([str(args.cli), "-m", str(helper), "api", "call", "ready"], cwd=prime, env=client,
+                                   capture_output=True, check=True)
 
             if args.cold_action or args.command_sequence:
                 actions = args.command_sequence or [args.cold_action]
