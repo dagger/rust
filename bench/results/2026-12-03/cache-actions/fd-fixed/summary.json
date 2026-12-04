@@ -1,0 +1,287 @@
+{
+  "date": "2026-12-03",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 1,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/inputs.dang": "89e8a4a8acbce9f56f881df970a9b3946074e6a339dd3805b020bc8132ffcd6b",
+    "compiler/main.dang": "a22df5cf64d51b92fe54426d948fa50647b0ddc25b6a124f7490c5d772c986a7",
+    "compiler/scripts/links.sh": "89f44fd7944f5b5a74f6f576614c28393b09847f11c365f20751b54bb052f8f2",
+    "compiler/scripts/plan.py": "e1839ce013f870eb498c814901f48dd388254f3dca358b52e34e0e6f35067e1c",
+    "compiler/scripts/plan.sh": "5266c60173a8432a15897c71c47cd06fb98f3614176bd79e2928c46d3852b5b4",
+    "compiler/scripts/plan_inputs.py": "be0eef4c4f3d2b919a2c8ed67840759ec0e1989b68a99e18626746eaf874ed43",
+    "compiler/scripts/record.sh": "81a3153d07140ec786ac9a87ebc68772c8b4d604329ba8c154c929c5e0ac95a5",
+    "compiler/scripts/registry.py": "54c951dcc2a979ce2b819fbd3d0747dc76d8434008c055d2d9d9b57b06812162",
+    "compiler/scripts/registry.sh": "088fd62c3f9011d8dfd8b67fde183bf7e1af0357bb1fe92ce9957accc10e840c",
+    "compiler/scripts/run.sh": "59f40694316b6be9b7be3e09cb12eb1223a5cc3e72f6da0ff21caf332b8b8997",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "759eec116918cff0606fe2ccc6903cdbbe1ef6b40605318561e8712781510d39",
+    "compiler/tests.dang": "0141368af8f3810ed7205e7daff7dc607ebe95ddd018c36077d1dd990f960e01",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "69024f04bf96c67f9e8fccc170a255efaac241c2988719aa379a808a0b36c0e7"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "fd": {
+      "repository": "https://github.com/sharkdp/fd",
+      "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d"
+    }
+  },
+  "dagger_timing": "Complete CLI command with --progress=plain -vvv",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "lockfile_sha256": {
+    "0-fd": "40f37dc4cce29c91b0009eced5da3e82ec281a4d4960d5d36ddc15f95855387a"
+  },
+  "results": {
+    "fd": {
+      "first build": {
+        "dagger artifacts": {
+          "samples": [
+            79.00931815197691
+          ],
+          "failures": 0,
+          "median": 79.00931815197691,
+          "min": 79.00931815197691,
+          "max": 79.00931815197691
+        },
+        "baseline artifacts": {
+          "samples": [
+            86.33656154805794
+          ],
+          "failures": 0,
+          "median": 86.33656154805794,
+          "min": 86.33656154805794,
+          "max": 86.33656154805794
+        },
+        "cargo": {
+          "samples": [
+            74.7821612181142
+          ],
+          "failures": 0,
+          "median": 74.7821612181142,
+          "min": 74.7821612181142,
+          "max": 74.7821612181142
+        },
+        "cargo incremental": {
+          "samples": [
+            71.31270248629153
+          ],
+          "failures": 0,
+          "median": 71.31270248629153,
+          "min": 71.31270248629153,
+          "max": 71.31270248629153
+        }
+      },
+      "no change": {
+        "baseline artifacts": {
+          "samples": [
+            0.6547151668928564
+          ],
+          "failures": 0,
+          "median": 0.6547151668928564,
+          "min": 0.6547151668928564,
+          "max": 0.6547151668928564
+        },
+        "dagger artifacts": {
+          "samples": [
+            0.8693798240274191
+          ],
+          "failures": 0,
+          "median": 0.8693798240274191,
+          "min": 0.8693798240274191,
+          "max": 0.8693798240274191
+        },
+        "cargo": {
+          "samples": [
+            0.06809424795210361
+          ],
+          "failures": 0,
+          "median": 0.06809424795210361,
+          "min": 0.06809424795210361,
+          "max": 0.06809424795210361
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            0.5673564132303
+          ],
+          "failures": 0,
+          "median": 0.5673564132303,
+          "min": 0.5673564132303,
+          "max": 0.5673564132303
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            0.6638529868796468
+          ],
+          "failures": 0,
+          "median": 0.6638529868796468,
+          "min": 0.6638529868796468,
+          "max": 0.6638529868796468
+        },
+        "cargo incremental": {
+          "samples": [
+            0.06259053014218807
+          ],
+          "failures": 0,
+          "median": 0.06259053014218807,
+          "min": 0.06259053014218807,
+          "max": 0.06259053014218807
+        }
+      },
+      "first build at HEAD": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.0428086402826011
+          ],
+          "failures": 0,
+          "median": 1.0428086402826011,
+          "min": 1.0428086402826011,
+          "max": 1.0428086402826011
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            2.116407748311758
+          ],
+          "failures": 0,
+          "median": 2.116407748311758,
+          "min": 2.116407748311758,
+          "max": 2.116407748311758
+        }
+      },
+      "edit: top crate": {
+        "dagger artifacts": {
+          "samples": [
+            2.875572165939957
+          ],
+          "failures": 0,
+          "median": 2.875572165939957,
+          "min": 2.875572165939957,
+          "max": 2.875572165939957
+        },
+        "baseline artifacts": {
+          "samples": [
+            1.8243838991038501
+          ],
+          "failures": 0,
+          "median": 1.8243838991038501,
+          "min": 1.8243838991038501,
+          "max": 1.8243838991038501
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            1.3306752038188279
+          ],
+          "failures": 0,
+          "median": 1.3306752038188279,
+          "min": 1.3306752038188279,
+          "max": 1.3306752038188279
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            3.0824280460365117
+          ],
+          "failures": 0,
+          "median": 3.0824280460365117,
+          "min": 3.0824280460365117,
+          "max": 3.0824280460365117
+        },
+        "cargo": {
+          "samples": [
+            1.1652156338095665
+          ],
+          "failures": 0,
+          "median": 1.1652156338095665,
+          "min": 1.1652156338095665,
+          "max": 1.1652156338095665
+        },
+        "cargo incremental": {
+          "samples": [
+            0.45802323799580336
+          ],
+          "failures": 0,
+          "median": 0.45802323799580336,
+          "min": 0.45802323799580336,
+          "max": 0.45802323799580336
+        }
+      },
+      "edit: README": {
+        "dagger dev-artifacts": {
+          "samples": [
+            1.822537591215223
+          ],
+          "failures": 0,
+          "median": 1.822537591215223,
+          "min": 1.822537591215223,
+          "max": 1.822537591215223
+        },
+        "baseline dev-artifacts": {
+          "samples": [
+            1.5571455331519246
+          ],
+          "failures": 0,
+          "median": 1.5571455331519246,
+          "min": 1.5571455331519246,
+          "max": 1.5571455331519246
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05709037370979786
+          ],
+          "failures": 0,
+          "median": 0.05709037370979786,
+          "min": 0.05709037370979786,
+          "max": 0.05709037370979786
+        }
+      },
+      "after a commit": {
+        "baseline dev-artifacts": {
+          "samples": [
+            2.310269415844232
+          ],
+          "failures": 0,
+          "median": 2.310269415844232,
+          "min": 2.310269415844232,
+          "max": 2.310269415844232
+        },
+        "dagger dev-artifacts": {
+          "samples": [
+            2.3907895092852414
+          ],
+          "failures": 0,
+          "median": 2.3907895092852414,
+          "min": 2.3907895092852414,
+          "max": 2.3907895092852414
+        },
+        "cargo incremental": {
+          "samples": [
+            0.05751492688432336
+          ],
+          "failures": 0,
+          "median": 0.05751492688432336,
+          "min": 0.05751492688432336,
+          "max": 0.05751492688432336
+        }
+      }
+    }
+  },
+  "comparison_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "131c1118822bac39e3fdd774e8884d9e4cf9e6be7cae74c059b13c463678f159",
+    "compiler/scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "compiler/scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "compiler/scripts/plan.sh": "4cbdf3f96656f8cd099440f19851649e917cae915d4694f32f54f0cbf3638009",
+    "compiler/scripts/record.sh": "126687309e66aac65ee9f4c94b013207dce1818f85c1a39dadbd27de9ac8588e",
+    "compiler/scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "compiler/scripts/run.sh": "6cb3a62caabb71071f9ea730be597dc9343ed29feff7db74f3403296416951f0",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "97ceef9a992cfe32e614bd96f4d1d588cd5f9f99405fef6e83838675529dca19",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "01ec14ca14ae7e37585c9cc7e7333a256c80c855e529a62cdece67095c3823eb"
+  }
+}

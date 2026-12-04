@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-03",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 1,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "d6739fd8f849bace49704da118fd2f7a2047d367be4b1cefc99e47932d39fe8a",
+    "compiler/scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "compiler/scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "compiler/scripts/plan.py": "7e038d54cb8c8519d5e21f3666bed96a49601c7c95de27e6ee95a5dca99db691",
+    "compiler/scripts/plan.sh": "7a4d0beaa174d080d77463d791daaceca75aa0283a117f65fd07b57459e0c675",
+    "compiler/scripts/record.sh": "81a3153d07140ec786ac9a87ebc68772c8b4d604329ba8c154c929c5e0ac95a5",
+    "compiler/scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "compiler/scripts/run.sh": "da448c6a8370e7c73a88cc54f580a13f2d23a2d459b6285a665c3312967fcb08",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "df8cecd016e7a11a4ce43fdde40be3b1fe9ddaefd479f17349f5c3a0eb3b7de4",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "444da29f20c68417347c66d197484ce4a44d27970b2bc19dac264dd7a76fd7bb"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "ripgrep": {
+      "repository": "https://github.com/BurntSushi/ripgrep",
+      "revision": "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
+    }
+  },
+  "dagger_timing": "Complete CLI command with --progress=plain -vvv",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "results": {
+    "ripgrep": {
+      "warm workspace tests": {
+        "dagger check test": {
+          "samples": [
+            56.57145127700642
+          ],
+          "failures": 0,
+          "median": 56.57145127700642,
+          "min": 56.57145127700642,
+          "max": 56.57145127700642
+        },
+        "comparison check test": {
+          "samples": [
+            26.212655218783766
+          ],
+          "failures": 0,
+          "median": 26.212655218783766,
+          "min": 26.212655218783766,
+          "max": 26.212655218783766
+        },
+        "cargo incremental": {
+          "samples": [
+            18.599711704067886
+          ],
+          "failures": 0,
+          "median": 18.599711704067886,
+          "min": 18.599711704067886,
+          "max": 18.599711704067886
+        }
+      },
+      "switch to one package": {
+        "comparison check test": {
+          "samples": [
+            18.49565061694011
+          ],
+          "failures": 0,
+          "median": 18.49565061694011,
+          "min": 18.49565061694011,
+          "max": 18.49565061694011
+        },
+        "dagger check test": {
+          "samples": [
+            31.222851602826267
+          ],
+          "failures": 0,
+          "median": 31.222851602826267,
+          "min": 31.222851602826267,
+          "max": 31.222851602826267
+        },
+        "cargo incremental": {
+          "samples": [
+            0.9426334328018129
+          ],
+          "failures": 0,
+          "median": 0.9426334328018129,
+          "min": 0.9426334328018129,
+          "max": 0.9426334328018129
+        }
+      },
+      "same package again": {
+        "dagger check test": {
+          "samples": [
+            0.8572060698643327
+          ],
+          "failures": 0,
+          "median": 0.8572060698643327,
+          "min": 0.8572060698643327,
+          "max": 0.8572060698643327
+        },
+        "comparison check test": {
+          "samples": [
+            0.7549709319137037
+          ],
+          "failures": 0,
+          "median": 0.7549709319137037,
+          "min": 0.7549709319137037,
+          "max": 0.7549709319137037
+        },
+        "cargo incremental": {
+          "samples": [
+            0.9444702081382275
+          ],
+          "failures": 0,
+          "median": 0.9444702081382275,
+          "min": 0.9444702081382275,
+          "max": 0.9444702081382275
+        }
+      }
+    }
+  },
+  "comparison_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/main.dang": "131c1118822bac39e3fdd774e8884d9e4cf9e6be7cae74c059b13c463678f159",
+    "compiler/scripts/pack.sh": "f14aa00c6741dd4503f68674943e85e17736d2826f062baa55a19812c848a5f8",
+    "compiler/scripts/plan-inputs.py": "6e603580317d8c27d942a4723bd47b25a12d4d1531140379a45c3ce36b0faaf3",
+    "compiler/scripts/plan.sh": "4cbdf3f96656f8cd099440f19851649e917cae915d4694f32f54f0cbf3638009",
+    "compiler/scripts/record.sh": "126687309e66aac65ee9f4c94b013207dce1818f85c1a39dadbd27de9ac8588e",
+    "compiler/scripts/report.sh": "65e3a14e8ffaa9af6fdf8c57141d420469232edd909e54ea07ebbf42f36540fe",
+    "compiler/scripts/run.sh": "6cb3a62caabb71071f9ea730be597dc9343ed29feff7db74f3403296416951f0",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "97ceef9a992cfe32e614bd96f4d1d588cd5f9f99405fef6e83838675529dca19",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "01ec14ca14ae7e37585c9cc7e7333a256c80c855e529a62cdece67095c3823eb"
+  },
+  "feedback": {
+    "focus": "selection",
+    "compare_fallback": false
+  }
+}

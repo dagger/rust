@@ -1,0 +1,102 @@
+[
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger artifacts",
+    "seconds": 12.569178993813694,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "deps": 1,
+      "plan": 2,
+      "unit": 10
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "dagger dev-artifacts",
+    "seconds": 4.998086461331695,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 10
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "warm build",
+    "tool": "cargo incremental",
+    "seconds": 10.751239217817783,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 1.9399368758313358,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "plan": 1,
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "dagger artifacts",
+    "seconds": 2.503014999907464,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "before commit",
+    "tool": "cargo incremental",
+    "seconds": 0.5501743899658322,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger dev-artifacts",
+    "seconds": 3.044470106717199,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {
+      "unit": 1
+    }
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "dagger artifacts",
+    "seconds": 0.5553292878903449,
+    "exit_code": 0,
+    "ok": true,
+    "runs": {}
+  },
+  {
+    "round": 0,
+    "project": "ripgrep",
+    "scenario": "after commit",
+    "tool": "cargo incremental",
+    "seconds": 0.0418200958520174,
+    "exit_code": 0,
+    "ok": true
+  }
+]

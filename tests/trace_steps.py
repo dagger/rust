@@ -1,0 +1,67 @@
+"""Read operation outcomes from the pinned Dagger CLI's detailed trace."""
+from collections import Counter
+import re
+
+
+def trace_steps(log, *, require_steps=True):
+    """Return completed operations and test targets served from cache."""
+    # A step's call is printed on one line or, in a narrow terminal, with one
+    # argument per line: gather each span's lines before reading it.
+    text, status, executions = {}, {}, set()
+    lines = log.read_text(errors="replace").splitlines()
+    for line in lines:
+        # Without a terminal the CLI may still colour its output.
+        line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line)
+        match = re.match(r"^\s*(?:┃\s*)?(\d+)\s*: (.*)", line)
+        if not match or "level=" in line:
+            continue
+        span, rest = match.groups()
+        text[span] = text.get(span, "") + " " + rest
+        finished = re.search(r"\b(DONE|CACHED|ERROR)\b", rest)
+        if finished:
+            status[span] = finished.group(1)
+            if re.search(r"\bContainer\.withExec (DONE|CACHED|ERROR)\b", rest):
+                executions.add(span)
+    step = {}
+    for span, joined in text.items():
+        if span not in executions:
+            continue
+        plain = re.sub(r'[\[\]",┆]', " ", joined)
+        named = re.search(r"/w/(plan|unit|run)\.sh\s+(\S+)?", plain)
+        # The dependency layer is Cargo itself, run over the stubs.
+        if not named and "withExec" in joined and re.search(r"\bcargo\s+(build|check|test|clippy)\b", plain) and "/w/" not in plain:
+            step[span] = ("deps", None, None)
+        if "withExec" in joined and re.search(r"\bcargo\s+fmt\b", plain):
+            step[span] = ("fmt", None, None)
+        if named and "withExec" in joined:
+            script, first = named.groups()
+            found = re.search(r"/rec/(\S+?)\.sh", plain)
+            unit = found.group(1) if found else None
+            if script == "plan" and re.search(r"/w/plan\.sh\s+\S+\s+bootstrap\b", plain):
+                script = "deps"
+            step[span] = (script, first, unit)
+    # A trace without a single step of the module's would make every
+    # expectation of "nothing ran" pass for the wrong reason.
+    if require_steps and not step:
+        print(f"{len(lines)} lines, {len(text)} spans", flush=True)
+        print("\n".join(line[:200] for line in lines if "xec" in line or "/w/" in line)[:6000], flush=True)
+        raise AssertionError(f"no step of the module in the trace; see {log}")
+    ran = {"layers": set(), "compiled": set(), "tested": set(), "targets": set(),
+           "planned_tests": set(), "counts": Counter()}
+    ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
+                              for span, call in text.items())
+    for span, (script, first, unit) in step.items():
+        name = re.sub(r"-[0-9a-f]{16}$", "", (unit or "").rsplit("/", 1)[-1])
+        if script == "run" and status.get(span) in {"DONE", "CACHED"}:
+            ran["planned_tests"].add((first, name))
+        if status.get(span) != "DONE":
+            continue
+        ran["counts"][script] += 1
+        if script in ("deps", "plan", "fmt"):
+            ran["layers"].add(script)
+        elif script == "unit":
+            ran["compiled"].add(name)
+        elif script == "run":
+            ran["tested"].add(first)
+            ran["targets"].add((first, name))
+    return ran

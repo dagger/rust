@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Compare installed checks and their work against a clean Cargo target."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from uuid import uuid4
+
+from cargo_plan import native_env, native_inputs, plan_inputs
+from trace_steps import trace_steps
+
+IMAGE = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
+
+
+class ContractError(AssertionError):
+    """A comparison with Cargo failed, rather than the tool itself."""
+
+
+class Contract:
+    def __init__(self, args, root, module):
+        self.args = args
+        self.project = root / "project"
+        self.project.mkdir(parents=True)
+        self.logs = root / "logs"
+        self.logs.mkdir()
+        self.env = {key: value for key, value in os.environ.items()
+                    if not key.startswith(("DAGGER_", "OTEL_", "_EXPERIMENTAL_DAGGER"))
+                    and key not in {"TRACEPARENT", "TRACESTATE", "BAGGAGE", "SSH_AUTH_SOCK"}}
+        self.env.update(DAGGER_ENGINE=args.engine, DAGGER_NO_NAG="1",
+                        XDG_CONFIG_HOME=str(root / "config"), CARGO_TERM_COLOR="never")
+        self.run("git-init", ["git", "init", "--quiet"])
+        self.workspace()
+        if args.toolchain:
+            self.write("rust-toolchain.toml", f"[toolchain]\nchannel = {json.dumps(args.toolchain)}\n")
+        _, version = self.run("cargo-version", ["cargo", "--version"])
+        print(version.read_text().strip(), flush=True)
+        self.run("lock", ["cargo", "generate-lockfile", "--offline"])
+        self.run("add", ["git", "add", "-A"])
+        self.run("commit", ["git", "-c", "user.name=Contract", "-c", "user.email=contract@example.com",
+                            "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Fixture"])
+        self.run("dagger-init", [str(args.cli), "init"])
+        self.run("dagger-install", [str(args.cli), "module", "install", "--name", "rust", str(module)])
+        config = self.project / "dagger.toml"
+        with config.open("a") as out:
+            out.write(f"\n[modules.rust.settings]\nimage = {json.dumps(IMAGE)}\nlocked = true\n")
+        _, changes = self.run("install-changes", ["git", "status", "--porcelain"])
+        actual = {line[3:] for line in changes.read_text().splitlines()}
+        if "dagger.toml" not in actual or actual - {"dagger.toml", "dagger.lock"}:
+            raise ContractError(f"Installing the module changed unexpected files: {sorted(actual)}")
+
+    def run(self, label, cmd, *, allow_failure=False, extra_env=None):
+        log = self.logs / f"{label}.log"
+        with log.open("w") as out:
+            result = subprocess.run(cmd, cwd=self.project, env=self.env | (extra_env or {}),
+                                    stdout=out, stderr=subprocess.STDOUT, timeout=180)
+        if not allow_failure and result.returncode != 0:
+            raise RuntimeError(f"{label} exited {result.returncode}\n{log.read_text()[-5000:]}")
+        return result.returncode, log
+
+    def write(self, path, content):
+        file = self.project / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+
+    def workspace(self):
+        self.write("Cargo.toml", '''[workspace]
+members = ["a", "b", "c"]
+resolver = "2"
+
+[package]
+name = "app"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+b = { path = "b", features = ["app-feature"] }
+''')
+        self.write(".gitignore", "/target\n")
+        version = f"// Fixture instance {uuid4()}\n"
+        for name, needs in [("a", ""), ("b", 'a = { path = "../a" }'), ("c", "")]:
+            target = f'[lib]\npath = "src/{name}.rs"\n'
+            features = '\n[features]\napp-feature = []\n' if name == "b" else ""
+            self.write(f"{name}/Cargo.toml",
+                       f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2021"\n{target}\n'
+                       f'[dependencies]\n{needs}\n{features}')
+        self.write("a/src/a.rs", version + "pub fn base() -> u32 { 42 }\n")
+        self.write("b/src/b.rs", version + """
+pub const PRIMARY: bool = option_env!("CARGO_PRIMARY_PACKAGE").is_some();
+pub fn answer() -> u32 { a::base() }
+#[test]
+fn feature_from_selected_app() {
+    if include_str!("../expect-feature.txt").trim() == "off" {
+        assert!(!cfg!(feature = "app-feature"), "cache contract: feature from selected app");
+    }
+}
+""")
+        self.write("b/expect-feature.txt", "allowed\n")
+        self.write("c/src/c.rs", version + """
+/// Returns ten.
+///
+/// ```
+/// assert_eq!(c::ten(), 10);
+/// ```
+pub fn ten() -> u32 { 10 }
+#[test]
+fn unit() { assert_eq!(ten(), 10); }
+""")
+        self.write("c/tests/c_it.rs", "#[test]\nfn integration() { assert_eq!(c::ten(), 10); }\n")
+        self.write("src/main.rs", version + """
+fn main() { println!("{}", b::answer()); }
+#[test]
+fn primary_package() {
+    if include_str!("../expect-dependency.txt").trim() == "dependency" {
+        assert!(!b::PRIMARY, "cache contract: primary package");
+    }
+}
+""")
+        self.write("expect-dependency.txt", "either\n")
+        self.write("tests/launch.rs", """
+#[test]
+fn launches_cargo_binary() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_app")).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"42\n");
+}
+""")
+
+    def compare(self, label, packages=(), failure=None, fallback=False, compare_plan=False):
+        workspace = ["--workspace"] if not packages else [arg for name in packages for arg in ("-p", name)]
+        records = self.logs / f"{label}-commands"
+        env = {"CARGO_TARGET_DIR": str(self.logs / f"{label}-target")}
+        if compare_plan:
+            env.update(native_env(records))
+        native_code, cargo = self.run(label + "-cargo", ["cargo", "test", "--locked", "--offline",
+                                                         "--no-fail-fast", *workspace],
+                                      allow_failure=True, extra_env=env)
+        selectors = [f"--rust-crate={name}" for name in packages]
+        engine_code, dagger = self.run(label + "-dagger",
+                                       [str(self.args.cli), "--progress=plain", "-vvv", "check", "--rust",
+                                        "--check=test", *selectors], allow_failure=True)
+        native_text = cargo.read_text(errors="replace")
+        dagger_text = dagger.read_text(errors="replace")
+        if fallback and ("/w/run.sh" in dagger_text or "cargo test --no-fail-fast" not in dagger_text):
+            raise ContractError(f"{label}: expected one Cargo test command; see {dagger}")
+        if failure:
+            if native_code != 101 or not assertion_failed(native_text, failure):
+                raise RuntimeError(f"{label}: fresh Cargo did not report {failure!r}\n{native_text[-5000:]}")
+            if engine_code != 1 or not assertion_failed(dagger_text, failure):
+                raise ContractError(f"{label}: Dagger missed the Cargo assertion {failure!r}; see {dagger}")
+            print(f"PASS {label}: the same assertion failed", flush=True)
+            return
+        if native_code:
+            raise RuntimeError(f"{label}: fresh Cargo exited {native_code}\n{native_text[-5000:]}")
+        if engine_code:
+            raise ContractError(f"{label}: Dagger exited {engine_code} where Cargo passed\n{dagger_text[-5000:]}")
+        expected = cargo_targets(native_text)
+        if not expected:
+            raise RuntimeError(f"{label}: clean Cargo reported no test targets; see {cargo}")
+        observed = None if fallback else trace_steps(dagger)
+        actual = cargo_targets(dagger_text) if fallback else observed["planned_tests"]
+        if actual != expected:
+            raise ContractError(f"{label}: test coverage differs; missing {sorted(expected - actual)}, "
+                                f"unexpected {sorted(actual - expected)}; see {dagger}")
+        if compare_plan:
+            export = self.export_plan(label, packages)
+            native_graph, dagger_graph = native_inputs(records), plan_inputs(export)
+            if native_graph != dagger_graph:
+                difference = {key: (native_graph.get(key), dagger_graph.get(key))
+                              for key in native_graph.keys() | dagger_graph.keys()
+                              if native_graph.get(key) != dagger_graph.get(key)}
+                raise ContractError(f"{label}: differences between Cargo and Dagger plans {difference}")
+        detail = "whole Cargo command" if fallback else f"completed operations {dict(observed['counts'])}"
+        print(f"PASS {label}: {len(expected)} targets, {detail}", flush=True)
+        return observed
+
+    def export_plan(self, label, packages=()):
+        export = self.logs / f"{label}-dagger-plan"
+        flags = [f"--packages={','.join(packages)}"] if packages else []
+        self.run(label + "-export", [str(self.args.cli), "api", "call", "rust", "contract-plan", *flags,
+                                     "export", f"--path={export}"])
+        return export
+
+
+def assertion_failed(text, message):
+    return "panicked at" in text and message in text
+
+
+def cargo_targets(output):
+    # File names are unique in this small fixture. Cargo owns the list of
+    # actual binaries and doctest invocations. Bare Cargo success is not
+    # evidence that a test ran.
+    package = {"main": "app", "launch": "app", "c_it": "c"}
+    targets = set()
+    for line in output.splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line)
+        if " | " in line:
+            line = line.split(" | ", 1)[1]
+        doc = re.match(r"^\s*Doc-tests (\w+)$", line)
+        target = re.match(r"^\s*Running (?:unittests )?(\S+\.rs) \(", line)
+        if doc:
+            targets.add((doc[1], f"{doc[1]}-doctest"))
+        elif target:
+            name = Path(target[1]).stem
+            owner = package.get(name, name)
+            targets.add((owner, owner if name == "main" else name))
+    return targets
+
+
+def copy_module(source, destination):
+    destination.mkdir()
+    for name in ("main.dang", "dagger-module.toml"):
+        shutil.copyfile(source / name, destination / name)
+    shutil.copytree(source / "compiler", destination / "compiler")
+
+
+def broken_module(source, destination, path, old, new):
+    copy_module(source, destination)
+    edit = destination / path
+    content = edit.read_text()
+    assert content.count(old) == 1, f"The deliberate fault no longer matches {edit}"
+    edit.write_text(content.replace(old, new))
+
+
+def compare_switch(contract, compare_plan=False):
+    contract.compare("warm-workspace", compare_plan=compare_plan)
+    narrowed = contract.compare("first-selection-c", ("c",), compare_plan=compare_plan)
+    # The first narrow plan sees the same compiler and runtime inputs for c.
+    if narrowed["compiled"] or narrowed["tested"]:
+        raise ContractError(f"The first package selection ran extra work: {narrowed['counts']}")
+
+
+def verify_fault(args, root, name, module, expected):
+    try:
+        contract = Contract(args, root, module)
+        if name == "missing-primary":
+            contract.write("expect-dependency.txt", "dependency\n")
+            contract.compare("workspace-primary", failure="cache contract: primary package")
+        elif name == "scope-in-key":
+            compare_switch(contract)
+        else:
+            contract.compare("c-doctest", ("c",))
+    except ContractError as error:
+        if expected not in str(error):
+            raise
+        print(f"PASS deliberate {name}: {error}", flush=True)
+        return
+    raise AssertionError(f"The contract accepted the deliberately broken module {name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", required=True, type=Path)
+    parser.add_argument("--engine", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--mutations", action="store_true")
+    parser.add_argument("--toolchain", help="rustup toolchain to exercise in both tools")
+    parser.add_argument("--expect", choices=("replay", "cargo", "auto"), default="replay")
+    args = parser.parse_args()
+    args.cli = args.cli.resolve()
+    module = Path(__file__).resolve().parents[1]
+    args.output = args.output.resolve()
+    args.output.mkdir(parents=True)
+    inspected = args.output / "inspected-module"
+    copy_module(module, inspected)
+    main_file = inspected / "main.dang"
+    definition = "type Rust {"
+    debug = '''
+  pub contractPlan(ws: Workspace!, packages: [String!]! = []): Directory! {
+    planLayer(projectSource(ws), "test", packages).directory("/rec/actions")
+  }
+'''
+    main_file.write_text(main_file.read_text().replace(definition, definition + debug, 1))
+    contract = Contract(args, args.output, inspected)
+    if args.toolchain or args.expect != "replay":
+        plan = contract.export_plan("check-layout")
+        supported = json.loads((plan / "plan.json").read_text())["supported"]
+        mode = "replay" if supported else "cargo"
+        print(f"Cargo execution path: {mode}", flush=True)
+        if args.expect not in (mode, "auto"):
+            raise ContractError(f"Expected {args.expect} and got {mode}")
+        if not supported:
+            contract.compare("workspace", fallback=True)
+            contract.write("expect-dependency.txt", "dependency\n")
+            contract.compare("app-dependency", ("app",), fallback=True)
+            contract.compare("workspace-primary", failure="cache contract: primary package", fallback=True)
+            contract.write("expect-dependency.txt", "either\n")
+            contract.write("b/expect-feature.txt", "off\n")
+            contract.compare("b-alone", ("b",), fallback=True)
+            contract.compare("b-with-app", ("b", "app"), failure="cache contract: feature from selected app", fallback=True)
+            return
+    compare_switch(contract, compare_plan=True)
+
+    contract.write("README.md", "This workspace has no build scripts.\n")
+    readme = contract.compare("c-after-readme-edit", ("c",))
+    if readme["layers"] or readme["compiled"] or readme["tested"]:
+        raise ContractError(f"A README invalidated unrelated planning or work: {readme}")
+
+    contract.write("expect-dependency.txt", "dependency\n")
+    contract.compare("workspace-primary", failure="cache contract: primary package")
+    contract.compare("app-dependency", ("app",), compare_plan=True)
+    source = contract.project / "c/src/c.rs"
+    source.write_text(source.read_text() + "// Edit an unselected member.\n")
+    unrelated = contract.compare("app-after-unrelated-edit", ("app",))
+    if unrelated["compiled"] or unrelated["tested"]:
+        raise ContractError(f"An edit to unselected c invalidated app: {unrelated}")
+    contract.write("expect-dependency.txt", "either\n")
+    contract.write("b/expect-feature.txt", "off\n")
+    contract.compare("b-alone", ("b",))
+    contract.compare("b-with-app", ("b", "app"), failure="cache contract: feature from selected app")
+    with (contract.project / "dagger.toml").open("a") as config:
+        config.write("perCrate = false\n")
+    contract.compare("fallback-b-alone", ("b",), fallback=True)
+    contract.compare("fallback-b-with-app", ("b", "app"), failure="cache contract: feature from selected app", fallback=True)
+
+    if args.mutations:
+        with tempfile.TemporaryDirectory(prefix="rust-contract-mutations-") as scratch:
+            root = Path(scratch)
+            no_env = root / "no-primary"
+            broken_module(module, no_env, "compiler/scripts/record.sh", "CARGO_MAKEFLAGS|MAKEFLAGS",
+                          "CARGO_PRIMARY_PACKAGE|CARGO_MAKEFLAGS|MAKEFLAGS")
+            verify_fault(args, args.output / "missing-primary", "missing-primary", no_env,
+                         "Dagger missed the Cargo assertion")
+            no_doc = root / "no-doctest"
+            broken_module(module, no_doc, "compiler/main.dang",
+                          '(u.kind == "test" or u.kind == "doctest")', 'u.kind == "test"')
+            verify_fault(args, args.output / "missing-doctest", "missing-doctest", no_doc,
+                         "test coverage differs; missing [('c', 'c-doctest')]")
+            wide = root / "scope-in-key"
+            mount = "base.withMountedFile(path, built.file(script).sync(keyByContent: true))"
+            broken_module(module, wide, "compiler/main.dang", mount,
+                          mount + '.withMountedFile("/view/selection", built.file("/rec/actions/plan.json"))')
+            verify_fault(args, args.output / "scope-in-key", "scope-in-key", wide,
+                         "The first package selection ran extra work")
+
+
+if __name__ == "__main__":
+    main()

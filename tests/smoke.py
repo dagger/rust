@@ -434,9 +434,8 @@ fn prints_the_answer() {
         git("checkout", "--quiet", ".")
         (project / "lib/src/build_input.rs").unlink()
 
-        # A build script that depends on a workspace crate cannot be planned
-        # over stub sources. The module notices that planning failed and runs
-        # one Cargo command per action instead.
+        # A build script that depends on a workspace crate needs that
+        # prerequisite's real Rust sources during planning.
         write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app", "buildhelp"]\nresolver = "2"\n')
         write("buildhelp/Cargo.toml", '[package]\nname = "smoke-buildhelp"\nversion = "0.1.0"\nedition = "2021"\n')
         write("buildhelp/src/lib.rs", "pub fn answer() -> u32 {\n    40\n}\n")
@@ -456,6 +455,26 @@ fn prints_the_answer() {
         git("clean", "--quiet", "-fd", "buildhelp")
         built("development-after-fourth-reset", "dev-artifacts", 42)
 
+        write("app/tests/temporary.rs", '''#[test]
+fn cargo_creates_the_target_tmpdir() {
+    let temp = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::write(temp.join("fixture"), "present").unwrap();
+}
+''')
+        check("test-target-temporary-directory", "test")
+        (project / "app/tests/temporary.rs").unlink()
+
+        write(".cargo/config.toml", '[target."cfg(all())"]\nrunner = ["env", "CUSTOM_RUNNER=works"]\n')
+        write("app/src/main.rs", APP + '''
+#[test]
+fn uses_cargo_runner() {
+    assert_eq!(std::env::var("CUSTOM_RUNNER").as_deref(), Ok("works"));
+}
+''')
+        check("custom-cargo-runner", "test")
+        (project / ".cargo/config.toml").unlink()
+        git("checkout", "--quiet", ".")
+
         # Cargo < 1.91 has no per-unit output directories; the module runs one
         # Cargo command per action instead.
         write("rust-toolchain.toml", '[toolchain]\nchannel = "1.90.0"\n')
@@ -466,7 +485,8 @@ fn prints_the_answer() {
         # The same single-command mode, chosen by setting.
         configure("locked = true", "perCrate = false")
         check("whole-workspace-tests", "test")
-        built("whole-workspace-artifacts", "artifacts", 42)
+        fallback = built("whole-workspace-artifacts", "artifacts", 42)
+        assert not list(fallback.rglob(".cargo*lock")), "Cargo lock bookkeeping escaped into the artifacts"
         write("app/src/main.rs", APP.replace("value(), 40", "value(), 41"))
         check("whole-workspace-failing-test", "test", False)
         write("app/src/main.rs", APP)

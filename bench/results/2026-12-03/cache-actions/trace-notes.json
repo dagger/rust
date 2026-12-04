@@ -1,0 +1,31 @@
+{
+  "selection-pilot": {
+    "candidate_seconds": 31.22,
+    "baseline_seconds": 18.5,
+    "candidate_seconds_in_bootstrap": 15.1,
+    "candidate_bootstrap_io_pressure_seconds": 4.255435,
+    "baseline_dependency_preparation_seconds": 6.2,
+    "candidate_prepare_tests_seconds": 9.0,
+    "baseline_prepare_tests_seconds": 9.3,
+    "candidate_integration_test_seconds": 1.0,
+    "baseline_integration_test_seconds": 1.3,
+    "candidate_registry_downloaded_again": true,
+    "shared_host": "Other Dagger checks were active during part of this round."
+  },
+  "content-selection": {
+    "candidate_seconds": 12.63,
+    "baseline_seconds": 15.98,
+    "cargo_seconds": 0.94,
+    "candidate_prepare_tests_seconds": 8.4,
+    "cargo_reported_compile_preparation_seconds": 0.03,
+    "cargo_reported_integration_test_seconds": 0.89,
+    "cargo_reported_compilation": false,
+    "candidate_planning_python_seconds": {
+      "bootstrap_config": 0.054,
+      "bootstrap_graph": 0.054,
+      "partial_projection": 0.057,
+      "full_projection": 0.449
+    },
+    "candidate_cargo_downloads_during_switch": false
+  }
+}

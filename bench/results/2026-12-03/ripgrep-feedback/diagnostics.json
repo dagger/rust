@@ -1,0 +1,557 @@
+{
+  "units": "Wall seconds since CLI start. Parallel spans overlap.",
+  "rounds": [
+    {
+      "round": 0,
+      "scenario": "after commit",
+      "tool": "dagger dev-artifacts",
+      "steps": {
+        "check out HEAD": {
+          "execs": 1,
+          "first_start": 0.277,
+          "last_end": 0.308
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 0.396,
+          "last_end": 0.427
+        },
+        "compile tolerant": {
+          "execs": 1,
+          "first_start": 0.491,
+          "last_end": 2.669
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.691,
+          "last_end": 2.716
+        }
+      }
+    },
+    {
+      "round": 0,
+      "scenario": "after commit",
+      "tool": "dagger artifacts",
+      "steps": {}
+    },
+    {
+      "round": 0,
+      "scenario": "switch to one package",
+      "tool": "dagger check test",
+      "steps": {
+        "cargo test --no-run --locked --package ripgrep": {
+          "execs": 1,
+          "first_start": 0.241,
+          "last_end": 6.313
+        },
+        "plan partial": {
+          "execs": 1,
+          "first_start": 6.333,
+          "last_end": 6.563
+        },
+        "plan full": {
+          "execs": 1,
+          "first_start": 6.575,
+          "last_end": 7.171
+        },
+        "unpack plan": {
+          "execs": 1,
+          "first_start": 7.263,
+          "last_end": 7.283
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 7.3,
+          "last_end": 7.329
+        },
+        "compile tolerant": {
+          "execs": 11,
+          "first_start": 7.394,
+          "last_end": 13.992
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 14.035,
+          "last_end": 14.061
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 14.24,
+          "last_end": 15.179
+        }
+      }
+    },
+    {
+      "round": 0,
+      "scenario": "same package again",
+      "tool": "dagger check test",
+      "steps": {}
+    },
+    {
+      "round": 0,
+      "scenario": "failing assertion",
+      "tool": "dagger check test",
+      "steps": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.273,
+          "last_end": 0.893
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.133,
+          "last_end": 2.363
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.398,
+          "last_end": 2.422
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.591,
+          "last_end": 2.656
+        }
+      }
+    },
+    {
+      "round": 0,
+      "scenario": "repaired assertion",
+      "tool": "dagger check test",
+      "steps": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.368,
+          "last_end": 0.963
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.164,
+          "last_end": 4.622
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 4.659,
+          "last_end": 4.693
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 4.865,
+          "last_end": 5.806
+        }
+      }
+    },
+    {
+      "round": 0,
+      "scenario": "after commit",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 0
+    },
+    {
+      "round": 0,
+      "scenario": "switch to one package",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 2
+    },
+    {
+      "round": 0,
+      "scenario": "same package again",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 2
+    },
+    {
+      "round": 0,
+      "scenario": "failing assertion",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.69,
+      "compiled_packages": [
+        "ripgrep"
+      ],
+      "test_programs_started": 1
+    },
+    {
+      "round": 0,
+      "scenario": "repaired assertion",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.61,
+      "compiled_packages": [
+        "ripgrep"
+      ],
+      "test_programs_started": 2
+    },
+    {
+      "round": 1,
+      "scenario": "after commit",
+      "tool": "dagger dev-artifacts",
+      "steps": {
+        "check out HEAD": {
+          "execs": 1,
+          "first_start": 0.286,
+          "last_end": 0.317
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 0.405,
+          "last_end": 0.435
+        },
+        "compile tolerant": {
+          "execs": 1,
+          "first_start": 0.501,
+          "last_end": 2.692
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.713,
+          "last_end": 2.737
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "after commit",
+      "tool": "dagger artifacts",
+      "steps": {}
+    },
+    {
+      "round": 1,
+      "scenario": "switch to one package",
+      "tool": "dagger check test",
+      "steps": {
+        "cargo test --no-run --locked --package ripgrep": {
+          "execs": 1,
+          "first_start": 0.268,
+          "last_end": 6.367
+        },
+        "plan partial": {
+          "execs": 1,
+          "first_start": 6.384,
+          "last_end": 6.61
+        },
+        "plan full": {
+          "execs": 1,
+          "first_start": 6.622,
+          "last_end": 7.249
+        },
+        "unpack plan": {
+          "execs": 1,
+          "first_start": 7.343,
+          "last_end": 7.363
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 7.379,
+          "last_end": 7.407
+        },
+        "compile tolerant": {
+          "execs": 11,
+          "first_start": 7.464,
+          "last_end": 14.037
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 14.101,
+          "last_end": 14.125
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 14.307,
+          "last_end": 15.253
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "same package again",
+      "tool": "dagger check test",
+      "steps": {}
+    },
+    {
+      "round": 1,
+      "scenario": "failing assertion",
+      "tool": "dagger check test",
+      "steps": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.305,
+          "last_end": 0.905
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.105,
+          "last_end": 2.19
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.219,
+          "last_end": 2.244
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.411,
+          "last_end": 2.473
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "repaired assertion",
+      "tool": "dagger check test",
+      "steps": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.274,
+          "last_end": 0.871
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.081,
+          "last_end": 2.192
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.237,
+          "last_end": 2.262
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.426,
+          "last_end": 3.379
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "after commit",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 0
+    },
+    {
+      "round": 1,
+      "scenario": "switch to one package",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 2
+    },
+    {
+      "round": 1,
+      "scenario": "same package again",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 2
+    },
+    {
+      "round": 1,
+      "scenario": "failing assertion",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.65,
+      "compiled_packages": [
+        "ripgrep"
+      ],
+      "test_programs_started": 1
+    },
+    {
+      "round": 1,
+      "scenario": "repaired assertion",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.67,
+      "compiled_packages": [
+        "ripgrep"
+      ],
+      "test_programs_started": 2
+    },
+    {
+      "round": 2,
+      "scenario": "after commit",
+      "tool": "dagger dev-artifacts",
+      "steps": {
+        "check out HEAD": {
+          "execs": 1,
+          "first_start": 0.284,
+          "last_end": 0.316
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 0.408,
+          "last_end": 0.438
+        },
+        "compile tolerant": {
+          "execs": 1,
+          "first_start": 0.504,
+          "last_end": 2.691
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.713,
+          "last_end": 2.737
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "after commit",
+      "tool": "dagger artifacts",
+      "steps": {}
+    },
+    {
+      "round": 2,
+      "scenario": "switch to one package",
+      "tool": "dagger check test",
+      "steps": {
+        "cargo test --no-run --locked --package ripgrep": {
+          "execs": 1,
+          "first_start": 0.252,
+          "last_end": 7.154
+        },
+        "plan partial": {
+          "execs": 1,
+          "first_start": 7.173,
+          "last_end": 7.434
+        },
+        "plan full": {
+          "execs": 1,
+          "first_start": 7.446,
+          "last_end": 8.032
+        },
+        "unpack plan": {
+          "execs": 1,
+          "first_start": 8.124,
+          "last_end": 8.144
+        },
+        "pack source for HEAD": {
+          "execs": 1,
+          "first_start": 8.161,
+          "last_end": 8.189
+        },
+        "compile tolerant": {
+          "execs": 11,
+          "first_start": 8.249,
+          "last_end": 15.004
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 15.046,
+          "last_end": 15.072
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 15.252,
+          "last_end": 16.202
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "same package again",
+      "tool": "dagger check test",
+      "steps": {}
+    },
+    {
+      "round": 2,
+      "scenario": "failing assertion",
+      "tool": "dagger check test",
+      "steps": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.303,
+          "last_end": 0.895
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.099,
+          "last_end": 2.19
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.218,
+          "last_end": 2.244
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.407,
+          "last_end": 2.468
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "repaired assertion",
+      "tool": "dagger check test",
+      "steps": {
+        "plan full": {
+          "execs": 1,
+          "first_start": 0.312,
+          "last_end": 0.972
+        },
+        "compile strict": {
+          "execs": 3,
+          "first_start": 1.209,
+          "last_end": 2.292
+        },
+        "sh /w/report.sh 0": {
+          "execs": 1,
+          "first_start": 2.321,
+          "last_end": 2.346
+        },
+        "test executable or doctests": {
+          "execs": 2,
+          "first_start": 2.513,
+          "last_end": 3.452
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "after commit",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 0
+    },
+    {
+      "round": 2,
+      "scenario": "switch to one package",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 2
+    },
+    {
+      "round": 2,
+      "scenario": "same package again",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.03,
+      "compiled_packages": [],
+      "test_programs_started": 2
+    },
+    {
+      "round": 2,
+      "scenario": "failing assertion",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.65,
+      "compiled_packages": [
+        "ripgrep"
+      ],
+      "test_programs_started": 1
+    },
+    {
+      "round": 2,
+      "scenario": "repaired assertion",
+      "tool": "cargo incremental",
+      "preparing_tests_seconds": 0.59,
+      "compiled_packages": [
+        "ripgrep"
+      ],
+      "test_programs_started": 2
+    }
+  ]
+}

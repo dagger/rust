@@ -34,12 +34,15 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
 import sys
 import tarfile
 import time
+
+from command import run_logged
 
 IMAGE = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
 ENGINE = "registry.dagger.io/engine:v1.0.0-beta.31"
@@ -91,6 +94,10 @@ parser.add_argument("--only", nargs="+", choices=sorted(PROJECTS))
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--history", choices=sorted(HISTORIES),
                   help="replay consecutive upstream commits with the project's own Rust toolchain")
+mode.add_argument("--cold-action", choices=["build", "test", "check", "clippy", "fmt"],
+                  help="start this one command with empty compilation caches")
+mode.add_argument("--build-edits", action="store_true",
+                  help="run only builds, source and README edits, and the commit")
 parser.add_argument("--actions", nargs="+", choices=["fmt", "test", "build", "clippy", "check"],
                     help="history checks to time, in order (default: fmt, test); test selects the feature's package")
 parser.add_argument("--test-packages", nargs="+", help="select these packages together in a history test run")
@@ -99,18 +106,28 @@ mode.add_argument("--test-preparation", action="store_true",
                   help="time workspace tests from empty caches and after an edit, then one package after another edit")
 mode.add_argument("--ci-tests", action="store_true",
                   help="measure only workspace tests after edits to a tested base commit")
-parser.add_argument("--compare-module", type=Path, help="run the same test edits on a second engine with this module")
+mode.add_argument("--feedback", action="store_true",
+                  help="isolate the cost of a commit, a package selection and a failed test")
+parser.add_argument("--focus", choices=["selection", "assertion", "commit"],
+                    help="run just this feedback scenario")
+variants = parser.add_mutually_exclusive_group()
+variants.add_argument("--compare-module", type=Path, help="run the same workload on a second engine with this module")
+variants.add_argument("--compare-fallback", action="store_true",
+                      help="also run Dagger with perCrate=false on a second engine")
 parser.add_argument("--package-edits", type=int, default=1, help="number of consecutive single-package edits to time")
 mode.add_argument("--globset-loop", action="store_true",
                     help="time a regression and repair in ripgrep's glob matcher, at three check scopes")
 parser.add_argument("--globset-package-only", action="store_true", help="limit the globset loop to the selected package")
 args = parser.parse_args()
+if args.trace_dagger:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+    from trace_steps import trace_steps
 if (args.actions or args.test_packages) and not args.history:
     parser.error("--actions and --test-packages require --history")
 if args.test_packages and any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", p) for p in args.test_packages):
     parser.error("--test-packages takes Cargo package names")
-if args.compare_module and not (args.test_preparation or args.globset_loop):
-    parser.error("--compare-module requires --test-preparation or --globset-loop")
+if (args.focus or args.compare_fallback) and not args.feedback:
+    parser.error("--focus and --compare-fallback require --feedback")
 if args.package_edits != 1 and not args.test_preparation:
     parser.error("--package-edits requires --test-preparation")
 if args.package_edits < 1:
@@ -127,6 +144,10 @@ if args.globset_loop:
     if args.only and args.only != ["ripgrep"]:
         parser.error("--globset-loop uses the pinned ripgrep repository")
     args.only = ["ripgrep"]
+if args.feedback:
+    args.only = args.only or ["ripgrep"]
+    if args.focus != "commit" and any(not PROJECTS[p][-1] for p in args.only):
+        parser.error("this feedback workload needs a project whose tests pass on the benchmark runner")
 if (args.test_preparation or args.ci_tests) and any(not PROJECTS[p][-1] for p in (args.only or PROJECTS)):
     parser.error("this test workload needs --only with projects that support a passing test run")
 args.cli = args.cli.resolve()
@@ -156,7 +177,9 @@ def snapshot(path, name):
 
 module = snapshot(args.module, "module")
 comparison = snapshot(args.compare_module, "comparison") if args.compare_module else None
+second_engine = comparison is not None or args.compare_fallback
 rows = []
+lock_hashes = {}
 
 
 def sh(*command, **kw):
@@ -205,10 +228,11 @@ def history_base(source, name):
     return clone, trees
 
 
-def record(round_no, project, scenario, tool, seconds, exit_code, ok):
+def record(round_no, project, scenario, tool, timing, ok, **evidence):
     rows.append({"round": round_no, "project": project, "scenario": scenario, "tool": tool,
-                 "seconds": seconds, "exit_code": exit_code, "ok": ok})
+                 **timing, "ok": ok, **evidence})
     (args.output / "observations.json").write_text(json.dumps(rows, indent=2) + "\n")
+    seconds = timing["seconds"]
     print(f"{round_no} {project:8} {scenario:26} {tool:22} {seconds:7.2f}s{'' if ok else '  FAILED'}", flush=True)
 
 
@@ -272,47 +296,58 @@ for round_no in range(args.rounds):
             git(source, "fetch", "--quiet", "--depth", "1", str(checkout(name).resolve()), PROJECTS[name][1])
             git(source, "checkout", "--quiet", "--detach", "FETCH_HEAD")
         locked = (source / "Cargo.lock").exists()
-        def use_module(path):
+        def use_module(path, fallback=False):
             (source / "dagger.toml").write_text(
                 f"[modules.rust]\nsource = {json.dumps(str(path))}\n"
-                f"[modules.rust.settings]\nimage = {json.dumps(IMAGE)}\n" + ("locked = true\n" if locked else ""))
+                f"[modules.rust.settings]\nimage = {json.dumps(IMAGE)}\n"
+                + ("locked = true\n" if locked else "") + ("perCrate = false\n" if fallback else ""))
 
         use_module(module)
         flags = "--workspace" + (" --locked" if locked else "")
         engine, cargo = f"rust-suite-{os.getpid()}-{tag}", f"rust-suite-cargo-{os.getpid()}-{tag}"
         env = dict(base_env, XDG_CONFIG_HOME=str(work / "client-config"))
-        engines = [engine, engine + "-comparison"] if comparison else [engine]
-        clients = [env, dict(env, XDG_CONFIG_HOME=str(work / "comparison-config"))] if comparison else [env]
+        engines = [engine, engine + "-comparison"] if second_engine else [engine]
+        clients = [env, dict(env, XDG_CONFIG_HOME=str(work / "comparison-config"))] if second_engine else [env]
         counter = [0]
+        order = count(round_no)
 
-        def dagger(scenario, tool, *command, formatting=False, failure=None, client=None):
+        def dagger_command(scenario, tool, *command, formatting=False, failure=None, client=None):
             path = work / f"{len(rows):03}.log"
             trace_flags = ["--progress=plain", "-vvv"] if args.trace_dagger else []
             wall_start = time.time()
-            started = time.monotonic()
-            with path.open("w") as log:
-                try:
-                    code = subprocess.run([str(args.cli), *command, *trace_flags], cwd=source, env=client or env, stdout=log,
-                                          stderr=subprocess.STDOUT, timeout=args.timeout).returncode
-                except subprocess.TimeoutExpired:
-                    print(f"Benchmark timeout after {args.timeout} s", file=log)
-                    code = 124
-            elapsed = time.monotonic() - started
+            timing = run_logged([str(args.cli), *trace_flags, *command], path, cwd=source, env=client or env,
+                                timeout=args.timeout, diagnostic=failure)
             with (work / "windows.jsonl").open("a") as windows:
                 print(json.dumps({"log": path.name, "scenario": scenario, "tool": tool,
                                   "start": wall_start, "end": time.time()}), file=windows)
-            record(round_no, name, scenario, tool, elapsed, code, completed(code, path, formatting, failure, 1))
+            evidence = {}
+            if args.trace_dagger:
+                evidence["runs"] = dict(trace_steps(path, require_steps=False)["counts"])
+            record(round_no, name, scenario, tool, timing,
+                   completed(timing["exit_code"], path, formatting, failure, 1), **evidence)
+
+        def measure(scenario, tool, *command, failure=None, formatting=False):
+            variants = [(module, env, tool, False)]
+            if second_engine:
+                label = "dagger fallback" if args.compare_fallback else "baseline"
+                variants.append((comparison or module, clients[1], tool.replace("dagger", label, 1), args.compare_fallback))
+            if next(order) % 2:
+                variants.reverse()
+            for path, client, label, fallback in variants:
+                use_module(path, fallback)
+                dagger_command(scenario, label, *command, failure=failure, formatting=formatting, client=client)
 
         def native(scenario, tool, incremental, command, selection=None, formatting=False, failure=None):
-            script = (f"cd /src && start=$(date +%s%N); CARGO_INCREMENTAL={incremental} CARGO_TARGET_DIR=/t{incremental} "
-                      f"timeout -k 10 {args.timeout} cargo {command} {selection or flags} > /tmp/log 2>&1; "
-                      'code=$?; echo $(( $(date +%s%N) - start )) $code')
-            elapsed, code = sh("docker", "exec", cargo, "sh", "-c", script).split()
+            diagnostic = ["--diagnostic", failure] if failure else []
+            timing = json.loads(sh("docker", "exec", "-w", "/src", "-e", f"CARGO_INCREMENTAL={incremental}",
+                                   "-e", f"CARGO_TARGET_DIR=/t{incremental}", cargo,
+                                   "python3", "/tmp/bench-command.py", "--log", "/tmp/log", "--timeout", str(args.timeout),
+                                   *diagnostic, "--", "cargo", *shlex.split(command), *shlex.split(selection or flags)))
             path = work / f"{len(rows):03}.log"
             with path.open("wb") as log:
                 subprocess.run(["docker", "exec", cargo, "cat", "/tmp/log"], stdout=log, check=True)
-            record(round_no, name, scenario, tool, int(elapsed) / 1e9, int(code),
-                   completed(int(code), path, formatting, failure, 101))
+            record(round_no, name, scenario, tool, timing,
+                   completed(timing["exit_code"], path, formatting, failure, 101))
 
         def set_source(relative, content):
             (source / relative).write_bytes(content)
@@ -335,16 +370,13 @@ for round_no in range(args.rounds):
             members = [arg for package in metadata["packages"] for arg in ("-p", package["name"])]
             sh("docker", "exec", cargo, "sh", "-c",
                f"cd /src && CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/t0 cargo test --no-run {flags}")
-            log = work / "ci-prime.log"
-            with log.open("w") as output:
-                subprocess.run([str(args.cli), *check], cwd=source, env=env, stdout=output,
-                               stderr=subprocess.STDOUT, check=True, timeout=3600)
+            measure("ci: tested base", "dagger check test", *check)
 
             for scenario, changed in [("ci: top crate changed", top), ("ci: inner crate changed", internal)]:
                 if changed is None:
                     continue
                 edit(changed)
-                dagger(scenario, "dagger check test", *check)
+                measure(scenario, "dagger check test", *check)
                 sh("docker", "exec", "-w", "/src", "-e", "CARGO_TARGET_DIR=/t0", cargo, "cargo", "clean", *members)
                 native(scenario, "cargo, dependencies cached", 0, "test")
                 git(source, "restore", "--", changed)
@@ -352,8 +384,22 @@ for round_no in range(args.rounds):
 
         try:
             sh("docker", "run", "--detach", "--name", cargo, IMAGE, "sleep", "infinity")
+            sh("docker", "cp", str(Path(__file__).with_name("command.py").resolve()), f"{cargo}:/tmp/bench-command.py")
             sh("docker", "cp", f"{source}/.", f"{cargo}:/src")
             sh("docker", "exec", cargo, "rm", "-rf", "/src/.git", "/src/dagger.toml")
+            if not locked and not args.history:
+                # Resolve once so each timed tool sees the same versions.
+                # Keep the resolver's registry cache outside the timed Cargo home.
+                sh("docker", "exec", "-w", "/src", "-e", "CARGO_HOME=/tmp/resolution",
+                   cargo, "cargo", "generate-lockfile")
+                sh("docker", "cp", f"{cargo}:/src/Cargo.lock", str(source / "Cargo.lock"))
+                git(source, "add", "-f", "Cargo.lock")
+                git(source, "commit", "--quiet", "-m", "Pin benchmark dependencies")
+                locked = True
+                flags += " --locked"
+                use_module(module)
+            if locked:
+                lock_hashes[tag] = hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest()
             # The toolchain image is pulled outside timing.
             prime = work / "prime"
             prime.mkdir()
@@ -372,6 +418,23 @@ for round_no in range(args.rounds):
                     time.sleep(1)
                 else:
                     raise RuntimeError(f"{tag}: could not prime the Rust image on the engine")
+
+            if args.cold_action:
+                kind = args.cold_action
+                scenario = f"cold: {kind}"
+                format_check = kind == "fmt"
+                selection = "--all -- --check" if format_check else flags
+                if kind == "test" and name == "tokio":
+                    command = ["check", "--rust", "--rust-crate=tokio-stream"]
+                    selection = "--package tokio-stream" + (" --locked" if locked else "")
+                else:
+                    command = ["check", "--rust", f"--check={kind}"]
+                if kind == "build":
+                    command = ["api", "call", "rust", "artifacts", "sync"]
+                measure(scenario, f"dagger check {kind}", *command, formatting=format_check)
+                native(scenario, "cargo incremental" if kind != "build" else "cargo",
+                       int(kind != "build"), kind, selection, formatting=format_check)
+                continue
 
             if args.history:
                 _, _, defaults, revisions = HISTORIES[name]
@@ -395,9 +458,10 @@ for round_no in range(args.rounds):
                         if kind == "test" and packages:
                             check_flags = [f"--rust-crate={p}" for p in packages]
                             cargo_args = " ".join(f"--package {p}" for p in packages) + (" --locked" if locked else "")
-                        dagger(scenario, "dagger check " + kind, "check", "--rust", *check_flags, formatting=kind == "fmt")
+                        start = len(rows)
+                        measure(scenario, "dagger check " + kind, "check", "--rust", *check_flags, formatting=kind == "fmt")
                         native(scenario, "cargo incremental", 1, kind, cargo_args, formatting=kind == "fmt")
-                        if index == 0 and any(not row["ok"] for row in rows[-2:]):
+                        if index == 0 and any(not row["ok"] for row in rows[start:]):
                             actions.remove(kind)
                             print(f"Skipping later {kind} timings: the base has no valid comparison.", flush=True)
                     if index:
@@ -405,18 +469,6 @@ for round_no in range(args.rounds):
                 continue
 
             if args.globset_loop:
-                order = count(round_no)
-
-                def measure(scenario, tool, *command, failure=None):
-                    variants = [(module, env, tool)]
-                    if comparison:
-                        variants.append((comparison, clients[1], tool.replace("dagger", "comparison", 1)))
-                    if next(order) % 2:
-                        variants.reverse()
-                    for path, client, label in variants:
-                        use_module(path)
-                        dagger(scenario, label, *command, failure=failure, client=client)
-
                 globset_loop(source, set_source, measure, native)
                 continue
 
@@ -425,66 +477,111 @@ for round_no in range(args.rounds):
                 continue
 
             if args.test_preparation:
-                variants = [(module, env, "dagger check test")]
-                if comparison:
-                    variants.append((comparison, clients[1], "comparison check test"))
                 for step in range(2 + args.package_edits):
                     if step:
                         edit(top)
                     scenario = ["tests: empty cache", "tests: after top edit"][step] if step < 2 else "tests: one package"
                     flag = "--check=test" if step < 2 else f"--rust-crate={tests}"
                     cargo_args = flags if step < 2 else f"--package {tests}" + (" --locked" if locked else "")
-                    for path, client, label in (reversed(variants) if (step + round_no) % 2 else variants):
-                        use_module(path)
-                        dagger(scenario, label, "check", "--rust", flag, client=client)
+                    measure(scenario, "dagger check test", "check", "--rust", flag)
                     native(scenario, "cargo incremental", 1, "test", cargo_args)
                 continue
 
             regular = ["api", "call", "rust", "artifacts", "sync"]
             development = ["api", "call", "rust", "dev-artifacts", "sync"]
 
-            dagger("first build", "dagger artifacts", *regular)
+            if args.feedback:
+                workspace_tests = ["check", "--rust", "--check=test"]
+                package_tests = ["check", "--rust", f"--rust-crate={tests}"]
+                package_flags = f"--package {tests}" + (" --locked" if locked else "")
+                if args.focus in (None, "commit"):
+                    measure("warm build", "dagger artifacts", *regular)
+                    measure("warm build", "dagger dev-artifacts", *development)
+                    native("warm build", "cargo incremental", 1, "build")
+                    edit(top)
+                    measure("before commit", "dagger dev-artifacts", *development)
+                    measure("before commit", "dagger artifacts", *regular)
+                    native("before commit", "cargo incremental", 1, "build")
+                    commit("record the same tree")
+                    measure("after commit", "dagger dev-artifacts", *development)
+                    measure("after commit", "dagger artifacts", *regular)
+                    native("after commit", "cargo incremental", 1, "build")
+                if args.focus == "commit":
+                    continue
+                if args.focus in (None, "selection"):
+                    measure("warm workspace tests", "dagger check test", *workspace_tests)
+                    native("warm workspace tests", "cargo incremental", 1, "test")
+                    # No edit or commit between the workspace run and the switch.
+                    measure("switch to one package", "dagger check test", *package_tests)
+                    native("switch to one package", "cargo incremental", 1, "test", package_flags)
+                    measure("same package again", "dagger check test", *package_tests)
+                    native("same package again", "cargo incremental", 1, "test", package_flags)
+                if args.focus == "selection":
+                    continue
+                if args.focus == "assertion":
+                    measure("warm package tests", "dagger check test", *package_tests)
+                    native("warm package tests", "cargo incremental", 1, "test", package_flags)
+
+                original = (source / top).read_bytes()
+                for scenario, expected in [("failing assertion", 18), ("repaired assertion", 17)]:
+                    test = (f'\n#[test]\nfn bench_feedback() {{\n'
+                            f'    assert_eq!(17, {expected}, "dagger feedback probe");\n}}\n')
+                    set_source(top, original + test.encode())
+                    failure = "dagger feedback probe" if expected != 17 else None
+                    def dagger_test():
+                        measure(scenario, "dagger check test", *package_tests, failure=failure)
+
+                    def cargo_test():
+                        native(scenario, "cargo incremental", 1, "test", package_flags, failure=failure)
+
+                    for run_test in ([dagger_test, cargo_test] if round_no % 2 == 0 else [cargo_test, dagger_test]):
+                        run_test()
+                continue
+
+            measure("first build", "dagger artifacts", *regular)
             native("first build", "cargo", 0, "build")
             native("first build", "cargo incremental", 1, "build")
-            dagger("no change", "dagger artifacts", *regular)
+            measure("no change", "dagger artifacts", *regular)
             native("no change", "cargo", 0, "build")
-            dagger("first build at HEAD", "dagger dev-artifacts", *development)
-            dagger("no change", "dagger dev-artifacts", *development)
+            measure("first build at HEAD", "dagger dev-artifacts", *development)
+            measure("no change", "dagger dev-artifacts", *development)
             native("no change", "cargo incremental", 1, "build")
 
             edit(top)
-            dagger("edit: top crate", "dagger artifacts", *regular)
-            dagger("edit: top crate", "dagger dev-artifacts", *development)
+            measure("edit: top crate", "dagger artifacts", *regular)
+            measure("edit: top crate", "dagger dev-artifacts", *development)
             native("edit: top crate", "cargo", 0, "build")
             native("edit: top crate", "cargo incremental", 1, "build")
             if internal:
                 edit(internal)
-                dagger("edit: internal crate", "dagger artifacts", *regular)
-                dagger("edit: internal crate", "dagger dev-artifacts", *development)
+                measure("edit: internal crate", "dagger artifacts", *regular)
+                measure("edit: internal crate", "dagger dev-artifacts", *development)
                 native("edit: internal crate", "cargo", 0, "build")
                 native("edit: internal crate", "cargo incremental", 1, "build")
 
             set_source("README.md", (source / "README.md").read_bytes() + b"\nbench probe\n")
-            dagger("edit: README", "dagger dev-artifacts", *development)
+            measure("edit: README", "dagger dev-artifacts", *development)
             native("edit: README", "cargo incremental", 1, "build")
 
             commit("edits")
-            dagger("after a commit", "dagger dev-artifacts", *development)
+            measure("after a commit", "dagger dev-artifacts", *development)
             native("after a commit", "cargo incremental", 1, "build")
+            if args.build_edits:
+                continue
 
             if tests:
                 check = ["check", "--rust", "--check=test"]
-                dagger("tests: first run", "dagger check test", *check)
+                measure("tests: first run", "dagger check test", *check)
                 native("tests: first run", "cargo incremental", 1, "test")
-                dagger("tests: no change", "dagger check test", *check)
+                measure("tests: no change", "dagger check test", *check)
                 native("tests: no change", "cargo incremental", 1, "test")
                 edit(top)
-                dagger("tests: after top edit", "dagger check test", *check)
+                measure("tests: after top edit", "dagger check test", *check)
                 native("tests: after top edit", "cargo incremental", 1, "test")
                 edit(top)
                 selected = ["check", "--rust", f"--rust-crate={tests}"]
                 package_flags = f"--package {tests}" + (" --locked" if locked else "")
-                dagger("tests: one package", "dagger check test", *selected)
+                measure("tests: one package", "dagger check test", *selected)
                 native("tests: one package", "cargo incremental", 1, "test", package_flags)
 
                 # Require the intended assertion in both logs. A compiler error,
@@ -495,7 +592,7 @@ for round_no in range(args.rounds):
                                  f'    assert_eq!(17, {expected}, "dagger feedback probe");\n}}\n')
                     set_source(top, original + assertion.encode())
                     failure = "dagger feedback probe" if expected != 17 else None
-                    dagger(scenario, "dagger check test", *selected, failure=failure)
+                    measure(scenario, "dagger check test", *selected, failure=failure)
                     native(scenario, "cargo incremental", 1, "test", package_flags, failure=failure)
                 set_source(top, original)
 
@@ -510,12 +607,12 @@ for round_no in range(args.rounds):
             for kind in ("check", "clippy", "fmt"):
                 selected = ["check", "--rust", f"--check={kind}"]
                 for stage in ("first run", "no change"):
-                    dagger(f"{kind}: {stage}", f"dagger check {kind}", *selected, formatting=kind == "fmt")
+                    measure(f"{kind}: {stage}", f"dagger check {kind}", *selected, formatting=kind == "fmt")
                     native(f"{kind}: {stage}", "cargo incremental", 1, kind,
                            "--all -- --check" if kind == "fmt" else flags, formatting=kind == "fmt")
             edit(top)
             for kind in ("check", "clippy", "fmt"):
-                dagger(f"{kind}: after top edit", f"dagger check {kind}", "check", "--rust", f"--check={kind}",
+                measure(f"{kind}: after top edit", f"dagger check {kind}", "check", "--rust", f"--check={kind}",
                        formatting=kind == "fmt")
                 native(f"{kind}: after top edit", "cargo incremental", 1, kind,
                        "--all -- --check" if kind == "fmt" else flags, formatting=kind == "fmt")
@@ -541,12 +638,15 @@ summary = {"date": date.today().isoformat(), "engine_image": ENGINE, "rust_image
                                 "actions": args.actions or ["fmt", "test"]} if args.history else
                                {"repository": PROJECTS[name][0], "revision": PROJECTS[name][1]}) for name in projects},
            "dagger_timing": "Complete CLI command", "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+           "lockfile_sha256": lock_hashes,
            "results": {}}
 if args.trace_dagger:
     summary["dagger_timing"] += " with --progress=plain -vvv"
 if comparison:
     summary["comparison_files"] = {str(p.relative_to(comparison)): hashlib.sha256(p.read_bytes()).hexdigest()
                                    for p in sorted(comparison.rglob("*")) if p.is_file() and ".git" not in p.parts}
+if args.feedback:
+    summary["feedback"] = {"focus": args.focus, "compare_fallback": args.compare_fallback}
 for row in rows:
     cell = summary["results"].setdefault(row["project"], {}).setdefault(row["scenario"], {}).setdefault(
         row["tool"], {"samples": [], "failures": 0})
@@ -557,6 +657,9 @@ for project in summary["results"].values():
     for scenario in project.values():
         for cell in scenario.values():
             cell["median"] = statistics.median(cell["samples"]) if cell["samples"] else None
+            if cell["samples"]:
+                cell["min"] = min(cell["samples"])
+                cell["max"] = max(cell["samples"])
 (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 print(f"Wrote {len(rows)} observations and summary to {args.output}", flush=True)
 raise SystemExit(1 if any(not row["ok"] for row in rows) else 0)

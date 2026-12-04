@@ -1,44 +1,13 @@
-# One recorded compiler invocation, as scripts/plan.sh indexes it.
-type RustUnit {
-  """Crate name as rustc sees it."""
-  name: String!
-  """Name of the Cargo package the unit belongs to."""
-  package: String!
-  """Path of the recorded command in the plan."""
-  script: String!
-  """Package directory (CARGO_MANIFEST_DIR)."""
-  dir: String!
-  """Output directory of the unit; empty for doctests."""
-  out: String!
-  """lib (any crate that is not a test), test or doctest."""
-  kind: String!
-  """Output directories of the units this one reads."""
-  deps: [String!]!
-  """[published path, file name in out] pairs for the artifacts Cargo publishes."""
-  finals: [[String!]!]!
-  """
-  A registry crate that depends on a workspace crate: compiled like one, in
-  its own step, from its source in the dependency layer.
-  """
-  external: Boolean!
-}
-
-type RustPlan {
-  """False when the toolchain gives units no output directory of their own."""
-  supported: Boolean!
-  """The units, each after the units it depends on."""
-  units: [RustUnit!]!
-}
-
 # One invocation of prepareTests is a Dagger call for the selected set. Each
 # package check can reuse its result, including construction of the graph.
 type Compiler {
   toolchain: Container!
+  clippyToolchain: Container
   built: Container!
   source: Directory!
   base: Directory
-  kind: String!
   denyWarnings: Boolean!
+  workspaceMembers: [String!]!
 
   # Run a command as the command alone. No step here calls Dagger or needs an
   # init process, and a build of many steps would pay for both in each one.
@@ -61,13 +30,16 @@ type Compiler {
   }
 
   let memberDirs(plan: RustPlan!): [String!]! {
-    plan.units.filter { u => !u.external }.map { u => packageDir(u) }.uniq.filter { dir => dir != "" }
+    # An unselected workspace member still owns its own files. The plan can
+    # also contain path dependencies outside the workspace member set.
+    (workspaceMembers + plan.units.filter { u => !u.external }.map { u => packageDir(u) })
+      .filter { dir => dir != "" }.uniq
   }
 
   # The root package's files: the workspace without the other members, so
   # that their edits leave the root package's units cached.
   let rootPackage(tree: Directory!, members: [String!]!): Directory! {
-    members.reduce(tree) { rest, member => rest.withoutDirectory(member) }
+    if (members.isEmpty) { tree } else { tree.filter(exclude: members) }
   }
 
   # The package that owns a workspace path: the deepest member directory
@@ -96,18 +68,39 @@ type Compiler {
     }
   }
 
-  # Mount the outputs of the units a unit depends on.
-  let withOutputs(from: Container!, u: RustUnit!, outs: Map[Directory!]!): Container! {
-    u.deps.reduce(from) { mounted, dep => mounted.withMountedDirectory(dep, outs.get(dep) ?? directory) }
+  let outputFile(outs: Map[Directory!]!, at: String!, name: String!, path: String!): CompilerInput! {
+    CompilerInput(directory: outs.get(at)!, name: name, path: path, deferred: at + "/.outside")
   }
 
-  # Where a unit is compiled or run from the working tree: its extras, its
-  # own package, and its dependencies' outputs. A registry crate's source is
-  # already in the dependency layer.
-  let unitContainer(built: Container!, u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!, outs: Map[Directory!]!): Container! {
-    let widened = withExtras(built, source, members, extras)
-    let own = if (packageDir(u) == "") { rootPackage(source, members) } else { source.directory(packageDir(u)) }
-    withOutputs(if (u.external) { widened } else { widened.withMountedDirectory(u.dir, own) }, u, outs)
+  let compileInputs(u: RustUnit!, outs: Map[Directory!]!): [CompilerInput!]! {
+    (u.inputs + u.helpers).map { input => outputFile(outs, input.output, input.name, input.path) }
+  }
+
+  # Planning contributes files, never the parent container of an action.
+  let actionBase(script: String!, view: String!, path: String!, clippy: Boolean! = false): Container! {
+    let base = if (clippy) { clippyToolchain! } else { toolchain }
+    let command = base.withMountedFile(path, built.file(script).sync(keyByContent: true))
+    if (view == "") {
+      command
+    } else {
+      command.withMountedFile("/view/inputs.tar", built.file(view).sync(keyByContent: true))
+    }
+  }
+
+  let withSources(from: Container!, u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!): Container! {
+    let widened = withExtras(from, source, members, extras)
+    if (u.external) { widened } else { widened.withMountedDirectory(u.dir, packageSources(source, u, members)) }
+  }
+
+  let packageSources(source: Directory!, u: RustUnit!, members: [String!]!): Directory! {
+    let dir = packageDir(u)
+    if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+  }
+
+  let headArchive(source: Directory!): File! {
+    exec(toolchain.withMountedDirectory("/in", source), ["tar", "-C", "/in",
+      "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", "/pack.tar", "."])
+      .file("/pack.tar").sync(keyByContent: true)
   }
 
   # A unit's file name without its extension: what names its marks.
@@ -137,29 +130,28 @@ type Compiler {
     }
   }
 
-  # Integration tests launch workspace binaries through Cargo's published
-  # paths (CARGO_BIN_EXE_*). A missing input marker defers the run until the
-  # planner has added the required package.
-  let testTarget(runner: Container!, u: RustUnit!, plan: RustPlan!, outs: Map[Directory!]!): TestTarget! {
+  let testTarget(u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!, outs: Map[Directory!]!): TestTarget! {
+    let script = if (u.kind == "doctest") { u.script } else { u.runner }
+    let view = if (u.kind == "doctest") { u.view } else { u.runtimeView }
+    let path = "/rec/" + unitID(u) + ".sh"
+    let runner = withSources(actionBase(script, view, path), u, source, members, extras)
     let prepared = if (u.kind == "doctest") {
-      runner
+      mountInputs(runner, compileInputs(u, outs))
     } else {
-      let withBinary = runner.withMountedDirectory(u.out, outs.get(u.out)!)
-      plan.units.filter { other => u.deps.contains(other.out) }.reduce(withBinary) { mounted, other =>
-        let dep = outs.get(other.out)!
-        other.finals.reduce(mounted) { published, pair =>
-          published.withMountedFile(pair[0]!, dep.file(pair[1]!) rescue dep.file(".outside"))
-        }
-      }
+      let binary = outputFile(outs, u.out, u.executable, u.out + "/" + u.executable)
+      let files = (u.runtime + u.helpers).map { input => outputFile(outs, input.output, input.name, input.path) }
+      mountInputs(runner, [binary] + files)
+    }
+    let reads = if (u.kind == "doctest") { u.deps } else {
+      ([u.out] + (u.runtime + u.helpers).map { input => input.output }).uniq
     }
     TestTarget(package: u.package, id: unitID(u), runner: prepared,
-      command: ["bash", "/w/run.sh", u.package, u.kind, u.script, u.out] + u.deps)
+      command: ["bash", "/w/run.sh", u.package, path, u.runtimeTmp] + reads)
   }
 
   # Outputs feed dependent units. Marks force compilation; each package's
   # test results can be evaluated after preparation succeeds.
   let buildUnits(
-    built: Container!,
     plan: RustPlan!,
     source: Directory!,
     base: Directory,
@@ -168,78 +160,63 @@ type Compiler {
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
-  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, report: Directory!, reported: Boolean!}}! {
+  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, logs: Map[File!]!}}! {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
     let lenient = if (tolerate) { "1" } else { "0" }
-
-    # One archive per package of the base tree, keyed by content: the same
-    # package in two commits is the same input.
-    let noPacks: Map[File!]! = [:]
-    let packs: Map[File!]! = if (base == null) {
-      noPacks
-    } else {
-      let made = exec(toolchain.withMountedDirectory("/in", base), ["sh", "/w/pack.sh"] + members).directory("/packs")
-      members.reduce(noPacks.with("", made.file("pack.tar").sync(keyByContent: true))) { all, member =>
-        all.with(member, made.file(member + "/pack.tar").sync(keyByContent: true))
-      }
-    }
+    let codeChanges = changed.filter { path => path.trimSuffix(".rs") != path }
 
     let none: Map[Directory!]! = [:]
     let outs: Map[Directory!]! = none
-    let tests: [TestTarget!]! = []
-    let baseOuts: Map[Directory!]! = none
-    let dirty: [String!]! = []
-    let marks: Directory! = directory
-    let report: Directory! = directory
-    let reported: Boolean! = false
-    requiredUnits(plan, only).each { u =>
-      let id = unitID(u)
-      let reads = extras.get(packageDir(u)) ?? noExtras
-      if (u.kind != "doctest") {
-        # Changed: one of its own files, any file when it reads from other
-        # packages, or a unit it depends on.
-        let sourceChanged = !u.external and (unitChanged(u, members, changed) or (!reads.isEmpty and !changed.isEmpty))
-        let isDirty = base == null or sourceChanged or u.deps.any { dep => dirty.contains(dep) }
-        if (isDirty) { dirty += [u.out] }
-
-        # A registry crate that depends on workspace crates is built like one
-        # of them, but never incrementally: its source does not change.
-        let incremental = if (base == null or u.external) { "0" } else { "1" }
-
-        # HEAD may itself be broken. Retain its exit status so an edit that
-        # repairs the compiler error can still build from the working tree.
-        let seed: Container = if (base == null) {
+    let statusFiles: [File!]! = []
+    let logs: Map[File!]! = [:]
+    let required = requiredUnits(plan, only)
+    let compiles = required.filter { u => u.kind != "doctest" }
+    compiles.map { u => u.wave }.uniq.each { wave =>
+      let jobs = compiles.filter { u => u.wave == wave }.map { u =>
+        let reads = extras.get(packageDir(u)) ?? noExtras
+        let edited = unitChanged(u, members, changed) or (!reads.isEmpty and !changed.isEmpty)
+        let codeEdited = unitChanged(u, members, codeChanges) or (!reads.isEmpty and !codeChanges.isEmpty)
+        let script = "/rec/" + unitID(u) + ".sh"
+        let input = actionBase(u.script, u.view, script, u.clippy)
+        # Keep library outputs reproducible across selections. Dirty binaries
+        # and test executables can start from an immutable HEAD seed.
+        let incremental = base != null and !u.external and (!edited or codeEdited)
+          and base!.exists("/" + packageDir(u)) and !u.files.any { file =>
+          [".rlib", ".rmeta", ".so", ".a"].any { suffix => file.trimSuffix(suffix) != file }
+        }
+        let inputs = compileInputs(u, outs)
+        let sourced = withSources(input, u, source, members, reads)
+        let seedSource: Container = if (incremental) {
+          # Only seed the edited executable. Use the dependencies already
+          # prepared for this request instead of rebuilding their HEAD tree.
+          let archive = headArchive(packageSources(base!, u, members))
+          withExtras(input, base!, members, reads)
+            .withMountedFile("/view/base.tar", archive)
+        } else {
           null
-        } else {
-          let sourced = if (u.external) { built } else {
-            withExtras(built, base, members, reads).withMountedFile("/view/base.tar", packs.get(packageDir(u))!)
-          }
-          let unpackAt = if (u.external) { "" } else { u.dir }
-          exec(withOutputs(sourced, u, baseOuts), ["bash", "/w/unit.sh", u.script, "tolerant", incremental, lenient, unpackAt, u.dir] + u.deps)
         }
-        if (seed != null) { baseOuts = baseOuts.with(u.out, seed!.directory(u.out)) }
-
-        let compiled = if (isDirty) {
-          let sourced = unitContainer(built, u, source, members, reads, outs)
-          let seeded = if (seed != null and !u.external) { sourced.withMountedDirectory("/incr", seed!.directory("/incr")) } else { sourced }
-          exec(seeded, ["bash", "/w/unit.sh", u.script, "strict", incremental, lenient, "", u.dir] + u.deps)
-        } else {
-          seed!
-        }
-        outs = outs.with(u.out, compiled.directory(u.out))
-        if (isDirty) { marks = marks.withFile("unit-" + id, compiled.file("/res/done")) }
-        marks = marks.withDirectory(".", compiled.directory("/res/out"))
-        report = report.withDirectory(id, compiled.directory("/res"))
-        reported = true
+        let command = ["bash", "/w/unit.sh", script, u.out, "strict", if (incremental) { "1" } else { "0" },
+          lenient, "", u.dir] + u.deps
+        let seedCommand = ["bash", "/w/unit.sh", script, u.out, "tolerant", "1", lenient, u.dir, u.dir] + u.deps
+        CompileJob(unit: u, from: sourced, inputs: inputs, command: command,
+          seedSource: seedSource, seedCommand: seedCommand, edited: edited)
       }
-
-      if (run and (only.isEmpty or only.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")) {
-        let runner = unitContainer(built, u, source, members, reads, outs)
-        tests += [testTarget(runner, u, plan, outs)]
+      # Hashes may need to wait for producers. Resolve independent actions
+      # together so the Dang evaluator does not serialize those compiles.
+      jobs.{{unit, compiled}}.each { job =>
+        let u = job.unit
+        let id = unitID(u)
+        let compiled = job.compiled
+        outs = outs.with(u.out, compiled.directory(u.out))
+        statusFiles += [compiled.file("/res/" + id + ".status")]
+        if (denyWarnings and !u.external) { logs = logs.with(id, compiled.file("/res/log")) }
       }
     }
-    {{outs: outs, marks: marks, tests: tests, report: report, reported: reported}}
+    let tests = required.filter { u =>
+      run and (only.isEmpty or only.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+    }.map { u => testTarget(u, source, members, extras.get(packageDir(u)) ?? noExtras, outs) }
+    {{outs: outs, marks: directory.withFiles(".", statusFiles), tests: tests, logs: logs}}
   }
 
   # Reads outside a unit's package
@@ -272,7 +249,7 @@ type Compiler {
   }
 
   # What is known before anything is compiled: where the workspace's symlinks
-  # lead (recorded by the plan layer), and one search of the Rust sources for
+  # lead, and one search of the Rust sources for
   # include!, include_str!, include_bytes! and #[path], keeping the quoted
   # paths that climb out of their directory. A path that starts with "/" is
   # taken from the package directory, as in
@@ -309,7 +286,6 @@ type Compiler {
   # nothing new is final, and reports such a read as the compiler's own error:
   # the file is missing from the project itself.
   let settledUnits(
-    built: Container!,
     plan: RustPlan!,
     source: Directory!,
     base: Directory,
@@ -318,9 +294,9 @@ type Compiler {
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
-  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, report: Directory!, reported: Boolean!}}! {
-    let result = buildUnits(built, plan, source, base, changed, run, extras, tolerate, only)
-    let found = if (tolerate) { result.marks.glob("outside-*") } else { [] }
+  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, logs: Map[File!]!}}! {
+    let result = buildUnits(plan, source, base, changed, run, extras, tolerate, only)
+    let found = if (tolerate) { result.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
     if (found.length == 0) {
       result
     } else {
@@ -328,8 +304,8 @@ type Compiler {
       let none: [String!]! = []
       let next: Map[[String!]!]! = extras
       let grew: Boolean! = false
-      found.each { name =>
-        result.marks.file(name).contents.split("\n").each { line =>
+      found.each { hit =>
+        hit.matchedLines.split("\n").each { line =>
           let parts = line.split("\t")
           if (parts.length == 2) {
             let key = parts[0]!.trimPrefix("/")
@@ -339,7 +315,7 @@ type Compiler {
           }
         }
       }
-      settledUnits(built, plan, source, base, changed, run, next, grew, only)
+      settledUnits(plan, source, base, changed, run, next, grew, only)
     }
   }
 
@@ -351,19 +327,20 @@ type Compiler {
     run: Boolean!,
     only: [String!]! = [],
   ): {{plan: RustPlan!, outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!}}! {
-    let plan: RustPlan! = JSON.decode(built.file("/rec/" + kind + "/plan.json").contents)
+    let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
     let changed: [String!]! = if (base == null) { [] } else { changedPaths(source, base) }
-    let links = built.file("/rec/" + kind + "/links").contents
-    let result = settledUnits(built, plan, source, base, changed, run, declaredExtras(source, memberDirs(plan), links), true, only)
-    # One step prints what the compiler said about every unit, cached or
-    # not, and fails if one failed, or warned when warnings are denied.
-    let deny = if (denyWarnings) { "1" } else { "0" }
-    let marks = if (result.reported) {
-      result.marks.withFile("report", exec(built.withMountedDirectory("/report", result.report), ["sh", "/w/report.sh", deny]).file("/res/done"))
-    } else {
-      result.marks
+    let links = exec(toolchain.withMountedDirectory("/src", source), ["bash", "/w/links.sh"]).stdout
+    let result = settledUnits(plan, source, base, changed, run, declaredExtras(source, memberDirs(plan), links), true, only)
+    if (denyWarnings) {
+      let warnings = result.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
+      if (!warnings.isEmpty) {
+        let diagnostics = warnings.map { hit =>
+          result.logs.get(hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".status"))!.contents
+        }.join("\n")
+        assert(diagnostics + "\nerror: warnings are denied (denyWarnings)") { false }
+      }
     }
-    {{plan: plan, outs: result.outs, marks: marks, tests: result.tests}}
+    {{plan: plan, outs: result.outs, marks: result.marks, tests: result.tests}}
   }
 
   # The artifacts Cargo publishes, gathered from the units that make them.
@@ -373,8 +350,8 @@ type Compiler {
     let finals: Directory! = directory
     let found: Boolean! = false
     units.plan.units.each { u =>
-      u.finals.each { pair =>
-        finals = finals.withFile(pair[0]!.trimPrefix("/t/"), (units.outs.get(u.out) ?? directory).file(pair[1]!))
+      u.finals.each { file =>
+        finals = finals.withFile(file.path.trimPrefix("/t/"), (units.outs.get(u.out) ?? directory).file(file.name))
         found = true
       }
     }
@@ -399,25 +376,5 @@ type Compiler {
     } else {
       testSet(packages)
     }
-  }
-}
-
-type TestTarget {
-  let package: String!
-  let id: String!
-  let runner: Container!
-  let command: [String!]!
-}
-
-type PreparedTests {
-  retryIndividually: Boolean! = false
-  let targets: [TestTarget!]!
-
-  pub run(package: String = null): Void {
-    targets.filter { target => package == null or target.package == package }.reduce(directory) { results, target =>
-      let ran = target.runner.withExec(target.command, disableDaggerInDagger: true, noInit: true)
-      results.withFile(target.id, ran.file("/res/ok"))
-    }.sync
-    null
   }
 }

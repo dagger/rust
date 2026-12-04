@@ -1,0 +1,13 @@
+--- a/main.dang
++++ b/main.dang
+@@ -169,7 +169,9 @@
+     # The public build is workspace-wide. For a package selection there
+     # is no matching build to reuse: Cargo's test command already builds
+     # the selected packages' dependencies with their resolved features.
+-    let below = if ((kind == "test" and packages.isEmpty) or kind == "check") {
++    let below = if (kind == "test" and !packages.isEmpty) {
++      dependencyLayer(source, "test")
++    } else if ((kind == "test" and packages.isEmpty) or kind == "check") {
+       dependencyLayer(source, "build", packages)
+     } else if (kind == "clippy") {
+       dependencyLayer(source, "check", packages)
