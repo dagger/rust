@@ -523,13 +523,14 @@ def main():
             verify_fault(args, args.output / "missing-doctest", "missing-doctest", no_doc,
                          "test coverage differs; missing [('c', 'c-doctest')]")
             wide = root / "scope-in-key"
-            mount = "base.withMountedFile(path, built.file(script).sync(keyByContent: true))"
-            broken_module(module, wide, "compiler/main.dang", mount,
-                          mount + '.withMountedFile("/view/selection", built.file("/rec/actions/plan.json"))')
+            mount = "bases[i].WithNewFile(dest, u.Command)"
+            broken_module(module, wide, "compiler/replay/main.go", mount,
+                          mount + '.WithMountedFile("/view/selection", planner.File("/rec/actions/plan.json"))')
             verify_fault(args, args.output / "scope-in-key", "scope-in-key", wide,
                          "The first package selection ran extra work")
             runtime_helper = root / "helper-only-at-runtime"
-            broken_module(module, runtime_helper, "compiler/main.dang", "(u.inputs + u.helpers).map", "u.inputs.map")
+            broken_module(module, runtime_helper, "compiler/replay/main.go",
+                          "append(append([]artifact{}, u.Inputs...), u.Helpers...)", "u.Inputs")
             verify_fault(args, args.output / "helper-only-at-runtime", "helper-only-at-runtime", runtime_helper,
                          "couldn't read")
 

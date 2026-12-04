@@ -255,6 +255,7 @@ def final_plan(records, commands, messages):
                     finals.append(dict(path=str(published), name=file))
                     bins[str(published)] = out, file
         units[out or command.script.name] = dict(name=name, package=package, script=str(command.script),
+                                                 command=command.script.read_text(),
                                                  dir=str(command.package_dir), out=out, kind=kind,
                                                  finals=finals, external=external,
                                                  clippy=Path(command.program).name == "clippy-driver")
