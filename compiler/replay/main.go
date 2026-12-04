@@ -54,6 +54,14 @@ type unit struct {
 	Inputs  []artifact `json:"inputs"`
 	Helpers []artifact `json:"helpers"`
 	View    string     `json:"view"`
+	// Sources are the registry source directories the unit reads, each
+	// mounted from its own archive.
+	Sources []string `json:"sources"`
+}
+
+// crate is a crates.io package source, as Cargo.lock pins it.
+type crate struct {
+	Path string `json:"path"`
 }
 
 type job struct {
@@ -61,8 +69,9 @@ type job struct {
 }
 
 type request struct {
-	Jobs     []job `json:"jobs"`
-	Tolerate bool  `json:"tolerate"`
+	Jobs     []job   `json:"jobs"`
+	Crates   []crate `json:"crates"`
+	Tolerate bool    `json:"tolerate"`
 }
 
 // bare runs an exec as its command alone: no unit calls Dagger or needs an
@@ -99,8 +108,12 @@ func (m *Replay) Schedule(
 	// The container Cargo planned in, which holds each unit's recorded
 	// command and its archive of generated inputs.
 	planner *dagger.Container,
+	// The toolchain, which unpacks the archives.
+	toolchain *dagger.Container,
 	// Each unit's toolchain with its sources mounted, in request's order.
 	bases []*dagger.Container,
+	// The crates.io archives of the request's crates, in their order.
+	archives []*dagger.File,
 	// The units and what they read, as JSON.
 	request string,
 ) ([]*ReplayOutput, error) {
@@ -110,6 +123,19 @@ func (m *Replay) Schedule(
 	}
 	if len(req.Jobs) != len(bases) {
 		return nil, fmt.Errorf("%d units for %d containers", len(req.Jobs), len(bases))
+	}
+	if len(req.Crates) != len(archives) {
+		return nil, fmt.Errorf("%d crates for %d archives", len(req.Crates), len(archives))
+	}
+	// A registry source is its archive unpacked: a step keyed by the
+	// archive's checksum, so every plan that locks the version shares it,
+	// and no unit asks the plan for it.
+	unpacked := map[string]*dagger.Directory{}
+	for i, c := range req.Crates {
+		unpacked[c.Path] = toolchain.
+			WithMountedFile("/tmp/crate.tar.gz", archives[i]).
+			WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xzf /tmp/crate.tar.gz -C /unpacked"}, bare).
+			Directory("/unpacked/" + path.Base(c.Path))
 	}
 	results := map[string]*result{}
 	consumers := map[string][]string{}
@@ -194,6 +220,14 @@ func (m *Replay) Schedule(
 			ctr := bases[i].WithNewFile(dest, u.Command)
 			if view != nil {
 				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+			}
+			for _, src := range u.Sources {
+				dir := unpacked[src]
+				if dir == nil {
+					r.err = fmt.Errorf("%s: no archive for %s", id, src)
+					return
+				}
+				ctr = ctr.WithMountedDirectory(src, dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true})
 			}
 			mounted := map[string]bool{}
 			for _, a := range reads(u) {

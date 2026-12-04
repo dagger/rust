@@ -4,7 +4,7 @@ let recordedUnit(name: String!, command: String!, prerequisite: String! = ""): S
     name: name, package: name, script: "/rec/" + name + ".sh", command: command, dir: "/src",
     out: "/t/" + name, kind: "lib", deps: deps,
     inputs: deps.map { dep => {{output: dep, path: dep + "/output", name: "output"}} },
-    helpers: [], view: "", runner: "", executable: "", runtime: [],
+    helpers: [], sources: [], view: "", runner: "", executable: "", runtime: [],
     runtimeView: "", runtimeTmp: "", finals: [], external: false, clippy: false,
   }}) :: String!
 }
@@ -53,7 +53,7 @@ ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
   let units = [recordedUnit("slow", slow), recordedUnit("root", root),
     recordedUnit("independent", independent, "root"), recordedUnit("dependent", dependent, "slow")]
   let built = image
-    .withNewFile("/rec/actions/plan.json", "{\"supported\":true,\"units\":[" + units.join(",") + "]}")
+    .withNewFile("/rec/actions/plan.json", "{\"supported\":true,\"units\":[" + units.join(",") + "],\"crates\":[]}")
   compiler(toolchain: toolchain, built: built, source: directory, workspaceMembers: [], denyWarnings: false).validate
   null
 }

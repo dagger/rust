@@ -31,8 +31,10 @@ type RustUnit {
   inputs: [ArtifactInput!]!
   """Helper binaries at the location Cargo publishes them."""
   helpers: [ArtifactInput!]!
-  """Archive of this command's generated inputs and external sources."""
+  """Archive of this command's generated inputs and unpinned external sources."""
   view: String!
+  """Registry source directories mounted from their own archives."""
+  sources: [String!]!
   """Recorded Cargo invocation of the test executable."""
   runner: String!
   executable: String!
@@ -50,11 +52,22 @@ type RustUnit {
   clippy: Boolean!
 }
 
+# A crates.io package source, as Cargo.lock pins it.
+type CrateSource {
+  name: String!
+  version: String!
+  checksum: String!
+  """Where Cargo unpacks it."""
+  path: String!
+}
+
 type RustPlan {
   """False when the toolchain gives units no output directory of their own."""
   supported: Boolean!
   """The units, each after the units it depends on."""
   units: [RustUnit!]!
+  """The pinned crates.io sources the units read."""
+  crates: [CrateSource!]!
 }
 
 type CompilerInput {

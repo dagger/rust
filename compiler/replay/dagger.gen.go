@@ -127,11 +127,25 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg planner", err))
 				}
 			}
+			var toolchain *core.Container
+			if inputArgs["toolchain"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["toolchain"]), &toolchain)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg toolchain", err))
+				}
+			}
 			var bases []*core.Container
 			if inputArgs["bases"] != nil {
 				err = json.Unmarshal([]byte(inputArgs["bases"]), &bases)
 				if err != nil {
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg bases", err))
+				}
+			}
+			var archives []*core.File
+			if inputArgs["archives"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["archives"]), &archives)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg archives", err))
 				}
 			}
 			var request string
@@ -141,7 +155,7 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg request", err))
 				}
 			}
-			return (*Replay).Schedule(&parent, ctx, planner, bases, request)
+			return (*Replay).Schedule(&parent, ctx, planner, toolchain, bases, archives, request)
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}

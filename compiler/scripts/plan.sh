@@ -7,7 +7,7 @@ shift 2
 export REC="/rec/actions"
 mkdir -p "$REC" /t
 unsupported() {
-  printf '{"supported":false,"units":[]}\n' > "$REC/plan.json"
+  printf '{"supported":false,"units":[],"crates":[]}\n' > "$REC/plan.json"
   exit 0
 }
 project() {

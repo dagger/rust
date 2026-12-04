@@ -41,7 +41,7 @@ type functionSpec struct {
 var functions = []functionSpec{
 	{Name: "replay", Receiver: "Replay", FnName: "", Args: map[string]argumentSpec{}},
 	{Name: "ready", Receiver: "Replay", FnName: "Ready", Args: map[string]argumentSpec{}},
-	{Name: "schedule", Receiver: "Replay", FnName: "Schedule", Args: map[string]argumentSpec{"planner": {Required: false, Default: "", Encoding: "string"}, "bases": {Required: true, Default: "", Encoding: "json"}, "request": {Required: true, Default: "", Encoding: "string"}}},
+	{Name: "schedule", Receiver: "Replay", FnName: "Schedule", Args: map[string]argumentSpec{"planner": {Required: false, Default: "", Encoding: "string"}, "toolchain": {Required: false, Default: "", Encoding: "string"}, "bases": {Required: true, Default: "", Encoding: "json"}, "archives": {Required: true, Default: "", Encoding: "json"}, "request": {Required: true, Default: "", Encoding: "string"}}},
 	{Name: "replayOutput", Receiver: "ReplayOutput", FnName: "", Args: map[string]argumentSpec{}},
 }
 
