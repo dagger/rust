@@ -127,29 +127,6 @@ type Compiler {
       command: ["bash", "/w/run.sh", u.package, path, u.runtimeTmp] + reads)
   }
 
-  """Prepare one Cargo compiler invocation once its dependency files are available."""
-  compileUnit(
-    unit: String!,
-    dependencies: [Directory!]!,
-    members: [String!]!,
-    extras: [String!]!,
-    tolerate: Boolean!,
-  ): Container! {
-    let u: RustUnit! = JSON.decode(unit :: JSON!)
-    let outs: Map[Directory!]! = [:]
-    let index = 0
-    u.deps.each { path =>
-      outs = outs.with(path, dependencies[index]!)
-      index += 1
-    }
-    let script = "/rec/" + unitID(u) + ".sh"
-    let input = actionBase(u.script, u.view, script, u.clippy)
-    let sourced = withSources(input, u, source, members, extras)
-    let lenient = if (tolerate) { "1" } else { "0" }
-    let command = ["bash", "/w/unit.sh", script, u.out, lenient, u.dir] + u.deps
-    exec(mountInputs(sourced, compileInputs(u, outs)), command)
-  }
-
   # Outputs feed dependent units. Marks force compilation; each package's
   # test results can be evaluated after preparation succeeds.
   let buildUnits(
@@ -162,25 +139,30 @@ type Compiler {
   ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, logs: Map[File!]!}}! {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
-    let outs: Map[Directory!]! = [:]
-    let statusFiles: [File!]! = []
-    let logs: Map[File!]! = [:]
     let required = requiredUnits(plan, only)
-    # Build lazy requests through the module API. Resolving files in this
-    # loop would wait for compiles before independent jobs could be requested.
-    let replay = Dagger.compiler(toolchain: toolchain, clippyToolchain: clippyToolchain, built: built,
-      source: source, workspaceMembers: workspaceMembers, denyWarnings: denyWarnings)
-    required.filter { u => u.kind != "doctest" }.each { u =>
-      let id = unitID(u)
-      let compiled = replay.compileUnit(unit: JSON.encode(u) :: String!,
-        dependencies: u.deps.map { dep => outs.get(dep)! }, members: members,
-        extras: extras.get(packageDir(u)) ?? noExtras, tolerate: tolerate)
-      outs = outs.with(u.out, compiled.directory(u.out))
-      statusFiles += [compiled.file("/res/" + id + ".status")]
-      if (denyWarnings and !u.external) { logs = logs.with(id, compiled.file("/res/log")) }
+    let compiles = required.filter { u => u.kind != "doctest" }
+    # One call into the compiled helper schedules every compile: a unit
+    # starts when the units it reads are done and a slot is free.
+    let bases = compiles.map { u =>
+      let base = if (u.clippy) { clippyToolchain! } else { toolchain }
+      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras)
     }
-    # Request every job. A job's file lookups wait on its own producers.
-    let marks = statusFiles.{{sync}}.map { mark => mark.sync }
+    let request = JSON.encode({{
+      jobs: compiles.map { u => {{unit: u}} },
+      tolerate: tolerate,
+    }}) :: String!
+    let outputs = replay.schedule(planner: built, bases: bases, request: request).{{directory.{{id}}, status.{{id}}, log.{{id}}}}
+    let outs: Map[Directory!]! = [:]
+    let logs: Map[File!]! = [:]
+    let marks: [File!]! = []
+    let index = 0
+    compiles.each { u =>
+      let result = outputs[index]!
+      outs = outs.with(u.out, replayDirectory(result.directory.id))
+      marks += [replayFile(result.status.id)]
+      if (denyWarnings and !u.external) { logs = logs.with(unitID(u), replayFile(result.log.id)) }
+      index += 1
+    }
     let tests = required.filter { u =>
       run and (only.isEmpty or only.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
     }.map { u => testTarget(u, source, members, extras.get(packageDir(u)) ?? noExtras, outs) }
