@@ -16,11 +16,10 @@ Run these from the Cargo workspace root.
 | `dagger check --rust --check=build` | Build the workspace in the engine. |
 | `dagger generate --rust -y` | Write or update `Cargo.lock`. |
 | `dagger api call rust artifacts export --path ./target/dagger` | Build and export binaries and libraries. |
-| `dagger api call rust dev-artifacts export --path ./target/dagger` | Export a development build that can reuse incremental compiler state. |
+| `dagger api call rust dev-artifacts export --path ./target/dagger` | Alias for `artifacts`. |
 
-Use `sync` in place of `export --path …` to build without downloading. Use
-`artifacts` for releases. `dev-artifacts` uses the same incremental compiler
-as a development Cargo build. Its files can differ from a clean build.
+Use `sync` in place of `export --path …` to build inside the engine and time
+the build without transferring the files to your machine.
 
 Failed checks show Cargo’s diagnostics or the failing assertion. For
 successful checks, use `--progress=plain -vvv` to see warnings, or set
@@ -37,7 +36,7 @@ in the engine’s cache, where another client on the same engine can reuse it.
 | Toolchain and installed packages | The image, project toolchain file, components or system packages change. |
 | Downloaded crates from crates.io | A different crate name, version or lockfile checksum. Cargo handles registry overrides and other sources. |
 | Cargo’s plan and generated files | The selected packages, manifests, target, toolchain, source layout or watched build-script inputs change. |
-| One compiler invocation | Its command, environment, visible sources, generated files, compiler state it uses or dependency file contents change. |
+| One compiler invocation | Its command, environment, visible sources, generated files or dependency file contents change. |
 | One test program | Its executable, helper binaries, dynamic libraries, arguments, environment or visible fixtures change. Rustdoc has its own step for doctests. |
 | Formatting and lockfile checks | Formatting sees the workspace. Lockfile resolution sees manifests, configuration and the lockfile. |
 
@@ -56,9 +55,8 @@ downloads, compiler inputs and test inputs can still reuse their results.
 
 Selecting several packages prepares their binaries together. If compilation
 fails, the module retries by package so other results can still appear.
-Development builds can seed changed executables from an immutable build
-of the relevant files at Git `HEAD`. Regular artifacts use clean compiler
-outputs and can be exported with `export`.
+Commit an already-built edit and both artifact commands reuse the same
+compiler results. The command builds the files in your working tree.
 
 ## Will it work in my workspace?
 

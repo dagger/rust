@@ -5,7 +5,6 @@ type Compiler {
   clippyToolchain: Container
   built: Container!
   source: Directory!
-  base: Directory
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
 
@@ -13,12 +12,6 @@ type Compiler {
   # init process, and a build of many steps would pay for both in each one.
   let exec(from: Container!, command: [String!]!, expect: ReturnType! = ReturnType.SUCCESS): Container! {
     from.withExec(command, disableDaggerInDagger: true, noInit: true, expect: expect)
-  }
-
-  # Paths that differ between the working tree and the base tree.
-  let changedPaths(source: Directory!, base: Directory!): [String!]! {
-    let delta = source.changes(base)
-    delta.addedPaths + delta.modifiedPaths + delta.removedPaths
   }
 
   # A unit's packages
@@ -47,15 +40,6 @@ type Compiler {
   let owner(path: String!, members: [String!]!): String! {
     members.reduce(".") { best, member =>
       if (path.hasPrefix(member + "/") and (best == "." or member.length > best.length)) { member } else { best }
-    }
-  }
-
-  # Whether a changed path is among the files a unit is given: anything under
-  # its package directory or, for the root package, outside every member.
-  let unitChanged(u: RustUnit!, members: [String!]!, changed: [String!]!): Boolean! {
-    let dir = packageDir(u)
-    changed.any { path =>
-      if (dir == "") { owner(path, members) == "." } else { path.hasPrefix(dir + "/") }
     }
   }
 
@@ -95,12 +79,6 @@ type Compiler {
   let packageSources(source: Directory!, u: RustUnit!, members: [String!]!): Directory! {
     let dir = packageDir(u)
     if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
-  }
-
-  let headArchive(source: Directory!): File! {
-    exec(toolchain.withMountedDirectory("/in", source), ["tar", "-C", "/in",
-      "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", "/pack.tar", "."])
-      .file("/pack.tar").sync(keyByContent: true)
   }
 
   # A unit's file name without its extension: what names its marks.
@@ -154,8 +132,6 @@ type Compiler {
   let buildUnits(
     plan: RustPlan!,
     source: Directory!,
-    base: Directory,
-    changed: [String!]!,
     run: Boolean!,
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
@@ -164,7 +140,6 @@ type Compiler {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
     let lenient = if (tolerate) { "1" } else { "0" }
-    let codeChanges = changed.filter { path => path.trimSuffix(".rs") != path }
 
     let none: Map[Directory!]! = [:]
     let outs: Map[Directory!]! = none
@@ -175,32 +150,11 @@ type Compiler {
     compiles.map { u => u.wave }.uniq.each { wave =>
       let jobs = compiles.filter { u => u.wave == wave }.map { u =>
         let reads = extras.get(packageDir(u)) ?? noExtras
-        let edited = unitChanged(u, members, changed) or (!reads.isEmpty and !changed.isEmpty)
-        let codeEdited = unitChanged(u, members, codeChanges) or (!reads.isEmpty and !codeChanges.isEmpty)
         let script = "/rec/" + unitID(u) + ".sh"
         let input = actionBase(u.script, u.view, script, u.clippy)
-        # Keep library outputs reproducible across selections. Dirty binaries
-        # and test executables can start from an immutable HEAD seed.
-        let incremental = base != null and !u.external and (!edited or codeEdited)
-          and base!.exists("/" + packageDir(u)) and !u.files.any { file =>
-          [".rlib", ".rmeta", ".so", ".a"].any { suffix => file.trimSuffix(suffix) != file }
-        }
-        let inputs = compileInputs(u, outs)
         let sourced = withSources(input, u, source, members, reads)
-        let seedSource: Container = if (incremental) {
-          # Only seed the edited executable. Use the dependencies already
-          # prepared for this request instead of rebuilding their HEAD tree.
-          let archive = headArchive(packageSources(base!, u, members))
-          withExtras(input, base!, members, reads)
-            .withMountedFile("/view/base.tar", archive)
-        } else {
-          null
-        }
-        let command = ["bash", "/w/unit.sh", script, u.out, "strict", if (incremental) { "1" } else { "0" },
-          lenient, "", u.dir] + u.deps
-        let seedCommand = ["bash", "/w/unit.sh", script, u.out, "tolerant", "1", lenient, u.dir, u.dir] + u.deps
-        CompileJob(unit: u, from: sourced, inputs: inputs, command: command,
-          seedSource: seedSource, seedCommand: seedCommand, edited: edited)
+        let command = ["bash", "/w/unit.sh", script, u.out, lenient, u.dir] + u.deps
+        CompileJob(unit: u, from: sourced, inputs: compileInputs(u, outs), command: command)
       }
       # Hashes may need to wait for producers. Resolve independent actions
       # together so the Dang evaluator does not serialize those compiles.
@@ -288,14 +242,12 @@ type Compiler {
   let settledUnits(
     plan: RustPlan!,
     source: Directory!,
-    base: Directory,
-    changed: [String!]!,
     run: Boolean!,
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
   ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, logs: Map[File!]!}}! {
-    let result = buildUnits(plan, source, base, changed, run, extras, tolerate, only)
+    let result = buildUnits(plan, source, run, extras, tolerate, only)
     let found = if (tolerate) { result.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
     if (found.length == 0) {
       result
@@ -315,7 +267,7 @@ type Compiler {
           }
         }
       }
-      settledUnits(plan, source, base, changed, run, next, grew, only)
+      settledUnits(plan, source, run, next, grew, only)
     }
   }
 
@@ -328,9 +280,8 @@ type Compiler {
     only: [String!]! = [],
   ): {{plan: RustPlan!, outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
-    let changed: [String!]! = if (base == null) { [] } else { changedPaths(source, base) }
     let links = exec(toolchain.withMountedDirectory("/src", source), ["bash", "/w/links.sh"]).stdout
-    let result = settledUnits(plan, source, base, changed, run, declaredExtras(source, memberDirs(plan), links), true, only)
+    let result = settledUnits(plan, source, run, declaredExtras(source, memberDirs(plan), links), true, only)
     if (denyWarnings) {
       let warnings = result.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
       if (!warnings.isEmpty) {

@@ -47,6 +47,9 @@ inspect all rounds.
 Cargo’s selected graph can change when you choose a different test package.
 The compiler and test steps reuse their results whenever their own inputs
 agree. The [cache map](reference.md#how-caching-works) lists those inputs.
+Each compiler step starts from the toolchain and runs the recorded command
+with its own files. The plan chooses which steps to request. Committing an
+already-built edit leaves the compiler inputs unchanged.
 
 The fast contract check compares the graph, test targets and failures with
 fresh Cargo. The impact check catches excess work. For example, the first

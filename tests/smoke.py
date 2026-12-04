@@ -299,8 +299,7 @@ fn prints_the_answer() {
         write("lib/src/lib.rs", LIBRARY)
         write("app/src/main.rs", APP)
 
-        # With a commit, unchanged crates are HEAD's build and changed crates
-        # are recompiled incrementally from HEAD's state.
+        # Both artifact entry points build the working tree.
         git("add", "-A")
         git("commit", "--quiet", "-m", "base")
         built("development-at-head", "dev-artifacts", 42)
@@ -315,8 +314,7 @@ fn prints_the_answer() {
         built("artifacts-binary-edit", "artifacts", 45)
         write("app/src/main.rs", APP)
 
-        # A crate and a dependency added since HEAD: the plan differs from the
-        # base tree's, and the build must still be right.
+        # Add a crate and a dependency to the plan after the commit.
         write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app", "extra"]\nresolver = "2"\n')
         write("extra/Cargo.toml", '[package]\nname = "smoke-extra"\nversion = "0.1.0"\nedition = "2021"\n')
         write("extra/src/lib.rs", "pub fn bonus() -> u32 {\n    8\n}\n")

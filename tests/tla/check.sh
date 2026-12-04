@@ -42,10 +42,10 @@ missing-command CacheSound
 missing-source CacheSound
 missing-generated CacheSound
 missing-registry CacheSound
-missing-seed CacheSound
 missing-fixture CacheSound
 missing-runtime CacheSound
 scope-in-key ReuseUnchanged
+commit-in-key ReuseUnchanged
 recipe-in-key ReuseUnchanged
 link-in-metadata-key ReuseUnchanged
 metadata-in-link-key CacheSound

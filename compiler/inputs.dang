@@ -27,8 +27,6 @@ type RustUnit {
   deps: [String!]!
   """Dependency files read by the compiler."""
   inputs: [ArtifactInput!]!
-  """File names produced by the compiler."""
-  files: [String!]!
   """Helper binaries at the location Cargo publishes them."""
   helpers: [ArtifactInput!]!
   """Archive of this command's generated inputs and external sources."""
@@ -84,24 +82,8 @@ type CompileJob {
   let from: Container!
   let inputs: [CompilerInput!]!
   let command: [String!]!
-  let seedSource: Container
-  let seedCommand: [String!]!
-  let edited: Boolean!
 
   let compiled: Container! {
-    let build = mountInputs(from, inputs)
-    if (seedSource == null) {
-      build.withExec(command, disableDaggerInDagger: true, noInit: true)
-    } else {
-      let seed = mountInputs(seedSource!, inputs).withExec(seedCommand, disableDaggerInDagger: true, noInit: true)
-      if (edited) {
-        build.withMountedDirectory("/incr", seed.directory("/incr"))
-          .withExec(command, disableDaggerInDagger: true, noInit: true)
-      } else if (seed.file("/res/exit").contents == "0\n") {
-        seed
-      } else {
-        build.withExec(command, disableDaggerInDagger: true, noInit: true)
-      }
-    }
+    mountInputs(from, inputs).withExec(command, disableDaggerInDagger: true, noInit: true)
   }
 }

@@ -33,9 +33,8 @@ CargoUnits(s) ==
     \cup (IF "lib" \in s.selected THEN {"lib", "doctest"} ELSE {})
     \cup (IF "other" \in s.selected THEN {"other", "other-test"} ELSE {})
 
-\* Inputs supplied to a step by Cargo and the module. The model includes a
-\* Rust source edit that leaves output unchanged (comment) and an immutable
-\* incremental baseline whose bytes are allowed to affect a dev artifact.
+\* Inputs supplied to a step by Cargo and the module. A source comment
+\* changes the input without changing this fixture's compiler output.
 Local(n, s) ==
     [ command   |-> <<n, IF n = "bin" THEN s.feature ELSE FALSE,
                          n \in Compilers /\ s.optimize, n = "bin" /\ s.metadataOnly>>,
@@ -45,7 +44,6 @@ Local(n, s) ==
       primary   |-> n \in Compilers /\ Package(n) \in s.selected,
       generated |-> IF n = "lib" THEN s.generated ELSE 0,
       registry  |-> IF n = "lib" THEN s.registry ELSE 0,
-      seed      |-> IF n = "bin" THEN s.head ELSE 0,
       body      |-> IF n = "lib" THEN s.body ELSE 0,
       fixture   |-> IF n = "integration" THEN s.fixture ELSE 0,
       runtime   |-> IF n = "integration" THEN s.runtime ELSE 0 ]
@@ -65,7 +63,7 @@ Execute(n, s, inputs) ==
         effective == [local EXCEPT !.comment = 0, !.primary = IF n = "lib" THEN FALSE ELSE @]
         output == <<"artifact", effective, read>>
     IN IF n \in Compilers
-       THEN <<<<"metadata", [effective EXCEPT !.body = 0, !.seed = 0], read>>,
+       THEN <<<<"metadata", [effective EXCEPT !.body = 0], read>>,
               output, <<"executable", effective, read>>>>
        ELSE <<"test result", effective, read>>
 
@@ -96,8 +94,8 @@ SelectUnits(i, s, selected) ==
             ELSE SelectUnits(i - 1, s, selected)
 
 \* Candidate key contract. Mutations exercise the safety and reuse gates
-\* independently. The current broad selection container resembles
-\* scope-in-key. recipe-in-key models a dependency ID that hashes the
+\* independently. scope-in-key models the earlier broad selection container.
+\* recipe-in-key models a dependency ID that hashes the
 \* producer's recipe even when its output bytes are equal.
 Projected(n, s) ==
     LET local == Local(n, s)
@@ -107,7 +105,6 @@ Projected(n, s) ==
          [] Fault = "missing-source" -> [local EXCEPT !.source = 0]
          [] Fault = "missing-generated" -> [local EXCEPT !.generated = 0]
          [] Fault = "missing-registry" -> [local EXCEPT !.registry = 0]
-         [] Fault = "missing-seed" -> [local EXCEPT !.seed = 0]
          [] Fault = "missing-fixture" -> [local EXCEPT !.fixture = 0]
          [] Fault = "missing-runtime" -> [local EXCEPT !.runtime = 0]
          [] OTHER -> local
@@ -119,7 +116,8 @@ Key(n, s, inputs) ==
              [] Fault = "link-in-metadata-key" /\ ArtifactRole(n, s) = 1 -> inputs[d][2]
              [] Fault = "metadata-in-link-key" /\ ArtifactRole(n, s) = 2 -> inputs[d][1]
              [] OTHER -> Read(n, s, inputs[d])],
-       IF Fault = "scope-in-key" THEN s.selected ELSE {} >>
+       IF Fault = "scope-in-key" THEN s.selected ELSE {},
+       IF Fault = "commit-in-key" THEN s.head ELSE 0 >>
 
 \* Start with a clean answer for a previous request. Explore every pair
 \* drawn from the initial snapshot, one prior change and one further change.
