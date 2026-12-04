@@ -109,7 +109,13 @@ def dependency_waits(build, test):
         if node in observed:
             chain.append(names[node])
         node = critical_parent[node]
-    return {"first_compile_ms": first, "observed_compiler_span_ms": max(actual_finish.values()) - first,
+    idle = 0
+    running_until = first
+    for start, end in sorted(observed.values()):
+        idle += max(0, start - running_until)
+        running_until = max(running_until, end)
+    return {"first_compile_ms": first, "observed_compiler_span_ms": running_until - first,
+            "idle_between_compiles_ms": idle,
             "critical_path_ms": finish[last], "critical_path": chain[::-1],
             "units": sorted(rows, key=lambda row: (row["start_ms"], row["unit"]))}
 

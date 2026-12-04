@@ -140,9 +140,11 @@ On an unchanged build followed by tests, add `--dependency-waits` to the
 trace command above. It reports each compiler’s start time, which of its
 prerequisites actually ran, and how long it waited after those finished.
 For a crate whose inputs were already built, the clock starts at the first
-Rust compile. The report also finds the longest chain of measured compiles
-if local file lookup and dispatch were free and enough workers were
-available. Compare that estimate with a real run before claiming a speedup.
+Rust compile. It also reports how long no Rust compiler was running
+between the first and last compile. The report finds the longest chain of
+measured compiles if local file lookup and dispatch were free and enough
+workers were available. Compare that estimate with a real run before
+claiming a speedup.
 
 To reproduce either fd scheduling experiment, apply the matching patch
 to a disposable checkout of `8fb5e01`. Use that checkout as `--module`
@@ -155,7 +157,7 @@ One branch waits for an independent compile before publishing its output.
 The independent compile must start and release it. The dependent compile
 must receive that output. A timeout only bounds a deadlock. [Scheduling check](../tests/dispatch.dang)
 
-### What the Rust rules and the Go module do
+### How other build tools schedule compilers
 
 Bazel’s `rules_rust` 0.74.0 declares a `Rustc` action with the tool,
 arguments, environment, input artifacts and output names. A build script
@@ -195,3 +197,17 @@ to measure in Rust, along with getting metadata before a compile finishes.
 The Rust module supplies helper binaries at compile time and test time
 because either can read them.
 [Measured fd graph](../bench/results/2026-12-04/fd-scheduling/timeline.json) · [Cargo’s compiler timings](https://doc.rust-lang.org/cargo/reference/timings.html#reading-the-graphs)
+
+Mr. Boxington caches Rust compiler outputs with a wrapper around `rustc`.
+Cargo still starts each job and receives its artifact notifications, so
+dependent compilers can start as soon as the metadata they need is ready.
+The Dagger module schedules the recorded compiler invocations itself.
+That lets it put both compiles and test results on Dagger’s graph.
+[How Mr. Boxington works](https://github.com/jdx/mr-boxington/blob/v2.0.0/docs/how-it-works.md#from-command-to-result)
+
+Mr. Boxington v2 can also save `rustc`’s incremental files from a successful
+compile. On a later cache miss, it can restore compatible files for that
+unit before compiling the edit. An ordinary cache hit still restores the
+finished outputs. This is a design to test against our earlier rebuild of
+`HEAD`. It would help a crate with previous compiler state and leaves the
+cost of starting new compiler jobs to the scheduler. [Incremental state in v2](https://github.com/jdx/mr-boxington/pull/1086)
