@@ -61,7 +61,10 @@ type unit struct {
 
 // crate is a crates.io package source, as Cargo.lock pins it.
 type crate struct {
-	Path string `json:"path"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Checksum string `json:"checksum"`
+	Path     string `json:"path"`
 }
 
 type job struct {
@@ -100,6 +103,57 @@ type result struct {
 // keeps it, so a caller can pay for the build ahead of the first compile.
 func (m *Replay) Ready() bool { return true }
 
+// archive is a crate's archive on crates.io, named by its checksum, so the
+// engine holds one copy for every plan and project that locks the version.
+func archive(c crate) *dagger.File {
+	file := c.Name + "-" + c.Version + ".crate"
+	return dag.HTTP("https://static.crates.io/crates/"+c.Name+"/"+file,
+		dagger.HTTPOpts{Checksum: "sha256:" + c.Checksum})
+}
+
+// Archives is the crates.io archive of each crate in crates, a JSON list,
+// under the name Cargo gives it. A command asks once for the whole list:
+// asking per crate would have the engine look each one up on every command.
+func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
+	var list []crate
+	if err := json.Unmarshal([]byte(crates), &list); err != nil {
+		return nil, fmt.Errorf("crates: %w", err)
+	}
+	dir := dag.Directory()
+	for _, c := range list {
+		dir = dir.WithFile(c.Name+"-"+c.Version+".crate", archive(c))
+	}
+	return dir, nil
+}
+
+// Sources is the unpacked source of each crate in crates, a JSON list, in
+// its order. Each is a step keyed by the archive's checksum, so every plan
+// that locks the version shares it, and no unit asks the plan for it.
+func (m *Replay) Sources(
+	// The toolchain, which unpacks the archives.
+	toolchain *dagger.Container,
+	crates string,
+) (*ReplaySources, error) {
+	var list []crate
+	if err := json.Unmarshal([]byte(crates), &list); err != nil {
+		return nil, fmt.Errorf("crates: %w", err)
+	}
+	dirs := make([]*dagger.Directory, len(list))
+	for i, c := range list {
+		dirs[i] = toolchain.
+			WithMountedFile("/tmp/crate.tar.gz", archive(c)).
+			WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xzf /tmp/crate.tar.gz -C /unpacked"}, bare).
+			Directory("/unpacked/" + c.Name + "-" + c.Version)
+	}
+	return &ReplaySources{Directories: dirs}, nil
+}
+
+// ReplaySources is what Sources returns, for Schedule.
+type ReplaySources struct {
+	// Each crate's source directory, in the order they were asked for.
+	Directories []*dagger.Directory
+}
+
 // Schedule runs the units of request, each in the container of bases at its
 // index, with its command and generated inputs read from planner, and
 // returns their outputs in the same order.
@@ -108,12 +162,10 @@ func (m *Replay) Schedule(
 	// The container Cargo planned in, which holds each unit's recorded
 	// command and its archive of generated inputs.
 	planner *dagger.Container,
-	// The toolchain, which unpacks the archives.
-	toolchain *dagger.Container,
 	// Each unit's toolchain with its sources mounted, in request's order.
 	bases []*dagger.Container,
-	// The crates.io archives of the request's crates, in their order.
-	archives []*dagger.File,
+	// What Sources returned for the request's crates, in their order.
+	sources *ReplaySources,
 	// The units and what they read, as JSON.
 	request string,
 ) ([]*ReplayOutput, error) {
@@ -124,18 +176,12 @@ func (m *Replay) Schedule(
 	if len(req.Jobs) != len(bases) {
 		return nil, fmt.Errorf("%d units for %d containers", len(req.Jobs), len(bases))
 	}
-	if len(req.Crates) != len(archives) {
-		return nil, fmt.Errorf("%d crates for %d archives", len(req.Crates), len(archives))
+	if len(req.Crates) != len(sources.Directories) {
+		return nil, fmt.Errorf("%d crates for %d sources", len(req.Crates), len(sources.Directories))
 	}
-	// A registry source is its archive unpacked: a step keyed by the
-	// archive's checksum, so every plan that locks the version shares it,
-	// and no unit asks the plan for it.
 	unpacked := map[string]*dagger.Directory{}
 	for i, c := range req.Crates {
-		unpacked[c.Path] = toolchain.
-			WithMountedFile("/tmp/crate.tar.gz", archives[i]).
-			WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xzf /tmp/crate.tar.gz -C /unpacked"}, bare).
-			Directory("/unpacked/" + path.Base(c.Path))
+		unpacked[c.Path] = sources.Directories[i]
 	}
 	results := map[string]*result{}
 	consumers := map[string][]string{}
