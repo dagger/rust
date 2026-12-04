@@ -38,6 +38,16 @@ func (r *Replay) WithGraphQLQuery(q *querybuilder.Selection) *Replay {
 	}
 }
 
+// Archives is the crates.io archive of each crate in crates, a JSON list,
+// under the name Cargo gives it. A command asks once for the whole list:
+// asking per crate would have the engine look each one up on every command.
+func (r *Replay) Archives(crates string) *Directory {
+	q := r.query.Select("archives")
+	q = q.Arg("crates", crates)
+
+	return new(Directory).WithGraphQLQuery(q)
+}
+
 // A unique identifier for this Replay.
 func (r *Replay) ID(ctx context.Context) (ID, error) {
 	if r.id != nil {
@@ -110,14 +120,13 @@ func (r *Replay) Ready(ctx context.Context) (bool, error) {
 // Schedule runs the units of request, each in the container of bases at its
 // index, with its command and generated inputs read from planner, and
 // returns their outputs in the same order.
-func (r *Replay) Schedule(ctx context.Context, planner *Container, toolchain *Container, bases []*Container, archives []*File, request string) ([]ReplayOutput, error) {
+func (r *Replay) Schedule(ctx context.Context, planner *Container, bases []*Container, sources *ReplaySources, request string) ([]ReplayOutput, error) {
 	assertNotNil("planner", planner)
-	assertNotNil("toolchain", toolchain)
+	assertNotNil("sources", sources)
 	q := r.query.Select("schedule")
 	q = q.Arg("planner", planner)
-	q = q.Arg("toolchain", toolchain)
 	q = q.Arg("bases", bases)
-	q = q.Arg("archives", archives)
+	q = q.Arg("sources", sources)
 	q = q.Arg("request", request)
 
 	q = q.Select("id")
@@ -147,6 +156,21 @@ func (r *Replay) Schedule(ctx context.Context, planner *Container, toolchain *Co
 	}
 
 	return convert(response), nil
+}
+
+// Sources is the unpacked source of each crate in crates, a JSON list, in
+// its order. Each is a step keyed by the archive's checksum, so every plan
+// that locks the version shares it, and no unit asks the plan for it.
+func (r *Replay) Sources(toolchain *Container, crates string) *ReplaySources {
+	assertNotNil("toolchain", toolchain)
+	q := r.query.Select("sources")
+	q = q.Arg("toolchain", toolchain)
+	q = q.Arg("crates", crates)
+
+	return &ReplaySources{
+		query:     q,
+		refetchID: r.refetchID,
+	}
 }
 
 // ReplayOutput is what one unit's exec leaves for the rust module.
@@ -243,4 +267,111 @@ func (r *ReplayOutput) Status() *File {
 	q := r.query.Select("status")
 
 	return new(File).WithGraphQLQuery(q)
+}
+
+// ReplaySources is what Sources returns, for Schedule.
+type ReplaySources struct { // replay (../../:0:0)
+	query *querybuilder.Selection
+	// refetchID is set when this object is built through a field marked
+	// @reevaluate: it fetches its ID on every use, so each use evaluates that
+	// field again.
+	refetchID bool
+
+	id *ID
+}
+
+func (r *ReplaySources) WithGraphQLQuery(q *querybuilder.Selection) *ReplaySources {
+	return &ReplaySources{
+		query: q,
+		// The query's origin is unknown: it may go through a field that
+		// must be reevaluated.
+		refetchID: true,
+	}
+}
+
+// Each crate's source directory, in the order they were asked for.
+func (r *ReplaySources) Directories(ctx context.Context) ([]Directory, error) {
+	q := r.query.Select("directories")
+
+	q = q.Select("id")
+
+	type directories struct {
+		Id ID
+	}
+
+	convert := func(fields []directories) []Directory {
+		out := []Directory{}
+
+		for i := range fields {
+			val := *loaded[*Directory](q, fields[i].Id)
+			out = append(out, val)
+		}
+
+		return out
+	}
+	var response []directories
+
+	q = q.Bind(&response)
+
+	err := q.Execute(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return convert(response), nil
+}
+
+// A unique identifier for this ReplaySources.
+func (r *ReplaySources) ID(ctx context.Context) (ID, error) {
+	if r.id != nil {
+		return *r.id, nil
+	}
+	q := r.query.Select("id")
+
+	var response ID
+
+	q = q.Bind(&response)
+	if r.refetchID {
+		return response, q.Execute(ctx)
+	}
+	return memoizedID(ctx, r.query, func() (ID, error) {
+		err := q.Execute(ctx)
+		return response, err
+	})
+}
+
+// XXX_GraphQLType is an internal function. It returns the native GraphQL type name
+func (r *ReplaySources) XXX_GraphQLType() string {
+	return "ReplaySources"
+}
+
+// XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
+func (r *ReplaySources) XXX_GraphQLIDType() string {
+	return "ID"
+}
+
+// XXX_GraphQLID is an internal function. It returns the underlying type ID
+func (r *ReplaySources) XXX_GraphQLID(ctx context.Context) (string, error) {
+	id, err := r.ID(ctx)
+	if err != nil {
+		return "", err
+	}
+	return string(id), nil
+}
+
+func (r *ReplaySources) MarshalJSON() ([]byte, error) {
+	id, err := r.ID(marshalCtx)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(id)
+}
+func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
+	var id string
+	err := json.Unmarshal(bs, &id)
+	if err != nil {
+		return err
+	}
+	*r = ReplaySources{query: selectNode(Connect().QueryBuilder(), id, "ReplaySources")}
+	return nil
 }

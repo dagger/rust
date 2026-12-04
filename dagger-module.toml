@@ -6,3 +6,7 @@ source = "dang"
 [[dependencies]]
 name = "compiler"
 source = "compiler"
+
+[[dependencies]]
+name = "replay"
+source = "compiler/replay"
