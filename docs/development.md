@@ -73,8 +73,9 @@ dagger api call tests cache-model
 ```
 
 The first command removes a compiler environment variable, skips a
-doctest and adds the whole selection to a key. The contract must catch all
-three. The TLA+ model enumerates edits, commits, reversions and selections
+doctest, adds the whole selection to a key and hides a helper binary from
+an integration test that embeds it. The contract must catch all four.
+The TLA+ model enumerates edits, commits, reversions and selections
 on a small graph. It checks whether metadata, link artifacts and test
 inputs reach every consumer and whether equal inputs reuse work.
 
