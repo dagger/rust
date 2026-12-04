@@ -191,11 +191,7 @@ type Rust {
   let preloadCrates(stubbed: Container!, crates: [LockedCrate!]!): Container! {
     let sample = crates[0]!
     let cache = exec(stubbed, ["bash", "/w/registry.sh", sample.name, sample.version]).stdout.trimSuffix("\n")
-    let archives = crates.map { crate =>
-      let name = crate.name + "-" + crate.version + ".crate"
-      http("https://static.crates.io/crates/" + crate.name + "/" + name, checksum: "sha256:" + crate.checksum)
-    }
-    stubbed.withFiles(cache, archives).sync
+    stubbed.withDirectory(cache, replay.archives(JSON.encode(crates) :: String!)).sync
   }
 
   # Discover the selected graph and download its sources on a stub tree.

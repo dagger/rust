@@ -40,9 +40,12 @@ type functionSpec struct {
 
 var functions = []functionSpec{
 	{Name: "replay", Receiver: "Replay", FnName: "", Args: map[string]argumentSpec{}},
+	{Name: "archives", Receiver: "Replay", FnName: "Archives", Args: map[string]argumentSpec{"crates": {Required: true, Default: "", Encoding: "string"}}},
 	{Name: "ready", Receiver: "Replay", FnName: "Ready", Args: map[string]argumentSpec{}},
-	{Name: "schedule", Receiver: "Replay", FnName: "Schedule", Args: map[string]argumentSpec{"planner": {Required: false, Default: "", Encoding: "string"}, "toolchain": {Required: false, Default: "", Encoding: "string"}, "bases": {Required: true, Default: "", Encoding: "json"}, "archives": {Required: true, Default: "", Encoding: "json"}, "request": {Required: true, Default: "", Encoding: "string"}}},
+	{Name: "schedule", Receiver: "Replay", FnName: "Schedule", Args: map[string]argumentSpec{"planner": {Required: false, Default: "", Encoding: "string"}, "bases": {Required: true, Default: "", Encoding: "json"}, "sources": {Required: false, Default: "", Encoding: "json"}, "request": {Required: true, Default: "", Encoding: "string"}}},
+	{Name: "sources", Receiver: "Replay", FnName: "Sources", Args: map[string]argumentSpec{"toolchain": {Required: false, Default: "", Encoding: "string"}, "crates": {Required: true, Default: "", Encoding: "string"}}},
 	{Name: "replayOutput", Receiver: "ReplayOutput", FnName: "", Args: map[string]argumentSpec{}},
+	{Name: "replaySources", Receiver: "ReplaySources", FnName: "", Args: map[string]argumentSpec{}},
 }
 
 func main() {
