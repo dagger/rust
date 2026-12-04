@@ -96,13 +96,19 @@ end-to-end timings. Count build-script executions as well. Cargo’s
 Cargo can report previously generated build-script outputs in its JSON
 messages even when the script stayed cached.
 
-On fd the current planner runs the script that builds jemalloc four
-times. Local Cargo runs it once. A fix must reuse both its generated
-files and the ordered instructions it prints for Cargo. Check the other
-direction on a fixture too. Change a watched C header, turn on a feature
-that affects the script, or change a tracked environment variable.
-The generated output and the final executable must still agree with
-a fresh Cargo build. [Measured executions and output hashes](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
+On fd the current planner builds jemalloc four times. Local Cargo builds
+it once. The performance target is one execution on that same unedited
+sequence. A reusable build-script result includes both the files in
+`OUT_DIR` and the ordered instructions the script printed for Cargo.
+[Measured executions and output hashes](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
+
+The cache contract also builds a small C library. Its value depends on a
+header and a Cargo feature. Selecting a package switches the feature.
+Editing only the header makes fresh Cargo and Dagger report the same
+failing assertion, and both executables must print the new value. This
+also covers a change to a tracked environment variable. The C compiler
+gets the original inputs, but a new `cargo:rustc-env` instruction must
+change what the Rust executable prints.
 
 Go’s module gets the native compiler commands for a cgo package from
 the Go toolchain’s dry run. It executes them in that package’s cached
