@@ -233,6 +233,84 @@ def compare_switch(contract, compare_plan=False):
         raise ContractError(f"The first package selection ran extra work: {narrowed['counts']}")
 
 
+def compare_native_build(contract):
+    # The app enables b's feature. Selecting b alone leaves it disabled.
+    # Cargo's build script compiles a C archive and tells rustc how to link it.
+    contract.write("b/build.rs", """use std::{env, path::PathBuf, process::Command};
+
+fn main() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let offset = if env::var_os("CARGO_FEATURE_APP_FEATURE").is_some() { 7 } else { 0 };
+    let object = out.join("value.o");
+    assert!(Command::new("cc").arg(format!("-DOFFSET={offset}"))
+        .args(["-c", "value.c", "-o"]).arg(&object).status().unwrap().success());
+    assert!(Command::new("ar").arg("crs").arg(out.join("libvalue.a")).arg(object)
+        .status().unwrap().success());
+    println!("cargo:rerun-if-changed=value.h");
+    println!("cargo:rerun-if-changed=value.c");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=value");
+    println!("cargo:rerun-if-env-changed=FIXTURE_LINK_OFFSET");
+    let link_offset = env::var("FIXTURE_LINK_OFFSET").unwrap_or_else(|_| "0".into());
+    println!("cargo:rustc-env=LINK_OFFSET={link_offset}");
+}
+""")
+    contract.write("b/value.c", '#include "value.h"\nint native_value(void) { return VALUE + OFFSET; }\n')
+    header = "#define VALUE 35\n"
+    contract.write("b/value.h", header)
+    with (contract.project / "b/src/b.rs").open("a") as rust:
+        rust.write("""
+extern "C" { fn native_value() -> std::ffi::c_int; }
+pub fn linked_value() -> i32 {
+    let value = unsafe { native_value() };
+    value + env!("LINK_OFFSET").parse::<i32>().unwrap()
+}
+#[test]
+fn linked_archive_matches_features() {
+    let expected = if cfg!(feature = "app-feature") { 42 } else { 35 };
+    assert_eq!(linked_value(), expected, "cache contract: native archive");
+}
+""")
+    app = contract.project / "src/main.rs"
+    app.write_text(app.read_text().replace("b::answer()", "b::linked_value()"))
+    cli = str(contract.args.cli)
+
+    def compare_app(label, expected):
+        target = contract.logs / (label + "-target")
+        _, native = contract.run(label + "-cargo", ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "app"],
+                                 extra_env={"CARGO_TARGET_DIR": str(target)})
+        executable = contract.logs / (label + "-app")
+        contract.run(label + "-build", [cli, "api", "call", "rust", "artifacts", "file",
+                                       "--path=debug/app", "export", f"--path={executable}"])
+        _, exported = contract.run(label + "-dagger", [str(executable)])
+        values = native.read_text().strip(), exported.read_text().strip()
+        if values != (str(expected), str(expected)):
+            raise ContractError(f"{label}: expected {expected}, Cargo printed {values[0]!r}, Dagger {values[1]!r}")
+        print(f"PASS {label}: both executables printed {expected}", flush=True)
+        archive, = target.rglob("libvalue.a")
+        return archive.read_bytes()
+
+    original = compare_app("native-build", 42)
+    contract.compare("native-workspace-tests")
+    for kind in ("check", "clippy"):
+        contract.run("native-" + kind, [cli, "check", "--rust", "--check=" + kind])
+    contract.compare("native-feature-off", ("b",))
+    contract.compare("native-feature-on", ("b", "app"))
+
+    contract.write("b/value.h", "#define VALUE 36\n")
+    contract.compare("native-header-changed", ("b",), failure="cache contract: native archive")
+    if compare_app("native-edited-build", 43) == original:
+        raise ContractError("The header edit did not change the native control archive")
+    contract.write("b/value.h", header)
+    contract.compare("native-header-repaired", ("b",))
+
+    # The C compiler gets the original inputs. Only a Cargo directive changes.
+    contract.write(".cargo/config.toml", '[env]\nFIXTURE_LINK_OFFSET = "2"\n')
+    if compare_app("native-script-directive", 44) != original:
+        raise ContractError("The directive-only edit changed the native control archive")
+    (contract.project / ".cargo/config.toml").unlink()
+
+
 def verify_fault(args, root, name, module, expected):
     try:
         contract = Contract(args, root, module)
@@ -308,6 +386,7 @@ def main():
     if unrelated["compiled"] or unrelated["tested"]:
         raise ContractError(f"An edit to unselected c invalidated app: {unrelated}")
     contract.write("expect-dependency.txt", "either\n")
+    compare_native_build(contract)
     contract.write("b/expect-feature.txt", "off\n")
     contract.compare("b-alone", ("b",))
     contract.compare("b-with-app", ("b", "app"), failure="cache contract: feature from selected app")
