@@ -100,7 +100,10 @@ type Tests {
     runCacheContract(repo, false, toolchain, expect)
   }
 
-  """Prove the contract detects a missing compiler variable, skipped doctest and unnecessarily wide key."""
+  """
+  Check that the cache contract detects missing compiler inputs, a skipped
+  doctest and a key that invalidates work after a selection change.
+  """
   pub cacheContractMutations(
     repo: Directory! @defaultPath(path: "/")
       @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!tests", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),

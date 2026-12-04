@@ -129,12 +129,14 @@ fn launches_cargo_binary() {
 }
 """)
 
-    def compare(self, label, packages=(), failure=None, fallback=False, compare_plan=False):
+    def compare(self, label, packages=(), failure=None, fallback=False, compare_plan=False, prepare_binary=False):
         workspace = ["--workspace"] if not packages else [arg for name in packages for arg in ("-p", name)]
         records = self.logs / f"{label}-commands"
         env = {"CARGO_TARGET_DIR": str(self.logs / f"{label}-target")}
         if compare_plan:
             env.update(native_env(records))
+        if prepare_binary:
+            self.run(label + "-cargo-build", ["cargo", "build", "--locked", "--offline", *workspace], extra_env=env)
         native_code, cargo = self.run(label + "-cargo", ["cargo", "test", "--locked", "--offline",
                                                          "--no-fail-fast", *workspace],
                                       allow_failure=True, extra_env=env)
@@ -231,6 +233,34 @@ def compare_switch(contract, compare_plan=False):
     # The first narrow plan sees the same compiler and runtime inputs for c.
     if narrowed["compiled"] or narrowed["tested"]:
         raise ContractError(f"The first package selection ran extra work: {narrowed['counts']}")
+
+
+def compare_embedded_helper(contract):
+    app = contract.project / "src/main.rs"
+    launch = contract.project / "tests/launch.rs"
+    original_app = app.read_text()
+    original_launch = launch.read_text()
+    try:
+        launch.write_text('''
+#[test]
+fn embeds_the_current_helper() {
+    let embedded = include_bytes!(env!("CARGO_BIN_EXE_app"));
+    let current = std::fs::read(env!("CARGO_BIN_EXE_app")).unwrap();
+    assert!(embedded.as_slice() == current.as_slice(), "cache contract: stale embedded binary");
+}
+''')
+        # Cargo guarantees a binary for the test run. Build it first for the
+        # native comparison so the compiler that embeds it can read it too.
+        contract.compare("embedded-helper", ("app",), prepare_binary=True)
+        edited_app = original_app.replace('println!("{}", b::answer());', 'println!("changed {}", b::answer());')
+        assert edited_app != original_app, "The fixture's binary edit must change its source"
+        app.write_text(edited_app)
+        edited = contract.compare("embedded-helper-after-edit", ("app",), prepare_binary=True)
+        if "launch" not in edited["compiled"] or ("app", "launch") not in edited["targets"]:
+            raise ContractError("Changing an embedded helper must recompile and rerun its test")
+    finally:
+        app.write_text(original_app)
+        launch.write_text(original_launch)
 
 
 def compare_native_build(contract):
@@ -397,6 +427,8 @@ def verify_fault(args, root, name, module, expected):
             contract.compare("workspace-primary", failure="cache contract: primary package")
         elif name == "scope-in-key":
             compare_switch(contract)
+        elif name == "helper-only-at-runtime":
+            compare_embedded_helper(contract)
         else:
             contract.compare("c-doctest", ("c",))
     except ContractError as error:
@@ -467,6 +499,7 @@ def main():
     if unrelated["compiled"] or unrelated["tested"]:
         raise ContractError(f"An edit to unselected c invalidated app: {unrelated}")
     contract.write("expect-dependency.txt", "either\n")
+    compare_embedded_helper(contract)
     compare_native_build(contract)
     contract.write("b/expect-feature.txt", "off\n")
     contract.compare("b-alone", ("b",))
@@ -495,6 +528,10 @@ def main():
                           mount + '.withMountedFile("/view/selection", built.file("/rec/actions/plan.json"))')
             verify_fault(args, args.output / "scope-in-key", "scope-in-key", wide,
                          "The first package selection ran extra work")
+            runtime_helper = root / "helper-only-at-runtime"
+            broken_module(module, runtime_helper, "compiler/main.dang", "(u.inputs + u.helpers).map", "u.inputs.map")
+            verify_fault(args, args.output / "helper-only-at-runtime", "helper-only-at-runtime", runtime_helper,
+                         "couldn't read")
 
 
 if __name__ == "__main__":
