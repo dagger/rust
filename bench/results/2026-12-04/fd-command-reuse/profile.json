@@ -1,0 +1,290 @@
+{
+  "module": "8fb5e01",
+  "analyzer_source": "dagger/dagger@a5ea9235fc08c2e5ef102d3246f9126680d06a46 .dagger/modules/engine-lab/wcprof-report",
+  "method": "One isolated beta.31 engine. Flush its wcprof recorder immediately before and after each timed Dagger command. The critical path is rooted in the module function that performed the build or check. Engine logs identify compiler and test executions. Container intervals can overlap. The Python projection is measured inside the planning container. Cargo --timings reports actual build-script executions. Benchmark report exports are outside the timed command. Raw profile dumps can be regenerated with --wcprof --script-timings.",
+  "commands": [
+    {
+      "action": "build",
+      "wcprof_sha256": "0a46ddf25a05880b43f3ff1d1d5675774896a320af72d93e474898b732ccf6d6",
+      "dropped_events": 0,
+      "root": "Rust[.]artifacts$",
+      "root_duration": "64.43s",
+      "critical_path_top": [
+        {
+          "class": "exec_phase exec.processRun",
+          "seconds": 59.49
+        },
+        {
+          "class": "call HTTPState._resolve",
+          "seconds": 1.84
+        },
+        {
+          "class": "call Directory.file",
+          "seconds": 1.29
+        },
+        {
+          "class": "exec_phase exec.runtimeStart",
+          "seconds": 0.14167
+        },
+        {
+          "class": "wait lock dagql.egraph",
+          "seconds": 0.10447
+        },
+        {
+          "class": "call File.sync",
+          "seconds": 0.10289
+        },
+        {
+          "class": "internal withFiles.mountDestAndCopy",
+          "seconds": 0.08687
+        },
+        {
+          "class": "wait lock snapshots.snapshotManager.mu",
+          "seconds": 0.08345
+        },
+        {
+          "class": "internal dagql.publishResult",
+          "seconds": 0.08139
+        },
+        {
+          "class": "call compiler:Compiler.artifacts",
+          "seconds": 0.07884
+        },
+        {
+          "class": "exec_phase exec.generateBaseSpec",
+          "seconds": 0.07864
+        },
+        {
+          "class": "exec_phase withExec.prepareMounts",
+          "seconds": 0.06322
+        }
+      ],
+      "compiler_steps": 56,
+      "test_steps": 0,
+      "compiler_window": [
+        52.797,
+        65.013
+      ],
+      "index_seconds": [],
+      "restore_seconds": []
+    },
+    {
+      "action": "test",
+      "wcprof_sha256": "e024cc68f918c0abcde16d9a49d9626f576031f7303e394af41f2b78149fb337",
+      "dropped_events": 0,
+      "root": "RustCrate[.]__check_test$",
+      "root_duration": "14.46s",
+      "critical_path_top": [
+        {
+          "class": "exec_phase exec.processRun",
+          "seconds": 11.13
+        },
+        {
+          "class": "call Directory.file",
+          "seconds": 1.26
+        },
+        {
+          "class": "call File.sync",
+          "seconds": 0.44092
+        },
+        {
+          "class": "exec_phase exec.generateBaseSpec",
+          "seconds": 0.12398
+        },
+        {
+          "class": "call compiler:Compiler.prepareTests",
+          "seconds": 0.11815
+        },
+        {
+          "class": "exec_phase exec.runtimeStart",
+          "seconds": 0.10523
+        },
+        {
+          "class": "wait lock dagql.egraph",
+          "seconds": 0.09115
+        },
+        {
+          "class": "exec_phase withExec.prepareMounts",
+          "seconds": 0.09016
+        },
+        {
+          "class": "call_exec HTTPState._resolve",
+          "seconds": 0.08524
+        },
+        {
+          "class": "call Container.withMountedFile",
+          "seconds": 0.06267
+        },
+        {
+          "class": "exec_phase exec.setupRootfs",
+          "seconds": 0.06214
+        },
+        {
+          "class": "call rust:RustCrate.__check_test",
+          "seconds": 0.06123
+        }
+      ],
+      "compiler_steps": 18,
+      "test_steps": 2,
+      "compiler_window": [
+        3.768,
+        13.467
+      ],
+      "index_seconds": [
+        0.081
+      ],
+      "restore_seconds": [
+        0.178
+      ],
+      "before_compiler_window": {
+        "op": 100178,
+        "dump_start_ms": 2440,
+        "dump_end_ms": 3725,
+        "meaning": "Window around the hand-off from the Cargo planning pass to the ordinary Rust compiler actions in this separately profiled run. Critical-chain time is attributed once. Operation counts include overlapping work.",
+        "critical_chain_seconds": {
+          "Directory.file": 0.9669,
+          "File.sync": 0.01606
+        },
+        "operations_in_subtree": {
+          "Directory.file": 216,
+          "File.sync": 215,
+          "session.serveQuery": 458
+        }
+      }
+    },
+    {
+      "action": "check",
+      "wcprof_sha256": "b14457c7ecaf3604f84d2c18913077e45a6974662a665500239d07ec6dc939d4",
+      "dropped_events": 0,
+      "root": "Rust[.]__check_check$",
+      "root_duration": "10.68s",
+      "critical_path_top": [
+        {
+          "class": "exec_phase exec.processRun",
+          "seconds": 8.13
+        },
+        {
+          "class": "call Directory.file",
+          "seconds": 1.25
+        },
+        {
+          "class": "call rust:Rust.__check_check",
+          "seconds": 0.10041
+        },
+        {
+          "class": "call_exec HTTPState._resolve",
+          "seconds": 0.09647
+        },
+        {
+          "class": "exec_phase exec.runtimeStart",
+          "seconds": 0.08302
+        },
+        {
+          "class": "call File.sync",
+          "seconds": 0.07977
+        },
+        {
+          "class": "call compiler:Compiler.validate",
+          "seconds": 0.07962
+        },
+        {
+          "class": "exec_phase exec.generateBaseSpec",
+          "seconds": 0.07532
+        },
+        {
+          "class": "exec_phase withExec.prepareMounts",
+          "seconds": 0.07454
+        },
+        {
+          "class": "wait lock dagql.egraph",
+          "seconds": 0.07078
+        },
+        {
+          "class": "internal graphql.resolve",
+          "seconds": 0.04282
+        },
+        {
+          "class": "wait lock snapshots.snapshotManager.mu",
+          "seconds": 0.03721
+        }
+      ],
+      "compiler_steps": 50,
+      "test_steps": 0,
+      "compiler_window": [
+        3.186,
+        10.746
+      ],
+      "index_seconds": [],
+      "restore_seconds": [
+        0.149
+      ]
+    },
+    {
+      "action": "clippy",
+      "wcprof_sha256": "56b1864f19b6c36610b1f6f2e111cc091db8403dea59af1b8af94c486099d21b",
+      "dropped_events": 0,
+      "root": "Rust[.]__check_clippy$",
+      "root_duration": "14.41s",
+      "critical_path_top": [
+        {
+          "class": "exec_phase exec.processRun",
+          "seconds": 11.76
+        },
+        {
+          "class": "call Directory.file",
+          "seconds": 1.29
+        },
+        {
+          "class": "wait lock dagql.egraph",
+          "seconds": 0.11297
+        },
+        {
+          "class": "exec_phase exec.generateBaseSpec",
+          "seconds": 0.09937
+        },
+        {
+          "class": "call File.sync",
+          "seconds": 0.09934
+        },
+        {
+          "class": "exec_phase exec.runtimeStart",
+          "seconds": 0.09881
+        },
+        {
+          "class": "call compiler:Compiler.validate",
+          "seconds": 0.08107
+        },
+        {
+          "class": "call rust:Rust.__check_clippy",
+          "seconds": 0.08068
+        },
+        {
+          "class": "exec_phase withExec.prepareMounts",
+          "seconds": 0.07839
+        },
+        {
+          "class": "call Query.node",
+          "seconds": 0.07448
+        },
+        {
+          "class": "internal graphql.resolve",
+          "seconds": 0.05432
+        },
+        {
+          "class": "call_exec HTTPState._resolve",
+          "seconds": 0.05412
+        }
+      ],
+      "compiler_steps": 56,
+      "test_steps": 0,
+      "compiler_window": [
+        4.007,
+        14.496
+      ],
+      "index_seconds": [],
+      "restore_seconds": [
+        0.145
+      ]
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "date": "2026-12-04",
+  "engine_image": "registry.dagger.io/engine:v1.0.0-beta.31",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "rounds": 1,
+  "module_files": {
+    "compiler/dagger-module.toml": "61ba2c55a9de479c1702984f6d3c92d8c57b4910ab5d399bbfbf81f76afc40c0",
+    "compiler/inputs.dang": "0ac15b76b11dbcfad84bfa6fbf0bcfe84d5183b53889fe22a64cd998678cd38e",
+    "compiler/main.dang": "b778e8587800f15ac4471906f9376ec40370309085774cb775ee4c8e1e881679",
+    "compiler/scripts/links.sh": "89f44fd7944f5b5a74f6f576614c28393b09847f11c365f20751b54bb052f8f2",
+    "compiler/scripts/plan.py": "16b3856518a43a2a8d85ad297d022ef2c804d4cd9362dcca096490e893d41c47",
+    "compiler/scripts/plan.sh": "88ca3d8db88a64f99d0388bbbc9576abd3e715217bfebcace9981d29fbf257e4",
+    "compiler/scripts/plan_inputs.py": "be0eef4c4f3d2b919a2c8ed67840759ec0e1989b68a99e18626746eaf874ed43",
+    "compiler/scripts/record.sh": "81a3153d07140ec786ac9a87ebc68772c8b4d604329ba8c154c929c5e0ac95a5",
+    "compiler/scripts/registry.py": "54c951dcc2a979ce2b819fbd3d0747dc76d8434008c055d2d9d9b57b06812162",
+    "compiler/scripts/registry.sh": "088fd62c3f9011d8dfd8b67fde183bf7e1af0357bb1fe92ce9957accc10e840c",
+    "compiler/scripts/run.sh": "59f40694316b6be9b7be3e09cb12eb1223a5cc3e72f6da0ff21caf332b8b8997",
+    "compiler/scripts/script_cache.py": "8807804a612c832ea294aeb2e1404f12605262650c24f710091ddde8bf820718",
+    "compiler/scripts/stub.sh": "c1ec23d45e0ae4bf279baf56a5dfd17bf8c662871ebf04305de07be399407a99",
+    "compiler/scripts/unit.sh": "76d98286c0f0c4a4c5067088e62c2bf225d8aa22170a663137897bdd4bda021e",
+    "compiler/tests.dang": "0141368af8f3810ed7205e7daff7dc607ebe95ddd018c36077d1dd990f960e01",
+    "dagger-module.toml": "85d8adf24e8fca41e0698490e1c389ae0ca73a426982a57603d7cf9ce2bd3fa6",
+    "main.dang": "0adafe7eb8e8f5e0e6163000b4087a84934f0ec77ed3741906a27d0f25cdb69e"
+  },
+  "cli_version": "version:     v1.0.0-beta.31",
+  "machine": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 8
+  },
+  "projects": {
+    "fd": {
+      "repository": "https://github.com/sharkdp/fd",
+      "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d"
+    }
+  },
+  "dagger_timing": "Complete CLI command with engine wcprof recording enabled",
+  "cargo_timing": "Inside the same Rust image; excludes docker exec startup",
+  "lockfile_sha256": {
+    "0-fd": "40f37dc4cce29c91b0009eced5da3e82ec281a4d4960d5d36ddc15f95855387a"
+  },
+  "results": {
+    "fd": {
+      "1 build": {
+        "dagger artifacts": {
+          "samples": [
+            65.3526441580616
+          ],
+          "failures": 0,
+          "median": 65.3526441580616,
+          "min": 65.3526441580616,
+          "max": 65.3526441580616
+        },
+        "cargo incremental": {
+          "samples": [
+            52.83784169703722
+          ],
+          "failures": 0,
+          "median": 52.83784169703722,
+          "min": 52.83784169703722,
+          "max": 52.83784169703722
+        }
+      },
+      "2 test": {
+        "dagger check test": {
+          "samples": [
+            15.114156316965818
+          ],
+          "failures": 0,
+          "median": 15.114156316965818,
+          "min": 15.114156316965818,
+          "max": 15.114156316965818
+        },
+        "cargo incremental": {
+          "samples": [
+            6.053810892160982
+          ],
+          "failures": 0,
+          "median": 6.053810892160982,
+          "min": 6.053810892160982,
+          "max": 6.053810892160982
+        }
+      },
+      "3 check": {
+        "dagger check check": {
+          "samples": [
+            11.195126163307577
+          ],
+          "failures": 0,
+          "median": 11.195126163307577,
+          "min": 11.195126163307577,
+          "max": 11.195126163307577
+        },
+        "cargo incremental": {
+          "samples": [
+            3.660632099956274
+          ],
+          "failures": 0,
+          "median": 3.660632099956274,
+          "min": 3.660632099956274,
+          "max": 3.660632099956274
+        }
+      },
+      "4 clippy": {
+        "dagger check clippy": {
+          "samples": [
+            14.897233117837459
+          ],
+          "failures": 0,
+          "median": 14.897233117837459,
+          "min": 14.897233117837459,
+          "max": 14.897233117837459
+        },
+        "cargo incremental": {
+          "samples": [
+            0.5729654007591307
+          ],
+          "failures": 0,
+          "median": 0.5729654007591307,
+          "min": 0.5729654007591307,
+          "max": 0.5729654007591307
+        }
+      }
+    }
+  },
+  "command_sequence": [
+    "build",
+    "test",
+    "check",
+    "clippy"
+  ],
+  "script_timings": "Cargo --timings in the real planning passes and native Cargo. Report exports are outside the timed commands."
+}
