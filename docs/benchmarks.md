@@ -1,219 +1,153 @@
 # How long does a Rust edit take?
 
-We change the Rust project and hold the Dagger module fixed. Both tools
-see the same edits. For ripgrep, we time the whole Dagger CLI command
-and time Cargo inside a container with the same Rust image.
+We edit the Rust project, keep its build results and time the next command.
+Dagger’s time includes the CLI, the engine and reporting the result. Cargo
+runs inside the same Rust image. Its time includes the Cargo process and
+excludes starting the Docker client. Builds stop with the artifact in the
+engine. Exporting adds the time to copy it to your machine.
 
-## Cache experiment on ripgrep
+## After editing a crate
 
-The switch below changes only the test selection. The application’s
-source stays the same. These are five paired rounds on the same checkout.
+We added a private function to the application or top-level library in
+each project. Each cell shows **Dagger / incremental Cargo**, in seconds.
+This is one round on a shared eight-CPU Linux machine with Rust 1.100.1,
+Dagger v1.0.0-beta.31 and module commit `05c4f7b`. Each project had its
+own engine and Cargo target directory.
 
-| Whole command | Saved module | Per-action cache | Native Cargo |
+| Next command | ripgrep | fd | Serde |
 |---|---:|---:|---:|
-| Workspace tests from an empty build cache | 26.48 s | 35.43 s | 17.90 s |
-| Switch to the application’s tests | 15.82 s | 13.11 s | 0.94 s |
-| Test the application again | 0.95 s | 1.09 s | 0.94 s |
+| Build | 5.74 / 0.56 | 2.01 / 0.45 | 1.87 / 0.16 |
+| Test the workspace | 10.72 / 4.77 | 4.95 / 1.27 | 22.05 / 4.79 |
+| Type-check | 4.31 / 0.23 | 1.49 / 0.22 | 1.68 / 0.17 |
+| Run Clippy | 4.10 / 0.33 | 1.48 / 0.30 | 1.67 / 0.21 |
+| Check formatting | 1.06 / 0.39 | 0.65 / 0.10 | 0.86 / 0.27 |
 
-The switch improved in all five pairs. Cold workspace tests had a slower
-median, so this remains an experiment. The raw runs contain the engine,
-toolchain and exact module file hashes. [Five pairs](../bench/results/2026-12-03/cache-actions/selection-repeat/summary.json)
+On this revision, `artifacts` and `dev-artifacts` build the same graph.
+The original driver called both after the code edit. The table uses the
+first call. For fd that was 2.01 s. The 0.79 s second call already had the
+edited binary. The driver now measures one build per edit.
+[159 observations](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/observations.json) · [Project revisions, toolchains and module hashes](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/summary.json)
 
-One earlier switch took 31.22 s on the candidate and 18.50 s on the
-saved module. Cargo’s first planning pass took 15.1 s on the candidate.
-It updated the registry index and fetched crates again. The engine
-recorded 4.3 s of I/O pressure during that pass. Preparing the test
-binaries took about nine seconds on both.
+![Full ripgrep edit loop and first invocations on all three projects](benchmark.svg)
 
-With checksum-keyed archives and a shared Cargo download step, a separate
-traced switch took 12.63 s. Cargo reported no downloads during the switch.
-The planner’s Python passes took about 0.6 s in total and preparing test
-binaries took 8.4 s. Native Cargo already had the two binaries and spent
-0.03 s preparing them. [Trace notes](../bench/results/2026-12-03/cache-actions/trace-notes.json)
+## Why does fd spend a minute starting its tests?
 
-## Ripgrep on a developer machine
+Both tools had already built fd. Cargo reused that build and took 5.53 s
+to prepare two test programs. Its 170 unit tests and 126 integration tests
+finished in 0.02 s and 0.74 s. With Dagger the two programs also finished
+in under a second. Most of the extra wait came before the first test.
 
-Three rounds on one shared Linux/amd64 host. Each round starts with a new
-engine and Cargo target directory, then keeps both warm between edits.
-The edit timings use Dagger v1.0.0-beta.31, module `0f2560b` and Rust 1.100.1.
-[All 162 timings and exact revisions](../bench/results/2026-12-02/ripgrep-dev-loop/summary.json)
+| First invocation in the session | Dagger, whole command | Cargo, whole command | Dagger’s main planning pass |
+|---|---:|---:|---:|
+| Build | 65.43 s | 52.87 s | 47.30 s |
+| Test | 61.45 s | 6.31 s | 48.29 s |
+| Type-check | 58.15 s | 3.65 s | 48.01 s |
+| Clippy | 70.34 s | 2.43 s | 49.27 s |
 
-![The full ripgrep edit loop with Dagger and Cargo](benchmark.svg)
+A second run used the same files throughout, with one engine and one Cargo
+target directory. Build, test, check and Clippy took **65.34, 60.85, 58.62
+and 61.31 s** with Dagger. Cargo took **56.86, 6.25, 3.77 and 0.59 s**.
+The gap persists when switching commands is the only change.
+[Unedited sequence and engine spans](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-sequence/)
 
-After the CLI edit, two Dagger workspace test runs took 4.53 s. The third
-took 15.51 s. All three compiled the same three targets and ran the same
-two test programs. Compilation took about 11.1 s in the slow run and
-1.1 s in the others. Executing the tests took about one second each time.
-The trace locates the delay in compilation and has no resource counters
-to explain it. [Compiler timings for all three rounds](../bench/results/2026-12-02/ripgrep-dev-loop/diagnostics.json)
+The plans do real work. fd uses jemalloc, a C library compiled by a
+dependency’s Cargo build script. We ran the planner again on the pinned
+checkout with Cargo’s own `--timings` report. It built jemalloc for
+45.62 s during build, 45.90 s during test, 44.93 s during check and
+45.01 s during Clippy. All four produced the same two archive checksums.
+With one warm target directory, Cargo built jemalloc once. During tests it
+ran only the build scripts for `getrandom` and `rustix`. During check and
+Clippy it ran zero build scripts. This replay identifies the work inside
+the earlier spans. Its timings are a separate measurement.
+[Executed build scripts, Cargo report hashes and archive checksums](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
 
-## What makes the short loop slower?
+The module already keeps individual Rust compiler results. A build
+script’s generated files and linker instructions still belong to the
+whole command’s plan. The next cache change needs to give that script
+its own result. The four commands above should build jemalloc once. A
+change to a watched C source, build flag or toolchain must still reach
+the library and the code that links it. [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
 
-The December 3 replay changes one thing at a time. We switch package
-selection on the same tree, and commit a tree both tools have already
-built. These are medians of three rounds at the same ripgrep revision
-and with module `f65bdee`, which has the same compiler code as the chart.
+## What accounts for the wait on other projects?
 
-| Action | Dagger | Cargo |
+**ripgrep tests.** After the builds, the first workspace test command
+took 24.72 s with Dagger and 11.72 s with Cargo. Dagger spent 5.67 s in
+planning containers. Its 25 compiler steps spanned 14.95 s, then 23 test
+and doctest steps spanned 2.49 s. Cargo reported its test targets ready
+in 7.52 s.
+
+**ripgrep type-check.** The first check took 27.01 s with Dagger and
+4.22 s with Cargo. Planning used 4.87 s. Then 10.93 s passed before the
+first compiler started. The engine logged 200 API requests and 90 content
+digest events in that gap. The 37 compiler steps spanned a further 10.31 s.
+The log locates the delay but gives no elapsed time for each digest.
+[ripgrep engine timings](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/ripgrep-engine-diagnostics.json)
+
+**Serde tests.** After an edit to the top crate, 28 compiler steps spanned
+17.89 s of Dagger’s 22.05 s. Four test steps followed and spanned 1.56 s.
+Cargo prepared its targets in 3.04 s and finished the suite in 4.79 s.
+Counting which Rust actions ran and how long they waited matters even
+after build-script reuse improves. [Engine spans and Cargo summaries](../bench/results/2026-12-03/cache-actions/clean-baseline/edit-loop/engine-phases.json)
+
+## Time to see a failing assertion
+
+All four tools ran the same 292 globset unit tests from ripgrep and the
+same 96 tests from Serde’s `test_de` target. We broke an existing test,
+waited for the assertion to appear, repaired the code and waited for
+success. Each tool had a warm cache. These are medians of five rounds
+with rotating tool order. Bazel and Buck2 used explicit rules for these
+targets. Each tool used its own default compiler and linker settings.
+
+| Tool | globset, failure / repair | Serde, failure / repair |
 |---|---:|---:|
-| Switch from workspace tests to the application, with no edit | 15.75 s | 0.95 s |
-| Test that package again | 0.92 s | 0.95 s |
-| Build after committing the already built edit | 3.02 s | 0.04 s |
-| Report a failing assertion in the application | 2.87 s | 0.68 s |
-| Verify the repair | 3.92 s | 1.60 s |
+| Cargo | 0.40 / 0.42 s | 0.59 / 0.60 s |
+| Buck2 | 1.30 / 1.30 s | 1.35 / 1.40 s |
+| Bazel | 1.95 / 1.97 s | 1.94 / 1.92 s |
+| Dagger | 2.37 / 2.29 s | 3.15 / 2.99 s |
 
-**Switching packages.** Cargo reused the binaries and ran the tests.
-Dagger took 6.1–6.9 s to prepare dependencies and another 6.6–6.8 s
-compiling 11 targets. Cargo did change some inputs. For eight of those
-targets it dropped `CARGO_PRIMARY_PACKAGE`, an environment variable Rust
-code can read. The other three recorded commands were identical. Their
-dependency outputs may still differ. Each compiler step inherits the
-whole selection’s snapshot and plan archive, so a selection change alone
-can invalidate a build whose own inputs agree.
-[Compared Cargo commands](../bench/results/2026-12-02/cache-audit.json)
+![Time to the globset assertion and to a passing repair](four-tool-feedback.svg)
 
-In a newer traced round, the switch took 23.43 s with per-crate replay,
-10.43 s with one Cargo command inside Dagger, and 1.47 s with native Cargo.
-Replay spent 6.2 s on dependencies, ran two planning passes, then prepared
-11 compiler targets. The two test programs took 0.1 s and 1.4 s. The extra
-work starts well before the assertions run.
-[Trace breakdown and all three timings](../bench/results/2026-12-03/selection-trace/)
+On Serde the Dagger repairs ranged from 2.69 to 8.23 s. The 8.23 s
+repair compiled one test target in 1.61 s, then waited 4.95 s before
+the test started. The engine removed 603 filesystem snapshots during
+that interval. The 6.46 s repair overlapped 91 removals before the
+package check started. On a failing run the test had already failed at
+2.75 s, but the assertion appeared at 4.58 s. The engine spent 1.37 s
+flushing telemetry during that interval. These are observed overlaps.
+The logs cannot attribute every millisecond of the wait.
+[globset samples](../bench/results/2026-12-03/cache-actions/clean-baseline/globset/) · [Serde samples and engine events](../bench/results/2026-12-03/cache-actions/clean-baseline/serde/)
 
-A separate `wcprof` replay recorded 18 container executions on the switch
-and zero on the repeat. All 51 inspected files from registry dependencies
-matched. Eight workspace `.rlib` archives differed, although their `.rmeta`
-files matched. The application commands were identical and their linked
-binaries came out identical, even though the commands read those changed
-archives.
+## Earlier experiments
 
-With incremental compilation turned off, all 11 targets produced matching
-files across the two selections. The three application commands then had
-matching dependency bytes as well. This gives a concrete workload for
-testing reuse across selections. [Cache entries and compared artifacts](../bench/results/2026-12-03/selection-trace/cache-comparison.json)
-
-We tried starting package tests from the workspace’s dependency build.
-It reduced the package switch from 15.30 s to 9.84 s at the median. The
-first `globset` run went from 8.79 s to 17.86 s because it compiled unused
-dependencies. [Paired switch and cold-start samples](../bench/results/2026-12-03/workspace-seed/)
-
-**Committing.** We tested a narrower seed that compiled only the ripgrep
-executable at `HEAD`. In three paired rounds we warmed regular artifacts
-on each engine, then built for development, edited the executable, and
-built again after committing the edit. These are median command times.
-
-| Development build | Git seed | Clean compiler actions |
-|---|---:|---:|
-| Start from a warmed regular build | 3.25 s | 0.85 s |
-| Build after the edit | 4.00 s | 5.11 s |
-| Build after committing the same bytes | 3.44 s | 0.85 s |
-| Total wait for the three commands | 10.63 s | 6.79 s |
-
-The warm seed saved time on the edit. The clean build reused its result
-after the commit and was faster over the median cycle. One clean edit took
-13.77 s. Its only compiler invocation ran for 1.60 s. Planning took 5.71 s,
-with about 5.6 s between setup finishing and the compiler starting.
-Both artifact commands now use the clean action cache.
-[All paired samples and engine traces](../bench/results/2026-12-03/cache-actions/seed-versus-clean/)
-
-**Failing and fixing a test.** Dagger took about 0.6 s to plan and
-1.1–1.2 s to compile three targets on the failing edit. The failing unit
-test itself finished in under 0.1 s. Cargo spent about 0.7 s preparing
-its targets, then stopped at the failed unit-test program. On the repair
-both tools ran the integration tests as well. Dagger’s compilation took
-1.1 s in two rounds and 3.5 s in the slow round, where the whole command
-took 6.28 s. These timings end when the command exits.
-[All 57 observations](../bench/results/2026-12-03/ripgrep-feedback/observations.json) · [Engine timings](../bench/results/2026-12-03/ripgrep-feedback/diagnostics.json)
-
-One round on `fd` took 105.40 s with Dagger and 56.86 s with Cargo to warm
-the package tests from empty caches. After that, the failing assertion
-appeared at 5.20 s and 0.60 s. Both commands saw the same edit and failed
-at the expected assertion. [fd timings and revision](../bench/results/2026-12-03/fd-feedback/)
-
-## Cargo, Bazel and Buck2
-
-All four tools ran the same 292 `globset` unit tests from ripgrep and the
-same 96 tests in Serde’s `test_de`. Each tool kept a warm cache. The table
-shows the median time until the failing assertion appears and until the
-repair passes, in seconds. We used Rust 1.100.1 and rotated tool order over
-five rounds on one shared machine.
-
-| Workload | Cargo | Buck2 | Bazel | Dagger |
-|---|---:|---:|---:|---:|
-| Ripgrep `globset`, failure / repair | 0.59 / 0.69 | 1.46 / 1.45 | 1.67 / 1.84 | 2.26 / 2.48 |
-| Serde `test_de`, failure / repair | 0.59 / 0.59 | 1.46 / 1.38 | 1.70 / 1.46 | 2.47 / 1.90 |
-
-Dagger replayed Cargo’s compiler commands. Bazel and Buck2 had explicit
-rules for the selected target, and all four used their own default compiler
-and linker settings. Dagger’s time to the assertion ranged from 1.60 to
-4.11 s on globset and 1.82 to 5.64 s on Serde. The ranges are worth keeping
-alongside the medians when comparing changes on this host.
-[Ripgrep fixture and samples](../bench/results/2026-12-03/globset-four-tool/) · [Serde fixture and samples](../bench/results/2026-12-03/serde-four-tool/)
-
-The older four-test Codex comparison used Rust 1.99.1 and Dagger’s
-whole-Cargo fallback. It gives a separate look at dispatch overhead.
-[Codex fixture and samples](../bench/results/2026-12-02/elapsed/)
-
-## Real commits and CI
-
-We replayed two upstream ripgrep diffs as working-tree edits and committed
-each one before applying the next. Each cell is Dagger / Cargo, in seconds.
-
-| Upstream change | Build | Workspace tests | Type-check | Clippy | Format |
-|---|---:|---:|---:|---:|---:|
-| Tighten literal matching in `globset` | 3.52 / 2.05 | 7.69 / 5.83 | 1.92 / 0.70 | 2.27 / 0.84 | 0.87 / 0.37 |
-| Use byte keys for parent lookups in `ignore` | 6.23 / 1.31 | 41.00 / 5.20 | 2.52 / 0.34 | 2.97 / 0.50 | 0.87 / 0.37 |
-
-Each edit ran tests in five packages. In the 41 s run, compiler steps
-occupied about 37 s, including setup for the new baseline. Several
-compiler steps each reported about five seconds waiting on I/O, with
-overlapping waits. The tests ran in 1.41 s.
-[Revisions and all five commands](../bench/results/2026-12-02/ripgrep-upstream/summary.json) · [Compiler timings and I/O counters](../bench/results/2026-12-02/ripgrep-upstream/diagnostics.json)
-
-In a separate CI simulation, the Dagger engine kept the previous build and
-test results. Cargo kept third-party outputs and dropped workspace outputs.
-A shared matcher edit took 28.81 s with Dagger in one round and 6.49–6.53 s
-in the other three. Cargo took 9.19–9.53 s. Seven traced replays had the same
-affected test packages and took 6.08–6.53 s with Dagger. The original slow
-run recorded package completion times only.
-[CI observations](../bench/results/2026-12-02/ci-ripgrep/observations.json) · [Traced replays](../bench/results/2026-12-02/cache-audit.json)
+- **Switch from workspace tests to one package without an edit.** In five paired ripgrep runs, narrowing compiler inputs reduced the median switch from 15.82 to 13.11 s. Cargo took 0.94 s. The first test from an empty cache went from 26.48 to 35.43 s. Cargo can change features or compiler environment when the package selection changes. The traces compare commands and dependency files across the two selections. [Five pairs](../bench/results/2026-12-03/cache-actions/selection-repeat/) · [Compared commands and files](../bench/results/2026-12-03/selection-trace/cache-comparison.json)
+- **Build from an incremental snapshot of HEAD.** The snapshot helped a warmed ripgrep edit in all three pairs, at 4.00 s versus 5.11 s at the median. Counting preparation, the edit and the subsequent commit, the median total was 10.63 s with the snapshot and 6.79 s with clean compiler actions. One clean edit took 13.77 s. The compiler itself ran for 1.60 s. The module now uses the same immutable build for both artifact commands. [Paired timings and engine traces](../bench/results/2026-12-03/cache-actions/seed-versus-clean/)
+- **Real commits and CI.** Two upstream ripgrep commits exercised all five commands. A separate CI simulation kept Dagger’s tested base and restored Cargo’s third-party dependencies. Earlier runs on fd, bat, Serde and Tokio show how much the project matters. [Upstream commits](../bench/results/2026-12-02/ripgrep-upstream/) · [CI runs](../bench/results/2026-12-02/ci-ripgrep/) · [Five-project history on one machine](benchmark-history.svg)
 
 ## Reproduce
 
-Use the beta.31 CLI with Docker running. The output path must be new.
-Each round provisions its own engine and Cargo container.
+Use the beta.31 CLI with Docker running. Each output directory must be
+new. The benchmark checks the expected pass or failure and keeps the
+logs, module hashes, project revisions and lockfile hashes. The first
+command holds the project files fixed and asks what carries over from
+one Cargo command to the next. The second also measures edits.
 
 ```sh
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/rust-feedback --feedback
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/rust-selection --feedback --focus=selection --rounds 1 --compare-fallback --trace-dagger
-python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/rust-bench --only ripgrep
-python3 bench/figure.py bench/results/2026-12-02/ripgrep-dev-loop/summary.json docs/benchmark.svg \
-  --switch-summary bench/results/2026-12-03/ripgrep-feedback/summary.json \
-  --switch-trace bench/results/2026-12-03/selection-trace \
-  --paired-switch bench/results/2026-12-03/cache-actions/selection-repeat/summary.json \
-  --engine-trace bench/results/2026-12-03/cache-actions/fd-phases.json \
-  --engine-trace bench/results/2026-12-03/cache-actions/serde-phases.json
+python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/fd-sequence --only fd --rounds 1 --command-sequence build test check clippy
+python3 bench/benchmark.py --cli "$(command -v dagger)" --checkouts /tmp/checkouts --output /tmp/rust-edits --only ripgrep fd serde --rounds 3
+python3 bench/trace_compare.py /tmp/fd-sequence --project fd --single --scenario '2 test'
 ```
 
-Use `--focus=assertion` to measure only a failing test and its repair, or
-`--focus=commit` to isolate the cost of changing `HEAD`. Assertion runs
-record the first time the relevant diagnostic appears as well as the time
-until exit. `--compare-fallback` adds an isolated engine running ordinary
-Cargo. `--trace-dagger` records which steps ran. Use ordinary CLI output
-for latency measurements and trace mode to investigate a slow run.
-`bench/trace_compare.py` reads the saved engine logs and aligns the actual
-container runs with each command.
+Compare a change with `--compare-module /path/to/baseline`. Run paired
+rounds on an idle host, keep the full range, and check which actions ran.
+Use `--cold-action test` for tests on empty build caches or `--history
+ripgrep --actions build test check clippy fmt` for consecutive commits.
+The four-tool runner verifies the list of tests before timing the edits.
+[globset fixture](../bench/results/2026-12-03/globset-four-tool/fixture.json) · [Serde fixture](../bench/results/2026-12-03/serde-four-tool/fixture.json)
 
-For a performance change, run at least five paired rounds with
-`--compare-module`. First compare the same module revision on both engines
-to see the host’s variation. Keep the full range and verify which compiler
-and test steps ran. A smaller median inside that variation needs another run.
-`--cold-action test` measures the first test command on empty build caches.
-`--history ripgrep --actions build test check clippy fmt` replays the same
-upstream edits on both tools.
+To regenerate the charts for these results, run from the module root.
 
-For the four-tool workloads, use the revision, lockfiles and build rules in
-the saved `fixture.json`. `bench/rust_tools.py --help` lists the two checkout
-paths and the tool binaries it needs. The driver compares the test inventory
-before timing any edit.
-
-[Historical five-project chart](benchmark-history.svg) · [All saved benchmark data](../bench/results/)
+```sh
+data=bench/results/2026-12-03/cache-actions
+python3 bench/figure.py "$data/clean-baseline/edit-loop/summary.json" docs/benchmark.svg --project ripgrep --artifact-builds --first-commands --paired-switch "$data/selection-repeat/summary.json"
+python3 bench/figures.py docs
+```

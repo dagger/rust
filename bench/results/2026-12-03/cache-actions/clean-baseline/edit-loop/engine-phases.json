@@ -1,0 +1,1831 @@
+{
+  "units": "Wall seconds relative to CLI start. Concurrent windows overlap. Each Cargo planning container can run real build scripts. Native package log messages and compiler invocations have different granularity.",
+  "observations": [
+    {
+      "project": "fd",
+      "scenario": "first build",
+      "tool": "dagger artifacts",
+      "dagger_seconds": 65.43258967110887,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 6,
+          "first_start": 0.768,
+          "last_finish": 51.483,
+          "longest": 0.463
+        },
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 2.266,
+          "last_finish": 51.356,
+          "longest": 47.303
+        },
+        "Compiles": {
+          "executed": 56,
+          "first_start": 52.326,
+          "last_finish": 65.081,
+          "longest": 2.339
+        }
+      },
+      "cargo": {
+        "tool": "cargo",
+        "seconds": 52.8740221792832,
+        "profile_ready_seconds": 52.83,
+        "compiled_or_checked": [
+          "Compiling bitflags v2.13.2",
+          "Compiling libc v0.2.191",
+          "Compiling cfg_aliases v0.2.2",
+          "Compiling proc-macro2 v1.0.107",
+          "Compiling memchr v2.8.3",
+          "Compiling quote v1.0.47",
+          "Compiling rustix v1.1.6",
+          "Compiling unicode-ident v1.0.27",
+          "Compiling crossbeam-utils v0.8.23",
+          "Compiling utf8parse v0.2.2",
+          "Compiling shlex v2.0.1",
+          "Compiling find-msvc-tools v0.1.15",
+          "Compiling linux-raw-sys v0.12.1",
+          "Compiling cfg-if v1.0.5",
+          "Compiling anstyle-parse v1.0.0",
+          "Compiling anstyle-query v1.1.5",
+          "Compiling cc v1.10.0",
+          "Compiling crossbeam-epoch v0.9.21",
+          "Compiling regex-syntax v0.8.11",
+          "Compiling aho-corasick v1.1.5",
+          "Compiling colorchoice v1.0.5",
+          "Compiling anstyle v1.0.14",
+          "Compiling is_terminal_polyfill v1.70.2",
+          "Compiling syn v3.0.9",
+          "Compiling nix v0.30.1",
+          "Compiling anstream v1.0.0",
+          "Compiling nix v0.31.3",
+          "Compiling strsim v0.11.1",
+          "Compiling terminal_size v0.4.4",
+          "Compiling heck v0.5.0",
+          "Compiling clap_lex v1.1.1",
+          "Compiling crossbeam-deque v0.8.8",
+          "Compiling clap_builder v4.6.7",
+          "Compiling bstr v1.13.1",
+          "Compiling same-file v1.0.6",
+          "Compiling log v0.4.34",
+          "Compiling anyhow v1.0.104",
+          "Compiling tikv-jemalloc-sys v0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "Compiling regex-automata v0.4.18",
+          "Compiling walkdir v2.5.0",
+          "Compiling jiff-core v1.0.2",
+          "Compiling bitflags v1.3.2",
+          "Compiling once_cell v1.21.4",
+          "Compiling nu-ansi-term v0.50.3",
+          "Compiling lscolors v0.21.0",
+          "Compiling ctrlc v3.5.2",
+          "Compiling argmax v0.4.0",
+          "Compiling faccess v0.2.4",
+          "Compiling crossbeam-channel v0.5.17",
+          "Compiling etcetera v0.11.0",
+          "Compiling jiff v1.0.3",
+          "Compiling normpath v1.5.2",
+          "Compiling clap_derive v4.6.7",
+          "Compiling globset v0.4.21",
+          "Compiling regex v1.13.1",
+          "Compiling ignore v0.4.34",
+          "Compiling clap v4.6.7",
+          "Compiling clap_complete v4.6.12",
+          "Compiling tikv-jemallocator v0.7.0",
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "after a commit",
+      "tool": "dagger dev-artifacts",
+      "dagger_seconds": 0.7614038311876357,
+      "dagger_phases": {},
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.05643338290974498,
+        "profile_ready_seconds": 0.04,
+        "compiled_or_checked": [],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "tests: first run",
+      "tool": "dagger check test",
+      "dagger_seconds": 61.45366118988022,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 2,
+          "first_start": 0.42,
+          "last_finish": 49.249,
+          "longest": 48.289
+        },
+        "Compiles": {
+          "executed": 18,
+          "first_start": 50.505,
+          "last_finish": 60.034,
+          "longest": 2.154
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 60.182,
+          "last_finish": 61.044,
+          "longest": 0.861
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 6.312941493932158,
+        "profile_ready_seconds": 5.53,
+        "compiled_or_checked": [
+          "Compiling rustix v1.1.6",
+          "Compiling syn v3.0.9",
+          "Compiling getrandom v0.4.3",
+          "Compiling fastrand v2.5.0",
+          "Compiling filetime v0.2.29",
+          "Compiling diff v0.1.13",
+          "Compiling terminal_size v0.4.4",
+          "Compiling tempfile v3.27.0",
+          "Compiling clap_builder v4.6.7",
+          "Compiling test-case-core v3.4.0",
+          "Compiling clap_derive v4.6.7",
+          "Compiling test-case-macros v3.4.0",
+          "Compiling test-case v3.4.0",
+          "Compiling clap v4.6.7",
+          "Compiling clap_complete v4.6.12",
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": [
+          "src/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "tests: after top edit",
+      "tool": "dagger check test",
+      "dagger_seconds": 4.945411085616797,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 1,
+          "first_start": 0.43,
+          "last_finish": 0.44,
+          "longest": 0.01
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 0.713,
+          "last_finish": 3.682,
+          "longest": 1.064
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 3.775,
+          "last_finish": 4.553,
+          "longest": 0.777
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 1.2683677030727267,
+        "profile_ready_seconds": 0.47,
+        "compiled_or_checked": [
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": [
+          "src/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "tests: one package",
+      "tool": "dagger check test",
+      "dagger_seconds": 5.221496957354248,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 1,
+          "first_start": 0.604,
+          "last_finish": 0.624,
+          "longest": 0.02
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 0.867,
+          "last_finish": 3.888,
+          "longest": 1.067
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 3.982,
+          "last_finish": 4.778,
+          "longest": 0.795
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 1.2557721151970327,
+        "profile_ready_seconds": 0.49,
+        "compiled_or_checked": [
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": [
+          "src/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "feedback: failing test",
+      "tool": "dagger check test",
+      "dagger_seconds": 4.753799541853368,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 1,
+          "first_start": 0.761,
+          "last_finish": 0.778,
+          "longest": 0.017
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 1.129,
+          "last_finish": 4.176,
+          "longest": 1.089
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 4.274,
+          "last_finish": 4.342,
+          "longest": 0.068
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.5594411762431264,
+        "profile_ready_seconds": 0.52,
+        "compiled_or_checked": [
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": [
+          "src/main.rs"
+        ]
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "feedback: repaired test",
+      "tool": "dagger check test",
+      "dagger_seconds": 5.596262542996556,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 1,
+          "first_start": 0.435,
+          "last_finish": 0.445,
+          "longest": 0.01
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 0.723,
+          "last_finish": 4.134,
+          "longest": 1.236
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 4.245,
+          "last_finish": 5.165,
+          "longest": 0.919
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 1.6138457329943776,
+        "profile_ready_seconds": 0.57,
+        "compiled_or_checked": [
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": [
+          "src/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "ci: top crate changed",
+      "tool": "dagger check test",
+      "dagger_seconds": 5.137062506750226,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 1,
+          "first_start": 0.487,
+          "last_finish": 0.497,
+          "longest": 0.01
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 0.738,
+          "last_finish": 3.848,
+          "longest": 1.122
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 3.944,
+          "last_finish": 4.75,
+          "longest": 0.806
+        }
+      },
+      "cargo": {
+        "tool": "cargo, dependencies cached",
+        "seconds": 2.0249361149035394,
+        "profile_ready_seconds": 1.24,
+        "compiled_or_checked": [
+          "Compiling fd-find v10.5.2"
+        ],
+        "test_executables": [
+          "src/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "check: first run",
+      "tool": "dagger check check",
+      "dagger_seconds": 58.153264495078474,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 2,
+          "first_start": 0.545,
+          "last_finish": 49.037,
+          "longest": 48.01
+        },
+        "Compiles": {
+          "executed": 50,
+          "first_start": 49.988,
+          "last_finish": 57.638,
+          "longest": 1.624
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 3.6507578077726066,
+        "profile_ready_seconds": 3.63,
+        "compiled_or_checked": [
+          "Checking bitflags v2.13.2",
+          "Checking memchr v2.8.3",
+          "Checking libc v0.2.191",
+          "Checking linux-raw-sys v0.12.1",
+          "Checking cfg-if v1.0.5",
+          "Checking utf8parse v0.2.2",
+          "Checking crossbeam-utils v0.8.23",
+          "Checking colorchoice v1.0.5",
+          "Checking is_terminal_polyfill v1.70.2",
+          "Checking regex-syntax v0.8.11",
+          "Checking anstyle-parse v1.0.0",
+          "Checking anstyle-query v1.1.5",
+          "Checking anstyle v1.0.14",
+          "Checking clap_lex v1.1.1",
+          "Checking strsim v0.11.1",
+          "Checking same-file v1.0.6",
+          "Checking log v0.4.34",
+          "Checking anstream v1.0.0",
+          "Checking walkdir v2.5.0",
+          "Checking jiff-core v1.0.2",
+          "Checking rustix v1.1.6",
+          "Checking crossbeam-epoch v0.9.21",
+          "Checking bitflags v1.3.2",
+          "Checking nu-ansi-term v0.50.3",
+          "Checking once_cell v1.21.4",
+          "Checking aho-corasick v1.1.5",
+          "Checking bstr v1.13.1",
+          "Checking crossbeam-deque v0.8.8",
+          "Checking crossbeam-channel v0.5.17",
+          "Checking anyhow v1.0.104",
+          "Checking etcetera v0.11.0",
+          "Checking normpath v1.5.2",
+          "Checking terminal_size v0.4.4",
+          "Checking clap_builder v4.6.7",
+          "Checking jiff v1.0.3",
+          "Checking lscolors v0.21.0",
+          "Checking nix v0.31.3",
+          "Checking nix v0.30.1",
+          "Checking tikv-jemalloc-sys v0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "Checking faccess v0.2.4",
+          "Checking regex-automata v0.4.18",
+          "Checking tikv-jemallocator v0.7.0",
+          "Checking argmax v0.4.0",
+          "Checking ctrlc v3.5.2",
+          "Checking clap v4.6.7",
+          "Checking clap_complete v4.6.12",
+          "Checking globset v0.4.21",
+          "Checking regex v1.13.1",
+          "Checking ignore v0.4.34",
+          "Checking fd-find v10.5.2"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "fd",
+      "scenario": "clippy: first run",
+      "tool": "dagger check clippy",
+      "dagger_seconds": 70.34052630187944,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 2,
+          "first_start": 0.397,
+          "last_finish": 67.557,
+          "longest": 4.048
+        },
+        "Cargo planning": {
+          "executed": 2,
+          "first_start": 1.309,
+          "last_finish": 51.075,
+          "longest": 49.267
+        },
+        "Compiles": {
+          "executed": 56,
+          "first_start": 51.999,
+          "last_finish": 69.918,
+          "longest": 1.847
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 2.4258183976635337,
+        "profile_ready_seconds": 2.38,
+        "compiled_or_checked": [
+          "Checking fd-find v10.5.2"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "first build",
+      "tool": "dagger artifacts",
+      "dagger_seconds": 18.657046305015683,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 6,
+          "first_start": 0.817,
+          "last_finish": 7.409,
+          "longest": 0.317
+        },
+        "Cargo planning": {
+          "executed": 4,
+          "first_start": 1.935,
+          "last_finish": 7.305,
+          "longest": 2.208
+        },
+        "Compiles": {
+          "executed": 36,
+          "first_start": 7.606,
+          "last_finish": 18.266,
+          "longest": 2.527
+        }
+      },
+      "cargo": {
+        "tool": "cargo",
+        "seconds": 8.455153902992606,
+        "profile_ready_seconds": 8.41,
+        "compiled_or_checked": [
+          "Compiling libc v0.2.189",
+          "Compiling memchr v2.8.3",
+          "Compiling regex-syntax v0.8.11",
+          "Compiling log v0.4.33",
+          "Compiling serde_core v1.0.229",
+          "Compiling shlex v2.0.1",
+          "Compiling zmij v1.0.23",
+          "Compiling find-msvc-tools v0.1.9",
+          "Compiling crossbeam-utils v0.8.22",
+          "Compiling cfg-if v1.0.4",
+          "Compiling encoding_rs v0.8.35",
+          "Compiling serde_json v1.0.151",
+          "Compiling serde v1.0.229",
+          "Compiling pkg-config v0.3.33",
+          "Compiling crossbeam-epoch v0.9.20",
+          "Compiling aho-corasick v1.1.5",
+          "Compiling grep-matcher v0.1.9",
+          "Compiling termcolor v1.4.1",
+          "Compiling crossbeam-deque v0.8.7",
+          "Compiling itoa v1.0.18",
+          "Compiling same-file v1.0.6",
+          "Compiling anyhow v1.0.104",
+          "Compiling walkdir v2.5.0",
+          "Compiling jobserver v0.1.35",
+          "Compiling encoding_rs_io v0.1.8",
+          "Compiling memmap2 v0.9.11",
+          "Compiling cc v1.4.0",
+          "Compiling ripgrep v15.2.0",
+          "Compiling textwrap v0.16.2",
+          "Compiling regex-automata v0.4.18",
+          "Compiling lexopt v0.3.2",
+          "Compiling pcre2-sys v0.2.10",
+          "Compiling pcre2 v0.2.11",
+          "Compiling grep-pcre2 v0.1.10",
+          "Compiling bstr v1.13.0",
+          "Compiling globset v0.4.20",
+          "Compiling grep-searcher v0.1.17",
+          "Compiling grep-regex v0.1.14",
+          "Compiling grep-printer v0.3.1",
+          "Compiling grep-cli v0.1.12",
+          "Compiling ignore v0.4.33",
+          "Compiling grep v0.4.1"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "edit: top crate",
+      "tool": "dagger artifacts",
+      "dagger_seconds": 5.744746155105531,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.405,
+          "last_finish": 2.948,
+          "longest": 2.543
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 3.052,
+          "last_finish": 3.064,
+          "longest": 0.012
+        },
+        "Compiles": {
+          "executed": 1,
+          "first_start": 3.487,
+          "last_finish": 5.473,
+          "longest": 1.986
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.5561127052642405,
+        "profile_ready_seconds": 0.54,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "edit: internal crate",
+      "tool": "dagger artifacts",
+      "dagger_seconds": 6.500485714059323,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.42,
+          "last_finish": 2.843,
+          "longest": 2.423
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 2.966,
+          "last_finish": 2.98,
+          "longest": 0.014
+        },
+        "Compiles": {
+          "executed": 7,
+          "first_start": 3.214,
+          "last_finish": 6.226,
+          "longest": 1.816
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.8461428438313305,
+        "profile_ready_seconds": 0.83,
+        "compiled_or_checked": [
+          "Compiling grep-matcher v0.1.9",
+          "Compiling grep-searcher v0.1.17",
+          "Compiling grep-regex v0.1.14",
+          "Compiling grep-pcre2 v0.1.10",
+          "Compiling grep-printer v0.3.1",
+          "Compiling grep v0.4.1",
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "edit: README",
+      "tool": "dagger dev-artifacts",
+      "dagger_seconds": 7.929866119287908,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 2,
+          "first_start": 0.49,
+          "last_finish": 5.138,
+          "longest": 2.38
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 5.276,
+          "last_finish": 5.287,
+          "longest": 0.011
+        },
+        "Compiles": {
+          "executed": 1,
+          "first_start": 5.697,
+          "last_finish": 7.462,
+          "longest": 1.765
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.5129092531278729,
+        "profile_ready_seconds": 0.5,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "after a commit",
+      "tool": "dagger dev-artifacts",
+      "dagger_seconds": 0.7580870031379163,
+      "dagger_phases": {},
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.04398053605109453,
+        "profile_ready_seconds": 0.03,
+        "compiled_or_checked": [],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "tests: first run",
+      "tool": "dagger check test",
+      "dagger_seconds": 24.719996181782335,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 0.443,
+          "last_finish": 6.174,
+          "longest": 2.656
+        },
+        "Compiles": {
+          "executed": 25,
+          "first_start": 6.613,
+          "last_finish": 21.566,
+          "longest": 1.77
+        },
+        "Tests": {
+          "executed": 23,
+          "first_start": 21.721,
+          "last_finish": 24.208,
+          "longest": 2.487
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 11.724747607950121,
+        "profile_ready_seconds": 7.52,
+        "compiled_or_checked": [
+          "Compiling proc-macro2 v1.0.107",
+          "Compiling regex v1.13.1",
+          "Compiling unicode-ident v1.0.24",
+          "Compiling quote v1.0.47",
+          "Compiling crossbeam-channel v0.5.16",
+          "Compiling glob v0.3.4",
+          "Compiling grep-pcre2 v0.1.10",
+          "Compiling grep v0.4.1",
+          "Compiling grep-printer v0.3.1",
+          "Compiling grep-cli v0.1.12",
+          "Compiling globset v0.4.20",
+          "Compiling grep-searcher v0.1.17",
+          "Compiling ignore v0.4.33",
+          "Compiling syn v3.0.3",
+          "Compiling grep-matcher v0.1.9",
+          "Compiling grep-regex v0.1.14",
+          "Compiling serde_derive v1.0.229",
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/tests.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/gitignore_matched_path_or_any_parents_tests.rs",
+          "tests/gitignore_skip_bom.rs",
+          "crates/core/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "tests: after top edit",
+      "tool": "dagger check test",
+      "dagger_seconds": 10.718408168759197,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.446,
+          "last_finish": 2.992,
+          "longest": 2.546
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 3.239,
+          "last_finish": 3.251,
+          "longest": 0.012
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 3.762,
+          "last_finish": 9.089,
+          "longest": 1.778
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 9.282,
+          "last_finish": 10.218,
+          "longest": 0.935
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 4.769878557883203,
+        "profile_ready_seconds": 0.59,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/tests.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/gitignore_matched_path_or_any_parents_tests.rs",
+          "tests/gitignore_skip_bom.rs",
+          "crates/core/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "tests: one package",
+      "tool": "dagger check test",
+      "dagger_seconds": 12.765002632047981,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 0.356,
+          "last_finish": 2.362,
+          "longest": 0.913
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 2.508,
+          "last_finish": 2.521,
+          "longest": 0.013
+        },
+        "Compiles": {
+          "executed": 13,
+          "first_start": 2.681,
+          "last_finish": 11.288,
+          "longest": 1.847
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 11.426,
+          "last_finish": 12.405,
+          "longest": 0.978
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 1.6137117468751967,
+        "profile_ready_seconds": 0.65,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": [
+          "crates/core/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "feedback: failing test",
+      "tool": "dagger check test",
+      "dagger_seconds": 8.203668794129044,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.385,
+          "last_finish": 1.359,
+          "longest": 0.974
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.472,
+          "last_finish": 1.485,
+          "longest": 0.013
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 1.906,
+          "last_finish": 7.548,
+          "longest": 1.899
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 7.689,
+          "last_finish": 7.728,
+          "longest": 0.037
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.7138648042455316,
+        "profile_ready_seconds": 0.69,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": [
+          "crates/core/main.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "feedback: repaired test",
+      "tool": "dagger check test",
+      "dagger_seconds": 9.12428035074845,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.376,
+          "last_finish": 1.383,
+          "longest": 1.007
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.502,
+          "last_finish": 1.515,
+          "longest": 0.013
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 1.943,
+          "last_finish": 7.585,
+          "longest": 1.859
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 7.715,
+          "last_finish": 8.701,
+          "longest": 0.984
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 1.5806605638936162,
+        "profile_ready_seconds": 0.65,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": [
+          "crates/core/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "ci: tested base",
+      "tool": "dagger check test",
+      "dagger_seconds": 10.946677623782307,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.56,
+          "last_finish": 3.545,
+          "longest": 2.985
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 4.377,
+          "last_finish": 10.19,
+          "longest": 1.889
+        }
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "ci: top crate changed",
+      "tool": "dagger check test",
+      "dagger_seconds": 11.413778027053922,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.501,
+          "last_finish": 3.274,
+          "longest": 2.773
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 3.588,
+          "last_finish": 3.601,
+          "longest": 0.013
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 4.142,
+          "last_finish": 9.822,
+          "longest": 1.826
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 10.032,
+          "last_finish": 10.997,
+          "longest": 0.965
+        }
+      },
+      "cargo": {
+        "tool": "cargo, dependencies cached",
+        "seconds": 10.479438874870539,
+        "profile_ready_seconds": 5.97,
+        "compiled_or_checked": [
+          "Compiling grep-matcher v0.1.9",
+          "Compiling globset v0.4.20",
+          "Compiling ripgrep v15.2.0",
+          "Compiling grep-regex v0.1.14",
+          "Compiling grep-searcher v0.1.17",
+          "Compiling grep-pcre2 v0.1.10",
+          "Compiling grep-cli v0.1.12",
+          "Compiling grep-printer v0.3.1",
+          "Compiling ignore v0.4.33",
+          "Compiling grep v0.4.1"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/tests.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/gitignore_matched_path_or_any_parents_tests.rs",
+          "tests/gitignore_skip_bom.rs",
+          "crates/core/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "ci: inner crate changed",
+      "tool": "dagger check test",
+      "dagger_seconds": 16.42519944999367,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.519,
+          "last_finish": 3.247,
+          "longest": 2.728
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 3.52,
+          "last_finish": 3.533,
+          "longest": 0.013
+        },
+        "Compiles": {
+          "executed": 18,
+          "first_start": 3.796,
+          "last_finish": 15.241,
+          "longest": 1.853
+        },
+        "Tests": {
+          "executed": 8,
+          "first_start": 15.378,
+          "last_finish": 16.028,
+          "longest": 0.609
+        }
+      },
+      "cargo": {
+        "tool": "cargo, dependencies cached",
+        "seconds": 10.111637867987156,
+        "profile_ready_seconds": 5.95,
+        "compiled_or_checked": [
+          "Compiling grep-matcher v0.1.9",
+          "Compiling globset v0.4.20",
+          "Compiling ripgrep v15.2.0",
+          "Compiling grep-regex v0.1.14",
+          "Compiling grep-searcher v0.1.17",
+          "Compiling grep-pcre2 v0.1.10",
+          "Compiling grep-cli v0.1.12",
+          "Compiling grep-printer v0.3.1",
+          "Compiling ignore v0.4.33",
+          "Compiling grep v0.4.1"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/tests.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "tests/gitignore_matched_path_or_any_parents_tests.rs",
+          "tests/gitignore_skip_bom.rs",
+          "crates/core/main.rs",
+          "tests/tests.rs"
+        ]
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "check: first run",
+      "tool": "dagger check check",
+      "dagger_seconds": 27.01391815301031,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 0.263,
+          "last_finish": 5.299,
+          "longest": 2.35
+        },
+        "Compiles": {
+          "executed": 37,
+          "first_start": 16.227,
+          "last_finish": 26.536,
+          "longest": 1.545
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 4.220614830031991,
+        "profile_ready_seconds": 4.2,
+        "compiled_or_checked": [
+          "Checking memchr v2.8.3",
+          "Checking regex-syntax v0.8.11",
+          "Checking log v0.4.33",
+          "Checking libc v0.2.189",
+          "Checking cfg-if v1.0.4",
+          "Checking serde_core v1.0.229",
+          "Checking zmij v1.0.23",
+          "Checking encoding_rs v0.8.35",
+          "Checking crossbeam-utils v0.8.22",
+          "Checking itoa v1.0.18",
+          "Checking termcolor v1.4.1",
+          "Checking aho-corasick v1.1.5",
+          "Checking grep-matcher v0.1.9",
+          "Checking crossbeam-epoch v0.9.20",
+          "Checking same-file v1.0.6",
+          "Checking walkdir v2.5.0",
+          "Checking crossbeam-deque v0.8.7",
+          "Compiling ripgrep v15.2.0",
+          "Checking anyhow v1.0.104",
+          "Checking textwrap v0.16.2",
+          "Checking lexopt v0.3.2",
+          "Checking encoding_rs_io v0.1.8",
+          "Checking memmap2 v0.9.11",
+          "Compiling jobserver v0.1.35",
+          "Compiling cc v1.4.0",
+          "Checking regex-automata v0.4.18",
+          "Checking serde_json v1.0.151",
+          "Checking serde v1.0.229",
+          "Compiling pcre2-sys v0.2.10",
+          "Checking pcre2 v0.2.11",
+          "Checking grep-pcre2 v0.1.10",
+          "Checking bstr v1.13.0",
+          "Checking globset v0.4.20",
+          "Checking grep-searcher v0.1.17",
+          "Checking grep-regex v0.1.14",
+          "Checking grep-cli v0.1.12",
+          "Checking ignore v0.4.33",
+          "Checking grep-printer v0.3.1",
+          "Checking grep v0.4.1"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "clippy: first run",
+      "tool": "dagger check clippy",
+      "dagger_seconds": 13.605464137159288,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 2,
+          "first_start": 0.37,
+          "last_finish": 9.775,
+          "longest": 0.875
+        },
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 1.251,
+          "last_finish": 6.221,
+          "longest": 2.425
+        },
+        "Compiles": {
+          "executed": 37,
+          "first_start": 6.527,
+          "last_finish": 13.172,
+          "longest": 1.484
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 1.4125263523310423,
+        "profile_ready_seconds": 1.37,
+        "compiled_or_checked": [
+          "Checking grep-matcher v0.1.9",
+          "Checking globset v0.4.20",
+          "Compiling ripgrep v15.2.0",
+          "Checking grep-searcher v0.1.17",
+          "Checking grep-regex v0.1.14",
+          "Checking grep-pcre2 v0.1.10",
+          "Checking grep-cli v0.1.12",
+          "Checking ignore v0.4.33",
+          "Checking grep-printer v0.3.1",
+          "Checking grep v0.4.1"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "check: after top edit",
+      "tool": "dagger check check",
+      "dagger_seconds": 4.310402676928788,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.314,
+          "last_finish": 2.916,
+          "longest": 2.602
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 3.023,
+          "last_finish": 3.035,
+          "longest": 0.012
+        },
+        "Compiles": {
+          "executed": 1,
+          "first_start": 3.387,
+          "last_finish": 3.83,
+          "longest": 0.443
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.22712533781304955,
+        "profile_ready_seconds": 0.21,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "ripgrep",
+      "scenario": "clippy: after top edit",
+      "tool": "dagger check clippy",
+      "dagger_seconds": 4.103976620361209,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.271,
+          "last_finish": 2.69,
+          "longest": 2.419
+        },
+        "Compiles": {
+          "executed": 1,
+          "first_start": 3.08,
+          "last_finish": 3.703,
+          "longest": 0.623
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.3349174498580396,
+        "profile_ready_seconds": 0.29,
+        "compiled_or_checked": [
+          "Compiling ripgrep v15.2.0"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "first build",
+      "tool": "dagger artifacts",
+      "dagger_seconds": 9.571317750960588,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 6,
+          "first_start": 0.868,
+          "last_finish": 3.997,
+          "longest": 0.442
+        },
+        "Cargo planning": {
+          "executed": 4,
+          "first_start": 2.182,
+          "last_finish": 3.894,
+          "longest": 0.479
+        },
+        "Compiles": {
+          "executed": 8,
+          "first_start": 4.037,
+          "last_finish": 9.281,
+          "longest": 1.765
+        }
+      },
+      "cargo": {
+        "tool": "cargo",
+        "seconds": 4.065010332968086,
+        "profile_ready_seconds": 4.04,
+        "compiled_or_checked": [
+          "Compiling proc-macro2 v1.0.107",
+          "Compiling unicode-ident v1.0.27",
+          "Compiling quote v1.0.47",
+          "Compiling serde_core v1.0.229",
+          "Compiling serde v1.0.229",
+          "Compiling serde_derive v1.0.229",
+          "Compiling serde_derive_internals v0.30.0",
+          "Compiling syn v3.0.10"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "edit: internal crate",
+      "tool": "dagger artifacts",
+      "dagger_seconds": 3.159798553213477,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.364,
+          "last_finish": 0.84,
+          "longest": 0.476
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 0.926,
+          "last_finish": 0.947,
+          "longest": 0.021
+        },
+        "Compiles": {
+          "executed": 2,
+          "first_start": 1.003,
+          "last_finish": 2.876,
+          "longest": 1.449
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.5800339477136731,
+        "profile_ready_seconds": 0.56,
+        "compiled_or_checked": [
+          "Compiling serde_core v1.0.229",
+          "Compiling serde v1.0.229"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "edit: README",
+      "tool": "dagger dev-artifacts",
+      "dagger_seconds": 4.981289018876851,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 2,
+          "first_start": 0.405,
+          "last_finish": 1.306,
+          "longest": 0.461
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.413,
+          "last_finish": 1.435,
+          "longest": 0.022
+        },
+        "Compiles": {
+          "executed": 4,
+          "first_start": 1.48,
+          "last_finish": 4.7,
+          "longest": 1.727
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.02880398789420724,
+        "profile_ready_seconds": 0.01,
+        "compiled_or_checked": [],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "after a commit",
+      "tool": "dagger dev-artifacts",
+      "dagger_seconds": 0.7906031049787998,
+      "dagger_phases": {},
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 0.02760718809440732,
+        "profile_ready_seconds": 0.01,
+        "compiled_or_checked": [],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "tests: first run",
+      "tool": "dagger check test",
+      "dagger_seconds": 46.70855480572209,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 0.344,
+          "last_finish": 3.154,
+          "longest": 1.216
+        },
+        "Compiles": {
+          "executed": 53,
+          "first_start": 3.419,
+          "last_finish": 39.831,
+          "longest": 2.624
+        },
+        "Tests": {
+          "executed": 29,
+          "first_start": 44.59,
+          "last_finish": 46.123,
+          "longest": 1.492
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 13.98280541272834,
+        "profile_ready_seconds": 11.94,
+        "compiled_or_checked": [
+          "Compiling serde_core v1.0.229",
+          "Compiling proc-macro2 v1.0.107",
+          "Compiling quote v1.0.47",
+          "Compiling serde v1.0.229",
+          "Compiling serde_derive v1.0.229",
+          "Compiling zmij v1.0.23",
+          "Compiling winnow v1.0.5",
+          "Compiling target-tuple v1.0.2",
+          "Compiling serde_json v1.0.154",
+          "Compiling toml_writer v1.2.0+spec-1.1.0",
+          "Compiling memchr v2.8.3",
+          "Compiling itoa v1.0.19",
+          "Compiling toml_parser v1.1.7+spec-1.1.0",
+          "Compiling rustversion v1.0.23",
+          "Compiling termcolor v1.4.1",
+          "Compiling dissimilar v1.0.11",
+          "Compiling glob v0.3.4",
+          "Compiling foldhash v0.2.0",
+          "Compiling syn v3.0.10",
+          "Compiling syn v2.0.119",
+          "Compiling serde_derive_internals v0.30.0",
+          "Compiling automod v1.0.17",
+          "Compiling serde_spanned v1.1.3",
+          "Compiling toml_datetime v1.1.3+spec-1.1.0",
+          "Compiling toml v1.2.3+spec-1.1.0",
+          "Compiling serde_test v1.0.177",
+          "Compiling trybuild v1.0.126",
+          "Compiling serde_test_suite v0.0.0"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "lib.rs",
+          "tests/compiletest.rs",
+          "tests/regression.rs",
+          "tests/test_annotations.rs",
+          "tests/test_borrow.rs",
+          "tests/test_de.rs",
+          "tests/test_de_error.rs",
+          "tests/test_deprecated.rs",
+          "tests/test_enum_adjacently_tagged.rs",
+          "tests/test_enum_internally_tagged.rs",
+          "tests/test_enum_untagged.rs",
+          "tests/test_gen.rs",
+          "tests/test_identifier.rs",
+          "tests/test_ignored_any.rs",
+          "tests/test_macros.rs",
+          "tests/test_remote.rs",
+          "tests/test_roundtrip.rs",
+          "tests/test_self.rs",
+          "tests/test_ser.rs",
+          "tests/test_serde_path.rs",
+          "tests/test_unstable.rs",
+          "tests/test_value.rs"
+        ]
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "tests: after top edit",
+      "tool": "dagger check test",
+      "dagger_seconds": 22.05417079757899,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.385,
+          "last_finish": 1.716,
+          "longest": 1.331
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.844,
+          "last_finish": 1.866,
+          "longest": 0.022
+        },
+        "Compiles": {
+          "executed": 28,
+          "first_start": 2.026,
+          "last_finish": 19.913,
+          "longest": 2.238
+        },
+        "Tests": {
+          "executed": 4,
+          "first_start": 20.07,
+          "last_finish": 21.632,
+          "longest": 1.542
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 4.790403141640127,
+        "profile_ready_seconds": 3.04,
+        "compiled_or_checked": [
+          "Compiling serde v1.0.229",
+          "Compiling trybuild v1.0.126",
+          "Compiling serde_test v1.0.177",
+          "Compiling serde_core v1.0.229",
+          "Compiling serde_derive v1.0.229",
+          "Compiling serde_test_suite v0.0.0"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "lib.rs",
+          "tests/compiletest.rs",
+          "tests/regression.rs",
+          "tests/test_annotations.rs",
+          "tests/test_borrow.rs",
+          "tests/test_de.rs",
+          "tests/test_de_error.rs",
+          "tests/test_deprecated.rs",
+          "tests/test_enum_adjacently_tagged.rs",
+          "tests/test_enum_internally_tagged.rs",
+          "tests/test_enum_untagged.rs",
+          "tests/test_gen.rs",
+          "tests/test_identifier.rs",
+          "tests/test_ignored_any.rs",
+          "tests/test_macros.rs",
+          "tests/test_remote.rs",
+          "tests/test_roundtrip.rs",
+          "tests/test_self.rs",
+          "tests/test_ser.rs",
+          "tests/test_serde_path.rs",
+          "tests/test_unstable.rs",
+          "tests/test_value.rs"
+        ]
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "tests: one package",
+      "tool": "dagger check test",
+      "dagger_seconds": 3.876539505086839,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 2,
+          "first_start": 0.372,
+          "last_finish": 0.933,
+          "longest": 0.292
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.039,
+          "last_finish": 1.064,
+          "longest": 0.025
+        },
+        "Compiles": {
+          "executed": 3,
+          "first_start": 1.104,
+          "last_finish": 3.314,
+          "longest": 1.431
+        },
+        "Tests": {
+          "executed": 2,
+          "first_start": 3.359,
+          "last_finish": 3.439,
+          "longest": 0.079
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 2.2474461691454053,
+        "profile_ready_seconds": 2.17,
+        "compiled_or_checked": [
+          "Compiling serde_core v1.0.229",
+          "Compiling serde v1.0.229"
+        ],
+        "test_executables": [
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "ci: tested base",
+      "tool": "dagger check test",
+      "dagger_seconds": 21.98274012375623,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.443,
+          "last_finish": 1.847,
+          "longest": 1.404
+        },
+        "Compiles": {
+          "executed": 28,
+          "first_start": 2.142,
+          "last_finish": 19.966,
+          "longest": 2.262
+        },
+        "Tests": {
+          "executed": 4,
+          "first_start": 20.121,
+          "last_finish": 21.441,
+          "longest": 1.319
+        }
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "ci: top crate changed",
+      "tool": "dagger check test",
+      "dagger_seconds": 21.758600405883044,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.42,
+          "last_finish": 1.647,
+          "longest": 1.227
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.826,
+          "last_finish": 1.847,
+          "longest": 0.021
+        },
+        "Compiles": {
+          "executed": 28,
+          "first_start": 1.985,
+          "last_finish": 19.814,
+          "longest": 2.314
+        },
+        "Tests": {
+          "executed": 4,
+          "first_start": 19.97,
+          "last_finish": 21.267,
+          "longest": 1.296
+        }
+      },
+      "cargo": {
+        "tool": "cargo, dependencies cached",
+        "seconds": 10.49080056278035,
+        "profile_ready_seconds": 8.68,
+        "compiled_or_checked": [
+          "Compiling serde_core v1.0.229",
+          "Compiling serde v1.0.229",
+          "Compiling serde_derive v1.0.229",
+          "Compiling serde_derive_internals v0.30.0",
+          "Compiling serde_spanned v1.1.3",
+          "Compiling toml_datetime v1.1.3+spec-1.1.0",
+          "Compiling serde_json v1.0.154",
+          "Compiling toml v1.2.3+spec-1.1.0",
+          "Compiling serde_test v1.0.177",
+          "Compiling trybuild v1.0.126",
+          "Compiling serde_test_suite v0.0.0"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "lib.rs",
+          "tests/compiletest.rs",
+          "tests/regression.rs",
+          "tests/test_annotations.rs",
+          "tests/test_borrow.rs",
+          "tests/test_de.rs",
+          "tests/test_de_error.rs",
+          "tests/test_deprecated.rs",
+          "tests/test_enum_adjacently_tagged.rs",
+          "tests/test_enum_internally_tagged.rs",
+          "tests/test_enum_untagged.rs",
+          "tests/test_gen.rs",
+          "tests/test_identifier.rs",
+          "tests/test_ignored_any.rs",
+          "tests/test_macros.rs",
+          "tests/test_remote.rs",
+          "tests/test_roundtrip.rs",
+          "tests/test_self.rs",
+          "tests/test_ser.rs",
+          "tests/test_serde_path.rs",
+          "tests/test_unstable.rs",
+          "tests/test_value.rs"
+        ]
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "ci: inner crate changed",
+      "tool": "dagger check test",
+      "dagger_seconds": 24.539703828282654,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 1,
+          "first_start": 0.535,
+          "last_finish": 1.757,
+          "longest": 1.222
+        },
+        "Setup": {
+          "executed": 1,
+          "first_start": 1.959,
+          "last_finish": 1.981,
+          "longest": 0.022
+        },
+        "Compiles": {
+          "executed": 34,
+          "first_start": 2.101,
+          "last_finish": 22.52,
+          "longest": 2.294
+        },
+        "Tests": {
+          "executed": 5,
+          "first_start": 22.681,
+          "last_finish": 24.013,
+          "longest": 1.297
+        }
+      },
+      "cargo": {
+        "tool": "cargo, dependencies cached",
+        "seconds": 10.402060240041465,
+        "profile_ready_seconds": 8.64,
+        "compiled_or_checked": [
+          "Compiling serde_core v1.0.229",
+          "Compiling serde v1.0.229",
+          "Compiling serde_derive v1.0.229",
+          "Compiling serde_derive_internals v0.30.0",
+          "Compiling serde_spanned v1.1.3",
+          "Compiling toml_datetime v1.1.3+spec-1.1.0",
+          "Compiling serde_json v1.0.154",
+          "Compiling toml v1.2.3+spec-1.1.0",
+          "Compiling serde_test v1.0.177",
+          "Compiling trybuild v1.0.126",
+          "Compiling serde_test_suite v0.0.0"
+        ],
+        "test_executables": [
+          "src/lib.rs",
+          "src/lib.rs",
+          "src/lib.rs",
+          "lib.rs",
+          "tests/compiletest.rs",
+          "tests/regression.rs",
+          "tests/test_annotations.rs",
+          "tests/test_borrow.rs",
+          "tests/test_de.rs",
+          "tests/test_de_error.rs",
+          "tests/test_deprecated.rs",
+          "tests/test_enum_adjacently_tagged.rs",
+          "tests/test_enum_internally_tagged.rs",
+          "tests/test_enum_untagged.rs",
+          "tests/test_gen.rs",
+          "tests/test_identifier.rs",
+          "tests/test_ignored_any.rs",
+          "tests/test_macros.rs",
+          "tests/test_remote.rs",
+          "tests/test_roundtrip.rs",
+          "tests/test_self.rs",
+          "tests/test_ser.rs",
+          "tests/test_serde_path.rs",
+          "tests/test_unstable.rs",
+          "tests/test_value.rs"
+        ]
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "check: first run",
+      "tool": "dagger check check",
+      "dagger_seconds": 5.4052272592671216,
+      "dagger_phases": {
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 0.276,
+          "last_finish": 1.586,
+          "longest": 0.494
+        },
+        "Compiles": {
+          "executed": 8,
+          "first_start": 1.701,
+          "last_finish": 4.975,
+          "longest": 1.188
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 2.2352536050602794,
+        "profile_ready_seconds": 2.22,
+        "compiled_or_checked": [
+          "Checking unicode-ident v1.0.27",
+          "Checking serde_core v1.0.229",
+          "Checking proc-macro2 v1.0.107",
+          "Checking quote v1.0.47",
+          "Checking syn v3.0.10",
+          "Checking serde_derive v1.0.229",
+          "Checking serde_derive_internals v0.30.0",
+          "Checking serde v1.0.229"
+        ],
+        "test_executables": []
+      }
+    },
+    {
+      "project": "serde",
+      "scenario": "clippy: first run",
+      "tool": "dagger check clippy",
+      "dagger_seconds": 7.1223456100560725,
+      "dagger_phases": {
+        "Setup": {
+          "executed": 2,
+          "first_start": 0.391,
+          "last_finish": 3.394,
+          "longest": 0.887
+        },
+        "Cargo planning": {
+          "executed": 3,
+          "first_start": 1.284,
+          "last_finish": 2.526,
+          "longest": 0.496
+        },
+        "Compiles": {
+          "executed": 8,
+          "first_start": 2.647,
+          "last_finish": 6.741,
+          "longest": 1.266
+        }
+      },
+      "cargo": {
+        "tool": "cargo incremental",
+        "seconds": 2.1431208113208413,
+        "profile_ready_seconds": 2.11,
+        "compiled_or_checked": [
+          "Compiling serde_core v1.0.229",
+          "Compiling serde_derive_internals v0.30.0",
+          "Compiling serde v1.0.229",
+          "Compiling serde_derive v1.0.229"
+        ],
+        "test_executables": []
+      }
+    }
+  ]
+}

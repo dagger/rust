@@ -84,30 +84,25 @@ def feedback_chart(name, title, subtitle, tools, rounds, stages, ticks):
 
 
 def feedback_figures():
-    root = Path(__file__).resolve().parents[1] / "bench/results/2026-12-02"
-
-    def read_rounds(run, stage_field):
-        observations = json.loads((root / run / "observations.json").read_text())
-        rounds = {}
-        for row in observations:
-            if not row["ok"]:
-                raise ValueError(f"Invalid benchmark observation in {run}: {row}")
-            rounds.setdefault(row["round"], {})[row[stage_field], row["tool"]] = row["seconds"]
-        return list(rounds.values())
-
-    rounds = read_rounds("selected-plan", "scenario") + read_rounds("scoped-repeat", "scenario")
+    data = Path(__file__).resolve().parent / "results/2026-12-03/cache-actions/clean-baseline/globset"
+    rounds = {}
+    for row in json.loads((data / "observations.json").read_text()):
+        if not row["ok"]:
+            raise ValueError(f"Invalid globset observation: {row}")
+        metric = "first_diagnostic_seconds" if row["scenario"] == "regression" else "seconds"
+        rounds.setdefault(row["round"], {})[row["scenario"], row["tool"]] = row[metric]
+    samples = list(rounds.values())
+    subtitle = f"ripgrep’s 292 globset unit tests · warm caches · median of {len(samples)} rounds on one machine · December 3, 2026"
+    stages = ("regression", "repair")
+    ticks = (0, 1, 2, 3)
     feedback_chart("globset-feedback", "How long to catch a failing test and check the fix?",
-                   f"ripgrep’s globset package · one developer machine · warm caches · median of {len(rounds)} rounds · December 2, 2026",
-                   [("Dagger", "dagger check globset", "#246477"),
-                    ("Cargo", "cargo incremental", "#a25429")],
-                   rounds, ("globset: regression", "globset: repair"), (0, 1, 2, 3, 4))
-
-    rounds = read_rounds("elapsed", "stage")
-    feedback_chart("four-tool-feedback", "Four tools run the same four Rust tests",
-                   f"Standalone Codex crate · Rust 1.99.1 · warm local caches · median of {len(rounds)} rounds · December 2, 2026",
+                   subtitle, [("Dagger", "dagger", "#246477"), ("Cargo", "cargo", "#a25429")],
+                   samples, stages, ticks)
+    feedback_chart("four-tool-feedback", "How soon do you see the failing assertion?",
+                   subtitle,
                    [("Cargo", "cargo", "#a25429"), ("Buck2", "buck2", "#596c85"),
                     ("Bazel", "bazel", "#478057"), ("Dagger", "dagger", "#246477")],
-                   rounds, ("regression", "repair"), (0, 0.5, 1, 1.5))
+                   samples, stages, ticks)
 
 
 def plan():

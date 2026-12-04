@@ -60,6 +60,11 @@
               3.638
             ]
           ]
+        },
+        "before_compiler": {
+          "seconds_since_setup": 0.403,
+          "graphql_requests": 340,
+          "content_digest_events": 140
         }
       },
       {
@@ -84,6 +89,11 @@
               4.745
             ]
           ]
+        },
+        "before_compiler": {
+          "seconds_since_setup": 0.376,
+          "graphql_requests": 294,
+          "content_digest_events": 140
         }
       }
     ]
@@ -183,6 +193,11 @@
               3.72
             ]
           ]
+        },
+        "before_compiler": {
+          "seconds_since_setup": 0.421,
+          "graphql_requests": 340,
+          "content_digest_events": 140
         }
       },
       {
@@ -207,6 +222,11 @@
               13.477
             ]
           ]
+        },
+        "before_compiler": {
+          "seconds_since_setup": 5.569,
+          "graphql_requests": 293,
+          "content_digest_events": 140
         }
       }
     ]
@@ -306,6 +326,11 @@
               3.714
             ]
           ]
+        },
+        "before_compiler": {
+          "seconds_since_setup": 0.409,
+          "graphql_requests": 340,
+          "content_digest_events": 140
         }
       },
       {
@@ -330,6 +355,11 @@
               4.807
             ]
           ]
+        },
+        "before_compiler": {
+          "seconds_since_setup": 0.388,
+          "graphql_requests": 293,
+          "content_digest_events": 140
         }
       }
     ]
