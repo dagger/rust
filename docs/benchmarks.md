@@ -146,6 +146,29 @@ in 2.28 s. The engine initialized 71 clients and removed zero snapshots.
 The two faster runs also initialized 71 clients, so the count alone
 cannot explain the stall. [Trace timings](../bench/results/2026-12-04/fd-scheduling/dependency-order/dispatch.json)
 
+**What remains with one scheduler?** In two fd rounds, making the
+single-client prototype start jobs on longer dependency chains first cut
+11.26 and 11.34 s to 11.09 and 10.49 s. Native Cargo took 5.66 and 5.62 s.
+The two Dagger versions executed the same 18 compiles and two test
+programs in each pair. In a separate profile, the driver used 0.16 s of
+CPU time over 7.24 s of wall time. Two Cargo planning passes took 1.78 s
+before any ordinary compile started. [Paired timings and profile](../bench/results/2026-12-04/fd-scheduling/single-client-follow-up.json)
+
+**What does Python do during planning?** On an fd test plan, `cProfile`
+attributed 93% of the plan converter’s recorded time to packaging inputs
+into tar files. It processed 4,737 entries. An earlier run without that
+profiler put the entire conversion at 0.86 s. Passing immutable source
+and generated files directly to compiler steps could remove the packing
+and unpacking. This profile identifies the work to measure before a
+language rewrite. [Plan conversion profile](../bench/results/2026-12-04/fd-scheduling/single-client-follow-up.json)
+
+**Where can the graph allow more overlap?** Cargo started compiling fd
+and its integration tests together. In the single-client run, Dagger made
+the integration-test compile wait for the fd executable. fd uses that
+file at runtime. A test that embeds the executable with `include_bytes!`
+also needs it during compilation. The cache contract changes the helper
+and checks that the test sees the new bytes. [Compiler timings](../bench/results/2026-12-04/fd-scheduling/single-client-follow-up.json) · [Cache contract](../tests/cache_contract.py)
+
 **How much time does one Dagger command add?** We ran ordinary `cargo test`
 as a single Dagger step, three times. Each run started from the same snapshot
 of a completed `cargo build`. We timed the same process from inside the
