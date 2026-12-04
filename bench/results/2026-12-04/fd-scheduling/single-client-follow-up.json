@@ -1,0 +1,141 @@
+{
+  "workload": "First test after build on unchanged fd at 240f5f872a41bc4d4685d033fc0bc480fbf2bd4d. One native Cargo container and two isolated beta.31 Dagger engines per round. Same pinned Rust 1.100.1 image and CARGO_INCREMENTAL=0. CLI order rotates. Dagger wcprof recording is enabled.",
+  "change": "Both variants use the same single-client prototype. The variant prioritizes jobs with the longest remaining chain of dependents. Compiler and test commands and target names were verified equal in each pair.",
+  "original_single_client_profile": {
+    "first_compile_seconds": 2.779,
+    "planning_passes_seconds": [
+      0.471,
+      1.31
+    ],
+    "index_and_restore_build_script_units_seconds": 0.207,
+    "driver_container_wall_seconds": 7.238,
+    "driver_cgroup_cpu_seconds": 0.163547,
+    "earlier_profiled_python_projection_seconds": 0.86,
+    "earlier_projection_measurement": "../fd-command-reuse/observations.json",
+    "native_cli_compile_seconds": [
+      3.6,
+      4.78
+    ],
+    "native_integration_compile_seconds": [
+      3.6,
+      4.11
+    ],
+    "dagger_cli_compile_seconds": [
+      7.884,
+      9.119
+    ],
+    "dagger_integration_compile_seconds": [
+      9.298,
+      9.817
+    ],
+    "dagger_integration_latest_other_compiler_end_seconds": 7.471,
+    "critical_path_seconds_with_helper_dependency": 5.304,
+    "critical_path_seconds_removing_only_helper_dependency_in_model": 4.785,
+    "critical_path_method": "Uses observed compiler durations and recorded dependencies. Assumes no file lookup or dispatch costs and enough workers. The result describes this trace."
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "tools": {
+        "cargo": {
+          "seconds": 5.661063857842237,
+          "tests_passed": [
+            170,
+            126
+          ]
+        },
+        "longest_chain_first": {
+          "seconds": 11.092,
+          "first_compile_ms": 2872,
+          "compiler_span_ms": 6658,
+          "compiler_idle_ms": 665,
+          "syn_ms": 3500,
+          "planning_seconds": [
+            0.469,
+            1.317
+          ],
+          "test_binaries": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "compiler_and_test_command_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        },
+        "in_plan_order": {
+          "seconds": 11.259,
+          "first_compile_ms": 2759,
+          "compiler_span_ms": 7003,
+          "compiler_idle_ms": 1178,
+          "syn_ms": 3781,
+          "planning_seconds": [
+            0.473,
+            1.313
+          ],
+          "test_binaries": [
+            "tests-63619cd46803f6ec",
+            "fd-a8834cb3895aebe7"
+          ],
+          "compiler_and_test_command_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        }
+      }
+    },
+    {
+      "round": 2,
+      "tools": {
+        "cargo": {
+          "seconds": 5.619572817347944,
+          "tests_passed": [
+            170,
+            126
+          ]
+        },
+        "longest_chain_first": {
+          "seconds": 10.489,
+          "first_compile_ms": 2756,
+          "compiler_span_ms": 6277,
+          "compiler_idle_ms": 705,
+          "syn_ms": 2831,
+          "planning_seconds": [
+            0.472,
+            1.316
+          ],
+          "test_binaries": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "compiler_and_test_command_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        },
+        "in_plan_order": {
+          "seconds": 11.336,
+          "first_compile_ms": 2794,
+          "compiler_span_ms": 7028,
+          "compiler_idle_ms": 1180,
+          "syn_ms": 3780,
+          "planning_seconds": [
+            0.472,
+            1.311
+          ],
+          "test_binaries": [
+            "fd-a8834cb3895aebe7",
+            "tests-63619cd46803f6ec"
+          ],
+          "compiler_and_test_command_sha256": "475cc08aacebd6aafda34f2842241faa93251f40caeff5068f3ff074e3d2373e"
+        }
+      }
+    }
+  ],
+  "prototype_patches": {
+    "single-client.patch": "409fbe43b36e694f8710ea37c9b2b749a8fcfa9e3014403f3f6efb3a424b8159",
+    "priority.patch": "3e06e6c7c4340ea8a18b5a24ef5d8de987b8ac3eda2be392d712220d43462e64"
+  },
+  "plan_projection_profile": {
+    "method": "One fd test plan recorded with Python cProfile and Cargo --timings. The profiler adds overhead. Use these numbers to locate work inside plan.py.",
+    "seconds_in_profile": 2.508,
+    "elapsed_seconds_with_profiler": 2.59,
+    "archive_inclusive_seconds": 2.335,
+    "archive_share": 0.9312,
+    "archive_calls": 68,
+    "tar_entries": 4737,
+    "tar_file_copies": 3949,
+    "raw_profile_sha256": "c9d497b51b3a00f72f737f338ef0561480d80ad80774394ca713a3b4e99465e8"
+  }
+}
