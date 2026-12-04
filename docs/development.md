@@ -83,10 +83,31 @@ targets and failures. A supported replay also has to match Cargo’s compiler
 graph and reuse unchanged results across selections.
 
 Cargo differential tests check the behavior of actual build scripts, proc
-macros and test programs. The model covers the cache rules for inputs it
-represents. [TLA+ model](../tests/tla/RustCache.tla)
+macros and test programs. The TLA+ model covers crate and test keys. Both
+can pass while a real build script repeats inside two different plans.
+[TLA+ model](../tests/tla/RustCache.tla)
 
-Go uses the same division between downloads, planning, compiler commands
-and test execution. Its per-version downloads and content-keyed archives
-are the reference for this implementation.
-[Go download keys](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/go.dang#L457-L475) · [Go compiler graph](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L204-L309)
+## Reuse across Cargo commands
+
+Build, test, type-check and lint an untouched checkout in that order. Use
+the benchmark’s `--command-sequence build test check clippy` mode for
+end-to-end timings. Count build-script executions as well. Cargo’s
+`--timings` report lists each execution as a `run-custom-build` unit.
+Cargo can report previously generated build-script outputs in its JSON
+messages even when the script stayed cached.
+
+On fd the current planner runs the script that builds jemalloc four
+times. Local Cargo runs it once. A fix must reuse both its generated
+files and the ordered instructions it prints for Cargo. Check the other
+direction on a fixture too. Change a watched C header, turn on a feature
+that affects the script, or change a tracked environment variable.
+The generated output and the final executable must still agree with
+a fresh Cargo build. [Measured executions and output hashes](../bench/results/2026-12-03/cache-actions/clean-baseline/fd-build-scripts.json)
+
+Go’s module gets the native compiler commands for a cgo package from
+the Go toolchain’s dry run. It executes them in that package’s cached
+build and passes the resulting archive to consumers by content. Its
+module proxy supplies versioned source downloads. Cargo build scripts
+can discover flags and generate files while they run, so those executions
+need a place in the Rust graph too.
+[Go’s cgo example](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/plan_test.go#L100-L133) · [Go compiler graph](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/walk.go#L269-L299) · [Go source proxy](https://github.com/dagger/go/blob/c33e468d0d3d5d6eef02688951a6f8f8d3e88767/gobuild/proxy.go#L18-L35)

@@ -1,0 +1,1426 @@
+[
+  {
+    "scenario": "first build",
+    "command": "dagger artifacts",
+    "seconds": 18.657,
+    "counts": {
+      "query": 559,
+      "digest": 249,
+      "removed_snapshot": 15,
+      "cleanup": 1
+    },
+    "steps": {
+      "setup": [
+        [
+          0.817,
+          0.935,
+          "[sh -c test \\\"$(dpkg --print-architecture)\\"
+        ],
+        [
+          0.946,
+          1.173,
+          "[sh /w/stub.sh]"
+        ],
+        [
+          1.178,
+          1.22,
+          "[python3 /w/registry.py]"
+        ],
+        [
+          1.226,
+          1.543,
+          "[bash /w/registry.sh aho-corasick 1.1.5]"
+        ],
+        [
+          2.991,
+          3.017,
+          "[cargo metadata --no-deps --format-version=1]"
+        ],
+        [
+          7.398,
+          7.409,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "fetch": [
+        [
+          1.935,
+          2.596,
+          "[cargo fetch --locked]"
+        ]
+      ],
+      "bootstrap": [
+        [
+          2.619,
+          2.974,
+          "[bash /w/plan.sh build bootstrap build"
+        ]
+      ],
+      "plan": [
+        [
+          3.048,
+          5.08,
+          "[bash /w/plan.sh build partial build"
+        ],
+        [
+          5.097,
+          7.305,
+          "[bash /w/plan.sh build full build"
+        ]
+      ],
+      "compile": [
+        [
+          7.61,
+          7.682,
+          "cfg_if-bc8215b530142538"
+        ],
+        [
+          7.613,
+          7.744,
+          "same_file-21658cf21c125bed"
+        ],
+        [
+          7.609,
+          7.775,
+          "pcre2_sys-04fb756e222c547a"
+        ],
+        [
+          7.607,
+          7.779,
+          "log-1e66d2ba89365080"
+        ],
+        [
+          7.609,
+          7.786,
+          "itoa-87b6d98d1059a9a3"
+        ],
+        [
+          7.61,
+          7.889,
+          "zmij-8e64979b3470eebe"
+        ],
+        [
+          7.606,
+          8.036,
+          "crossbeam_utils-f703df764464d119"
+        ],
+        [
+          7.606,
+          8.101,
+          "memchr-81c78713de1a1340"
+        ],
+        [
+          7.607,
+          9.16,
+          "serde_core-53990ab79f2239db"
+        ],
+        [
+          9.234,
+          9.372,
+          "grep_matcher-ee56ad7703d76749"
+        ],
+        [
+          9.236,
+          9.517,
+          "crossbeam_epoch-c02b3859c30c9ea7"
+        ],
+        [
+          9.236,
+          9.607,
+          "pcre2-4d2134090c3d3a66"
+        ],
+        [
+          9.236,
+          10.379,
+          "encoding_rs-f8c6408e4cb24d3a"
+        ],
+        [
+          9.227,
+          10.438,
+          "aho_corasick-827fe76f7f592e88"
+        ],
+        [
+          9.232,
+          10.975,
+          "regex_syntax-615f16fc40bf6d84"
+        ],
+        [
+          11.011,
+          13.538,
+          "regex_automata-ac7557b77ee9ba89"
+        ],
+        [
+          13.605,
+          13.699,
+          "encoding_rs_io-7543e46f2cb8c744"
+        ],
+        [
+          13.602,
+          13.727,
+          "memmap2-4df067c32dcd41e6"
+        ],
+        [
+          13.604,
+          14.034,
+          "bstr-23a289d52cf8f7a1"
+        ],
+        [
+          14.101,
+          14.242,
+          "crossbeam_deque-107191e985b89e95"
+        ],
+        [
+          14.091,
+          14.367,
+          "walkdir-1c91dcaff2e81831"
+        ],
+        [
+          14.087,
+          14.392,
+          "termcolor-e2042a29dddd8c11"
+        ],
+        [
+          14.131,
+          14.504,
+          "grep_searcher-eb4edc690bfde61c"
+        ],
+        [
+          14.1,
+          14.634,
+          "serde-24d27a614e2613e2"
+        ],
+        [
+          14.112,
+          14.675,
+          "globset-697c8522f6de3484"
+        ],
+        [
+          14.101,
+          14.94,
+          "serde_json-90271e7c4918b89c"
+        ],
+        [
+          14.993,
+          15.266,
+          "grep_cli-544d40a68b927428"
+        ],
+        [
+          14.986,
+          15.298,
+          "grep_regex-5be4cde1046764ad"
+        ],
+        [
+          15.009,
+          15.534,
+          "grep_printer-169141221869af80"
+        ],
+        [
+          15.634,
+          15.676,
+          "grep-7003f707ec26fdf3"
+        ],
+        [
+          15.584,
+          15.798,
+          "lexopt-bce006ae59256284"
+        ],
+        [
+          15.584,
+          15.835,
+          "anyhow-70e40595166e1121"
+        ],
+        [
+          15.582,
+          15.852,
+          "textwrap-29f0ddbb84fdb5db"
+        ],
+        [
+          15.612,
+          16.474,
+          "ignore-3a5a00f9d5cc535c"
+        ],
+        [
+          16.579,
+          16.699,
+          "grep_pcre2-0d6830a5304187e5"
+        ],
+        [
+          16.6,
+          18.266,
+          "rg-828d34cda503080d"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "edit: top crate",
+    "command": "dagger artifacts",
+    "seconds": 5.745,
+    "counts": {
+      "query": 560,
+      "digest": 143
+    },
+    "steps": {
+      "plan": [
+        [
+          0.405,
+          2.948,
+          "[bash /w/plan.sh build full build"
+        ]
+      ],
+      "setup": [
+        [
+          3.052,
+          3.064,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "compile": [
+        [
+          3.487,
+          5.473,
+          "rg-828d34cda503080d"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "edit: README",
+    "command": "dagger dev-artifacts",
+    "seconds": 7.93,
+    "counts": {
+      "query": 559,
+      "removed_snapshot": 558,
+      "digest": 143,
+      "cleanup": 1
+    },
+    "steps": {
+      "plan": [
+        [
+          0.49,
+          2.74,
+          "[bash /w/plan.sh build partial build"
+        ],
+        [
+          2.758,
+          5.138,
+          "[bash /w/plan.sh build full build"
+        ]
+      ],
+      "setup": [
+        [
+          5.276,
+          5.287,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "compile": [
+        [
+          5.697,
+          7.462,
+          "rg-828d34cda503080d"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "after a commit",
+    "command": "dagger dev-artifacts",
+    "seconds": 0.758,
+    "counts": {
+      "query": 242
+    },
+    "steps": {}
+  },
+  {
+    "scenario": "tests: first run",
+    "command": "dagger check test",
+    "seconds": 24.72,
+    "counts": {
+      "query": 3600,
+      "digest": 294
+    },
+    "steps": {
+      "bootstrap": [
+        [
+          0.443,
+          0.941,
+          "[bash /w/plan.sh test bootstrap test"
+        ]
+      ],
+      "plan": [
+        [
+          0.978,
+          3.498,
+          "[bash /w/plan.sh test partial test"
+        ],
+        [
+          3.518,
+          6.174,
+          "[bash /w/plan.sh test full test"
+        ]
+      ],
+      "compile": [
+        [
+          6.613,
+          6.663,
+          "unicode_ident-2c76b166ca7cd7ba"
+        ],
+        [
+          6.719,
+          7.015,
+          "proc_macro2-d8c2f43b5c81d724"
+        ],
+        [
+          7.079,
+          7.214,
+          "quote-543bfaed361594fc"
+        ],
+        [
+          7.263,
+          7.502,
+          "glob-25f8f473f0e0664f"
+        ],
+        [
+          7.273,
+          7.584,
+          "regex-fd08e5ba9286d0d7"
+        ],
+        [
+          7.272,
+          8.417,
+          "syn-74c4d9fd2356cec9"
+        ],
+        [
+          8.498,
+          8.789,
+          "crossbeam_channel-40adc11e77f2b514"
+        ],
+        [
+          8.897,
+          10.19,
+          "serde_derive-16a43ab529381ef5"
+        ],
+        [
+          10.367,
+          10.532,
+          "grep_pcre2-139b069db3b28f4f"
+        ],
+        [
+          10.589,
+          11.785,
+          "globset-308c9d752bfa81c4"
+        ],
+        [
+          11.879,
+          12.109,
+          "grep_matcher-8c6425b7fcad04da"
+        ],
+        [
+          12.157,
+          12.612,
+          "grep_regex-5c6dfa68890fae52"
+        ],
+        [
+          12.702,
+          12.951,
+          "integration-10e4a7d0d4eeb60c"
+        ],
+        [
+          13.048,
+          13.323,
+          "grep_cli-9571ed12201459d1"
+        ],
+        [
+          13.418,
+          14.472,
+          "grep_printer-cac21c341b805e75"
+        ],
+        [
+          14.597,
+          15.274,
+          "grep_searcher-76d6780d97770c60"
+        ],
+        [
+          15.388,
+          16.644,
+          "ignore-abb6f617496ff217"
+        ],
+        [
+          16.761,
+          16.96,
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f"
+        ],
+        [
+          17.073,
+          17.228,
+          "gitignore_skip_bom-0544a03377332b73"
+        ],
+        [
+          17.381,
+          17.469,
+          "grep-369fee08baf74932"
+        ],
+        [
+          17.579,
+          19.032,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          19.195,
+          20.965,
+          "integration-e77ebd94e20ecba7"
+        ],
+        [
+          21.127,
+          21.414,
+          "search_stdin-5111ef5c9d9db9e4"
+        ],
+        [
+          21.124,
+          21.48,
+          "walk-a98b4d76ed8fc5c0"
+        ],
+        [
+          21.139,
+          21.566,
+          "simplegrep-d099d7b39e3f7b48"
+        ]
+      ],
+      "test": [
+        [
+          21.729,
+          21.774,
+          "grep-369fee08baf74932"
+        ],
+        [
+          21.729,
+          21.79,
+          "grep_cli-9571ed12201459d1"
+        ],
+        [
+          21.771,
+          21.823,
+          "gitignore_skip_bom-0544a03377332b73"
+        ],
+        [
+          21.761,
+          21.85,
+          "grep_matcher-8c6425b7fcad04da"
+        ],
+        [
+          21.778,
+          21.887,
+          "grep_pcre2-139b069db3b28f4f"
+        ],
+        [
+          21.771,
+          22.027,
+          "gitignore_matched_path_or_any_parents_tests-8e648b114836f89f"
+        ],
+        [
+          21.721,
+          22.033,
+          "integration-10e4a7d0d4eeb60c"
+        ],
+        [
+          21.915,
+          22.059,
+          "grep_regex-5c6dfa68890fae52"
+        ],
+        [
+          21.887,
+          22.072,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          21.729,
+          22.191,
+          "ignore-abb6f617496ff217"
+        ],
+        [
+          21.981,
+          22.231,
+          "grep_pcre2-doctest"
+        ],
+        [
+          22.033,
+          22.353,
+          "grep_regex-doctest"
+        ],
+        [
+          21.729,
+          22.364,
+          "globset-308c9d752bfa81c4"
+        ],
+        [
+          22.195,
+          22.373,
+          "grep-doctest"
+        ],
+        [
+          21.847,
+          22.709,
+          "grep_printer-cac21c341b805e75"
+        ],
+        [
+          22.065,
+          22.794,
+          "grep_matcher-doctest"
+        ],
+        [
+          22.062,
+          22.949,
+          "grep_cli-doctest"
+        ],
+        [
+          22.159,
+          23.04,
+          "ignore-doctest"
+        ],
+        [
+          22.115,
+          23.08,
+          "globset-doctest"
+        ],
+        [
+          22.191,
+          23.319,
+          "grep_printer-doctest"
+        ],
+        [
+          22.069,
+          23.325,
+          "grep_searcher-doctest"
+        ],
+        [
+          21.922,
+          23.908,
+          "integration-e77ebd94e20ecba7"
+        ],
+        [
+          21.721,
+          24.208,
+          "grep_searcher-76d6780d97770c60"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "tests: after top edit",
+    "command": "dagger check test",
+    "seconds": 10.719,
+    "counts": {
+      "query": 3602,
+      "digest": 263,
+      "removed_snapshot": 390,
+      "cleanup": 1
+    },
+    "steps": {
+      "plan": [
+        [
+          0.446,
+          2.992,
+          "[bash /w/plan.sh test full test"
+        ]
+      ],
+      "setup": [
+        [
+          3.239,
+          3.251,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "compile": [
+        [
+          3.762,
+          5.374,
+          "rg-828d34cda503080d"
+        ],
+        [
+          5.681,
+          7.151,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          7.311,
+          9.089,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ],
+      "test": [
+        [
+          9.282,
+          9.312,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          9.283,
+          10.218,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "tests: one package",
+    "command": "dagger check test",
+    "seconds": 12.765,
+    "counts": {
+      "query": 710,
+      "digest": 194
+    },
+    "steps": {
+      "bootstrap": [
+        [
+          0.356,
+          0.716,
+          "[bash /w/plan.sh test bootstrap test"
+        ]
+      ],
+      "plan": [
+        [
+          0.759,
+          1.432,
+          "[bash /w/plan.sh test partial test"
+        ],
+        [
+          1.449,
+          2.362,
+          "[bash /w/plan.sh test full test"
+        ]
+      ],
+      "setup": [
+        [
+          2.508,
+          2.521,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "compile": [
+        [
+          2.681,
+          3.365,
+          "libc-7dbbcea5995dd7b3"
+        ],
+        [
+          3.464,
+          3.586,
+          "grep_matcher-ee56ad7703d76749"
+        ],
+        [
+          3.462,
+          3.592,
+          "memmap2-4df067c32dcd41e6"
+        ],
+        [
+          3.647,
+          3.906,
+          "grep_searcher-eb4edc690bfde61c"
+        ],
+        [
+          3.637,
+          4.065,
+          "globset-697c8522f6de3484"
+        ],
+        [
+          4.111,
+          4.416,
+          "grep_regex-5be4cde1046764ad"
+        ],
+        [
+          4.115,
+          4.438,
+          "grep_cli-544d40a68b927428"
+        ],
+        [
+          4.133,
+          4.63,
+          "grep_printer-169141221869af80"
+        ],
+        [
+          4.769,
+          4.806,
+          "grep-7003f707ec26fdf3"
+        ],
+        [
+          4.756,
+          5.653,
+          "ignore-3a5a00f9d5cc535c"
+        ],
+        [
+          5.772,
+          7.505,
+          "rg-828d34cda503080d"
+        ],
+        [
+          7.712,
+          9.274,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          9.441,
+          11.288,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ],
+      "test": [
+        [
+          11.426,
+          11.458,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          11.427,
+          12.405,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "feedback: failing test",
+    "command": "dagger check test",
+    "seconds": 8.204,
+    "counts": {
+      "query": 711,
+      "digest": 166
+    },
+    "steps": {
+      "plan": [
+        [
+          0.385,
+          1.359,
+          "[bash /w/plan.sh test full test"
+        ]
+      ],
+      "setup": [
+        [
+          1.472,
+          1.485,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "compile": [
+        [
+          1.906,
+          3.684,
+          "rg-828d34cda503080d"
+        ],
+        [
+          3.889,
+          5.454,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          5.649,
+          7.548,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ],
+      "test": [
+        [
+          7.689,
+          7.713,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          7.691,
+          7.728,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "feedback: repaired test",
+    "command": "dagger check test",
+    "seconds": 9.124,
+    "counts": {
+      "query": 711,
+      "digest": 166
+    },
+    "steps": {
+      "plan": [
+        [
+          0.376,
+          1.383,
+          "[bash /w/plan.sh test full test"
+        ]
+      ],
+      "setup": [
+        [
+          1.502,
+          1.515,
+          "[bash /w/links.sh]"
+        ]
+      ],
+      "compile": [
+        [
+          1.943,
+          3.697,
+          "rg-828d34cda503080d"
+        ],
+        [
+          3.897,
+          5.536,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          5.726,
+          7.585,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ],
+      "test": [
+        [
+          7.715,
+          7.74,
+          "rg-af77f2eaacfbd415"
+        ],
+        [
+          7.717,
+          8.701,
+          "integration-e77ebd94e20ecba7"
+        ]
+      ]
+    }
+  },
+  {
+    "scenario": "check: first run",
+    "command": "dagger check check",
+    "seconds": 27.014,
+    "counts": {
+      "query": 524,
+      "removed_snapshot": 286,
+      "cleanup": 1,
+      "digest": 200
+    },
+    "steps": {
+      "bootstrap": [
+        [
+          0.263,
+          0.654,
+          "[bash /w/plan.sh check bootstrap check"
+        ]
+      ],
+      "plan": [
+        [
+          0.805,
+          2.932,
+          "[bash /w/plan.sh check partial check"
+        ],
+        [
+          2.949,
+          5.299,
+          "[bash /w/plan.sh check full check"
+        ]
+      ],
+      "compile": [
+        [
+          16.237,
+          16.296,
+          "cfg_if-a86f97880d6f22bc"
+        ],
+        [
+          16.234,
+          16.319,
+          "same_file-5fee4b26a295c513"
+        ],
+        [
+          16.238,
+          16.361,
+          "itoa-d2901d34e690e947"
+        ],
+        [
+          16.237,
+          16.433,
+          "zmij-fb945593570fb062"
+        ],
+        [
+          16.239,
+          16.556,
+          "crossbeam_utils-380b34bf9f87afa7"
+        ],
+        [
+          16.234,
+          16.598,
+          "memchr-20f2dd7a424e25cf"
+        ],
+        [
+          16.238,
+          17.512,
+          "serde_core-82c2b67c1d69d834"
+        ],
+        [
+          16.227,
+          17.772,
+          "libc-037bbc96f046f207"
+        ],
+        [
+          20.876,
+          21.01,
+          "pcre2_sys-f076379ded5891f5"
+        ],
+        [
+          20.859,
+          21.016,
+          "log-aaa02ec32e638268"
+        ],
+        [
+          20.889,
+          21.059,
+          "crossbeam_epoch-78f2eed624443ae0"
+        ],
+        [
+          20.889,
+          21.444,
+          "aho_corasick-8bc9632a8df41ee6"
+        ],
+        [
+          20.889,
+          21.592,
+          "encoding_rs-40b43d5f6e5cb37d"
+        ],
+        [
+          20.873,
+          21.912,
+          "regex_syntax-a61495517900d2d6"
+        ],
+        [
+          23.051,
+          23.147,
+          "grep_matcher-558ca027cfe3d8a3"
+        ],
+        [
+          23.058,
+          23.186,
+          "pcre2-89693384a142ec18"
+        ],
+        [
+          23.058,
+          24.423,
+          "regex_automata-d528e0c04b51fc31"
+        ],
+        [
+          24.459,
+          24.523,
+          "encoding_rs_io-e8b676a0ce4e7484"
+        ],
+        [
+          24.457,
+          24.54,
+          "memmap2-d08fe727b237a09f"
+        ],
+        [
+          24.462,
+          24.722,
+          "bstr-ca108fc6466424d4"
+        ],
+        [
+          24.776,
+          24.891,
+          "walkdir-3fbea4d7bed0b875"
+        ],
+        [
+          24.768,
+          24.914,
+          "crossbeam_deque-0f4202bfb33c275c"
+        ],
+        [
+          24.767,
+          24.939,
+          "termcolor-55a1b4a7d0d7c299"
+        ],
+        [
+          24.782,
+          25.034,
+          "globset-db49ba22a101c437"
+        ],
+        [
+          24.793,
+          25.077,
+          "grep_searcher-5e61d77d9e49f854"
+        ],
+        [
+          24.776,
+          25.181,
+          "serde-bb638a18003057b8"
+        ],
+        [
+          24.782,
+          25.33,
+          "serde_json-e78bf3115c1fb35d"
+        ],
+        [
+          25.373,
+          25.486,
+          "grep_cli-f13f6b269271c067"
+        ],
+        [
+          25.368,
+          25.489,
+          "grep_regex-76e4c91cf297a81a"
+        ],
+        [
+          25.387,
+          25.67,
+          "grep_printer-98bde47b245fe05a"
+        ],
+        [
+          25.75,
+          25.784,
+          "grep-4f5e03d422e86fe9"
+        ],
+        [
+          25.713,
+          25.816,
+          "lexopt-2052929e7228cdc8"
+        ],
+        [
+          25.711,
+          25.83,
+          "textwrap-ebf3638377083f4a"
+        ],
+        [
+          25.713,
+          25.855,
+          "anyhow-8634f63aa500896c"
+        ],
+        [
+          25.729,
+          26.033,
+          "ignore-1ef4b37479fbba90"
+        ],
+        [
+          26.1,
+          26.157,
+          "grep_pcre2-0835373ef0670df5"
+        ],
+        [
+          26.121,
+          26.536,
+          "rg-a29083f9c5f9a4ee"
+        ]
+      ]
+    },
+    "engine_gap_notes": [
+      {
+        "window": "plan to first compile",
+        "event_counts": {
+          "executing GraphQL request": 200,
+          "all client connections closed": 118,
+          "content digest": 90,
+          "function call": 2,
+          "client DB telemetry write": 2,
+          "container done": 1,
+          "flushing session telemetry": 1,
+          "function call done": 1,
+          "initializing new client": 1,
+          "starting container": 1
+        },
+        "gaps": [],
+        "maintenance": []
+      },
+      {
+        "window": "all check",
+        "event_counts": {
+          "executing GraphQL request": 524,
+          "remove snapshot": 286,
+          "removed snapshot": 286,
+          "content digest": 200,
+          "all client connections closed": 193,
+          "starting container": 40,
+          "container done": 40,
+          "client DB telemetry write": 14,
+          "shutdown drain phase starting": 7,
+          "shutdown drain phase done": 7,
+          "flushing session telemetry": 6,
+          "initializing new client": 3,
+          "copy ref": 3,
+          "function call": 3,
+          "function call done": 3
+        },
+        "gaps": [
+          {
+            "start": 1.437,
+            "end": 2.932,
+            "before": "collected snapshot garbage",
+            "after": "container done"
+          },
+          {
+            "start": 2.949,
+            "end": 5.299,
+            "before": "starting container",
+            "after": "container done"
+          },
+          {
+            "start": 16.606,
+            "end": 17.512,
+            "before": "content digest",
+            "after": "container done"
+          },
+          {
+            "start": 23.195,
+            "end": 24.423,
+            "before": "content digest",
+            "after": "container done"
+          }
+        ],
+        "maintenance": [
+          [
+            0.651,
+            "dagql prune skip policy: no reclaim target",
+            {}
+          ],
+          [
+            0.651,
+            "dagql prune skip policy: no reclaim target",
+            {}
+          ],
+          [
+            0.741,
+            "schedule snapshotter cleanup",
+            {}
+          ],
+          [
+            1.437,
+            "collected snapshot garbage",
+            {
+              "stats": "\"{MetaD:90.25667ms"
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "clippy: first run",
+    "command": "dagger check clippy",
+    "seconds": 13.606,
+    "counts": {
+      "query": 541,
+      "digest": 200
+    },
+    "steps": {
+      "setup": [
+        [
+          0.37,
+          1.245,
+          "[rustup component add clippy]"
+        ],
+        [
+          9.002,
+          9.775,
+          "[rustup component add clippy]"
+        ]
+      ],
+      "bootstrap": [
+        [
+          1.251,
+          1.635,
+          "[bash /w/plan.sh clippy bootstrap clippy"
+        ]
+      ],
+      "plan": [
+        [
+          1.659,
+          3.779,
+          "[bash /w/plan.sh clippy partial clippy"
+        ],
+        [
+          3.796,
+          6.221,
+          "[bash /w/plan.sh clippy full clippy"
+        ]
+      ],
+      "compile": [
+        [
+          6.533,
+          6.579,
+          "cfg_if-a86f97880d6f22bc"
+        ],
+        [
+          6.537,
+          6.612,
+          "same_file-5fee4b26a295c513"
+        ],
+        [
+          6.533,
+          6.631,
+          "itoa-d2901d34e690e947"
+        ],
+        [
+          6.527,
+          6.792,
+          "zmij-fb945593570fb062"
+        ],
+        [
+          6.537,
+          6.837,
+          "crossbeam_utils-380b34bf9f87afa7"
+        ],
+        [
+          6.534,
+          6.9,
+          "memchr-20f2dd7a424e25cf"
+        ],
+        [
+          6.537,
+          7.262,
+          "libc-037bbc96f046f207"
+        ],
+        [
+          6.537,
+          7.852,
+          "serde_core-82c2b67c1d69d834"
+        ],
+        [
+          7.937,
+          8.029,
+          "pcre2_sys-f076379ded5891f5"
+        ],
+        [
+          7.932,
+          8.037,
+          "log-aaa02ec32e638268"
+        ],
+        [
+          7.938,
+          8.106,
+          "crossbeam_epoch-78f2eed624443ae0"
+        ],
+        [
+          7.938,
+          8.476,
+          "aho_corasick-8bc9632a8df41ee6"
+        ],
+        [
+          7.941,
+          8.654,
+          "encoding_rs-40b43d5f6e5cb37d"
+        ],
+        [
+          7.939,
+          8.962,
+          "regex_syntax-a61495517900d2d6"
+        ],
+        [
+          9.009,
+          9.141,
+          "pcre2-89693384a142ec18"
+        ],
+        [
+          9.784,
+          9.914,
+          "grep_matcher-1b3d90d1670216c0"
+        ],
+        [
+          9.01,
+          10.494,
+          "regex_automata-d528e0c04b51fc31"
+        ],
+        [
+          10.535,
+          10.603,
+          "encoding_rs_io-e8b676a0ce4e7484"
+        ],
+        [
+          10.534,
+          10.621,
+          "memmap2-d08fe727b237a09f"
+        ],
+        [
+          10.538,
+          10.812,
+          "bstr-ca108fc6466424d4"
+        ],
+        [
+          10.866,
+          10.993,
+          "walkdir-3fbea4d7bed0b875"
+        ],
+        [
+          10.869,
+          11.026,
+          "crossbeam_deque-0f4202bfb33c275c"
+        ],
+        [
+          10.865,
+          11.044,
+          "termcolor-55a1b4a7d0d7c299"
+        ],
+        [
+          10.877,
+          11.173,
+          "globset-0e1ca6be07623eb6"
+        ],
+        [
+          10.89,
+          11.213,
+          "grep_searcher-6bb20fed0298136c"
+        ],
+        [
+          10.867,
+          11.243,
+          "serde-bb638a18003057b8"
+        ],
+        [
+          10.881,
+          11.396,
+          "serde_json-e78bf3115c1fb35d"
+        ],
+        [
+          11.448,
+          11.649,
+          "grep_regex-040b452dbf7f5d0c"
+        ],
+        [
+          11.491,
+          11.66,
+          "grep_cli-39f6d2a9b50f5abe"
+        ],
+        [
+          11.507,
+          11.948,
+          "grep_printer-8ae33ab2a4f37e89"
+        ],
+        [
+          12.043,
+          12.079,
+          "grep-d4919f293be65dad"
+        ],
+        [
+          11.994,
+          12.095,
+          "lexopt-2052929e7228cdc8"
+        ],
+        [
+          11.992,
+          12.115,
+          "textwrap-ebf3638377083f4a"
+        ],
+        [
+          11.994,
+          12.137,
+          "anyhow-8634f63aa500896c"
+        ],
+        [
+          12.013,
+          12.5,
+          "ignore-df69f5c952724f41"
+        ],
+        [
+          12.562,
+          12.629,
+          "grep_pcre2-6e83600dbdeabdaa"
+        ],
+        [
+          12.585,
+          13.172,
+          "rg-a32d34769f10f2b3"
+        ]
+      ]
+    }
+  }
+]

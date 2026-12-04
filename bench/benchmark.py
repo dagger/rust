@@ -96,6 +96,8 @@ mode.add_argument("--history", choices=sorted(HISTORIES),
                   help="replay consecutive upstream commits with the project's own Rust toolchain")
 mode.add_argument("--cold-action", choices=["build", "test", "check", "clippy", "fmt"],
                   help="start this one command with empty compilation caches")
+mode.add_argument("--command-sequence", nargs="+", choices=["build", "test", "check", "clippy", "fmt"],
+                  help="run these commands in order on the same tree, engine and incremental Cargo target")
 mode.add_argument("--build-edits", action="store_true",
                   help="run only builds, source and README edits, and the commit")
 parser.add_argument("--actions", nargs="+", choices=["fmt", "test", "build", "clippy", "check"],
@@ -419,21 +421,30 @@ for round_no in range(args.rounds):
                 else:
                     raise RuntimeError(f"{tag}: could not prime the Rust image on the engine")
 
-            if args.cold_action:
-                kind = args.cold_action
-                scenario = f"cold: {kind}"
-                format_check = kind == "fmt"
-                selection = "--all -- --check" if format_check else flags
-                if kind == "test" and name == "tokio":
-                    command = ["check", "--rust", "--rust-crate=tokio-stream"]
-                    selection = "--package tokio-stream" + (" --locked" if locked else "")
-                else:
+            if args.cold_action or args.command_sequence:
+                actions = args.command_sequence or [args.cold_action]
+                components = [component for kind, component in (("fmt", "rustfmt"), ("clippy", "clippy"))
+                              if kind in actions]
+                if components:
+                    sh("docker", "exec", "-w", "/src", cargo, "rustup", "component", "add", *components)
+                for index, kind in enumerate(actions, start=1):
+                    scenario = f"{index} {kind}" if args.command_sequence else f"cold: {kind}"
+                    format_check = kind == "fmt"
+                    selection = "--all -- --check" if format_check else flags
                     command = ["check", "--rust", f"--check={kind}"]
-                if kind == "build":
-                    command = ["api", "call", "rust", "artifacts", "sync"]
-                measure(scenario, f"dagger check {kind}", *command, formatting=format_check)
-                native(scenario, "cargo incremental" if kind != "build" else "cargo",
-                       int(kind != "build"), kind, selection, formatting=format_check)
+                    label = f"dagger check {kind}"
+                    if kind == "build":
+                        command = ["api", "call", "rust", "artifacts", "sync"]
+                        if args.command_sequence:
+                            label = "dagger artifacts"
+                    elif args.cold_action == "test" and name == "tokio":
+                        command = ["check", "--rust", "--rust-crate=tokio-stream"]
+                        selection = "--package tokio-stream" + (" --locked" if locked else "")
+                    # Changing this flag also changes the native target directory.
+                    incremental = args.cold_action != "build"
+                    measure(scenario, label, *command, formatting=format_check)
+                    native(scenario, "cargo incremental" if incremental else "cargo",
+                           int(incremental), kind, selection, formatting=format_check)
                 continue
 
             if args.history:
@@ -543,28 +554,24 @@ for round_no in range(args.rounds):
             native("first build", "cargo incremental", 1, "build")
             measure("no change", "dagger artifacts", *regular)
             native("no change", "cargo", 0, "build")
-            measure("first build at HEAD", "dagger dev-artifacts", *development)
-            measure("no change", "dagger dev-artifacts", *development)
             native("no change", "cargo incremental", 1, "build")
 
             edit(top)
             measure("edit: top crate", "dagger artifacts", *regular)
-            measure("edit: top crate", "dagger dev-artifacts", *development)
             native("edit: top crate", "cargo", 0, "build")
             native("edit: top crate", "cargo incremental", 1, "build")
             if internal:
                 edit(internal)
                 measure("edit: internal crate", "dagger artifacts", *regular)
-                measure("edit: internal crate", "dagger dev-artifacts", *development)
                 native("edit: internal crate", "cargo", 0, "build")
                 native("edit: internal crate", "cargo incremental", 1, "build")
 
             set_source("README.md", (source / "README.md").read_bytes() + b"\nbench probe\n")
-            measure("edit: README", "dagger dev-artifacts", *development)
+            measure("edit: README", "dagger artifacts", *regular)
             native("edit: README", "cargo incremental", 1, "build")
 
             commit("edits")
-            measure("after a commit", "dagger dev-artifacts", *development)
+            measure("after a commit", "dagger artifacts", *regular)
             native("after a commit", "cargo incremental", 1, "build")
             if args.build_edits:
                 continue
@@ -645,6 +652,8 @@ if comparison:
                                    for p in sorted(comparison.rglob("*")) if p.is_file() and ".git" not in p.parts}
 if args.feedback:
     summary["feedback"] = {"focus": args.focus, "compare_fallback": args.compare_fallback}
+if args.command_sequence:
+    summary["command_sequence"] = args.command_sequence
 for row in rows:
     cell = summary["results"].setdefault(row["project"], {}).setdefault(row["scenario"], {}).setdefault(
         row["tool"], {"samples": [], "failures": 0})

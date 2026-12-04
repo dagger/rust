@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the actual container work in two timed Dagger commands."""
+"""Read container execution times from a benchmark engine log."""
 
 import argparse
 from collections import defaultdict, deque
@@ -47,6 +47,7 @@ def main():
     parser.add_argument("--project", required=True)
     parser.add_argument("--round", type=int, default=0)
     parser.add_argument("--scenario", action="append", required=True)
+    parser.add_argument("--single", action="store_true", help="read a run with one Dagger engine")
     parser.add_argument("--action", help="tool label suffix, when a scenario times several commands")
     parser.add_argument("--candidate-log", type=Path)
     parser.add_argument("--baseline-log", type=Path)
@@ -68,8 +69,9 @@ def main():
                 log = next(p for p in output.glob("rust-suite-*.log") if ("-comparison" in p.name) == comparison)
             start, end = window["start"], window["end"]
             rows.append({"tool": tool, "seconds": round(end - start, 3), "phases": intervals(log, start, end)})
-        if len(rows) != 2:
-            parser.error(f"expected two Dagger observations for {scenario}, found {len(rows)}")
+        expected = 1 if args.single else 2
+        if len(rows) != expected:
+            parser.error(f"expected {expected} Dagger observation(s) for {scenario}, found {len(rows)}")
         rows.sort(key=lambda row: row["tool"].startswith(("baseline ", "comparison ")))
         cases.append({"project": args.project, "scenario": scenario, "rows": rows})
     print(json.dumps(cases, indent=2))

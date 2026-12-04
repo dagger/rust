@@ -1,0 +1,741 @@
+{
+  "project": "fd",
+  "revision": "240f5f872a41bc4d4685d033fc0bc480fbf2bd4d",
+  "module": "05c4f7b8d7541857a56172c1468bc9b440362727",
+  "lockfile_sha256": "40f37dc4cce29c91b0009eced5da3e82ec281a4d4960d5d36ddc15f95855387a",
+  "rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+  "method": "Separate diagnostic on a fixed checkout in the benchmark image. Run the production stub, bootstrap and partial planning scripts for each command with CARGO_TARGET_DIR=/t and CARGO_INCREMENTAL=0, adding --timings to the partial pass. Cargo controls use the unmodified sources with one persistent /native-target and CARGO_INCREMENTAL=1. The commands run in the order shown. Durations come from executed run-custom-build units in each Cargo HTML timing report. Archive checksums are comparable across commands within each arm. The original CLI times are from the edit-loop observations.",
+  "actions": [
+    {
+      "action": "build",
+      "planner": {
+        "executed_build_scripts": [
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.27,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-utils",
+            "version": "0.8.23",
+            "features": [
+              "std"
+            ],
+            "start": 0.29,
+            "duration": 0.0
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.31,
+            "duration": 0.14
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "std",
+              "termios"
+            ],
+            "start": 0.34,
+            "duration": 0.08
+          },
+          {
+            "name": "crossbeam-epoch",
+            "version": "0.9.21",
+            "features": [
+              "alloc",
+              "std"
+            ],
+            "start": 0.37,
+            "duration": 0.01
+          },
+          {
+            "name": "libc",
+            "version": "0.2.191",
+            "features": [
+              "default",
+              "extra_traits",
+              "std"
+            ],
+            "start": 0.44,
+            "duration": 0.03
+          },
+          {
+            "name": "crossbeam-deque",
+            "version": "0.8.8",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.55,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.31.3",
+            "features": [
+              "feature",
+              "hostname",
+              "process",
+              "signal",
+              "user"
+            ],
+            "start": 0.64,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.30.1",
+            "features": [
+              "feature"
+            ],
+            "start": 0.65,
+            "duration": 0.0
+          },
+          {
+            "name": "anyhow",
+            "version": "1.0.104",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.65,
+            "duration": 0.04
+          },
+          {
+            "name": "tikv-jemalloc-sys",
+            "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+            "features": [
+              "background_threads_runtime_support"
+            ],
+            "start": 1.36,
+            "duration": 45.62
+          }
+        ],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/t/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "0da86f6fabac63e3e7b1e2afa18358d836ea447fcb6bd5464f7b237c94c8f4e9",
+            "lib/libjemalloc.a": "688d6814b8b92d106d307de2accdb652c06360f87c161c579cb51733ebd52ff1"
+          }
+        },
+        "cargo_report_sha256": "fae7c99ed45aee1a55095a53df1360cdf0408524c4bc3e3de97c69ccd62cd028"
+      },
+      "cargo": {
+        "executed_build_scripts": [
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.24,
+            "duration": 0.01
+          },
+          {
+            "name": "crossbeam-utils",
+            "version": "0.8.23",
+            "features": [
+              "std"
+            ],
+            "start": 0.26,
+            "duration": 0.0
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.29,
+            "duration": 0.13
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "std",
+              "termios"
+            ],
+            "start": 0.38,
+            "duration": 0.07
+          },
+          {
+            "name": "libc",
+            "version": "0.2.191",
+            "features": [
+              "default",
+              "extra_traits",
+              "std"
+            ],
+            "start": 0.45,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-epoch",
+            "version": "0.9.21",
+            "features": [
+              "alloc",
+              "std"
+            ],
+            "start": 0.79,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.30.1",
+            "features": [
+              "feature"
+            ],
+            "start": 1.51,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.31.3",
+            "features": [
+              "feature",
+              "hostname",
+              "process",
+              "signal",
+              "user"
+            ],
+            "start": 1.51,
+            "duration": 0.01
+          },
+          {
+            "name": "crossbeam-deque",
+            "version": "0.8.8",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 1.61,
+            "duration": 0.0
+          },
+          {
+            "name": "anyhow",
+            "version": "1.0.104",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 2.24,
+            "duration": 0.05
+          },
+          {
+            "name": "tikv-jemalloc-sys",
+            "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+            "features": [
+              "background_threads_runtime_support"
+            ],
+            "start": 2.76,
+            "duration": 46.8
+          }
+        ],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/native-target/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "6d831db078be0818106bf221d0401aca685a528a14d62513fdfaa889237c097f",
+            "lib/libjemalloc.a": "97733e9ec8b06a5b84832868f017ffbb9d91422c139d12b3ac64a0b8ccc7974f"
+          }
+        },
+        "cargo_report_sha256": "b77b64e7ecce8902231f60dcd2b014aadc2ce26c87e7dc428104214310cbaf38"
+      }
+    },
+    {
+      "action": "test",
+      "planner": {
+        "executed_build_scripts": [
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.27,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-utils",
+            "version": "0.8.23",
+            "features": [
+              "std"
+            ],
+            "start": 0.31,
+            "duration": 0.0
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.32,
+            "duration": 0.13
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "fs",
+              "std",
+              "termios"
+            ],
+            "start": 0.34,
+            "duration": 0.07
+          },
+          {
+            "name": "libc",
+            "version": "0.2.191",
+            "features": [
+              "default",
+              "extra_traits",
+              "std"
+            ],
+            "start": 0.44,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-epoch",
+            "version": "0.9.21",
+            "features": [
+              "alloc",
+              "std"
+            ],
+            "start": 0.44,
+            "duration": 0.01
+          },
+          {
+            "name": "crossbeam-deque",
+            "version": "0.8.8",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.57,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.31.3",
+            "features": [
+              "feature",
+              "hostname",
+              "process",
+              "signal",
+              "user"
+            ],
+            "start": 0.66,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.30.1",
+            "features": [
+              "feature"
+            ],
+            "start": 0.66,
+            "duration": 0.0
+          },
+          {
+            "name": "getrandom",
+            "version": "0.4.3",
+            "features": [],
+            "start": 0.68,
+            "duration": 0.0
+          },
+          {
+            "name": "anyhow",
+            "version": "1.0.104",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.69,
+            "duration": 0.04
+          },
+          {
+            "name": "tikv-jemalloc-sys",
+            "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+            "features": [
+              "background_threads_runtime_support"
+            ],
+            "start": 1.4,
+            "duration": 45.9
+          }
+        ],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/t/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "0da86f6fabac63e3e7b1e2afa18358d836ea447fcb6bd5464f7b237c94c8f4e9",
+            "lib/libjemalloc.a": "688d6814b8b92d106d307de2accdb652c06360f87c161c579cb51733ebd52ff1"
+          }
+        },
+        "cargo_report_sha256": "015246d52cdd0a69c6feeae7ea3fdb3a4b2189bf543b9707b81b88faec7b4bb0"
+      },
+      "cargo": {
+        "executed_build_scripts": [
+          {
+            "name": "getrandom",
+            "version": "0.4.3",
+            "features": [],
+            "start": 0.15,
+            "duration": 0.01
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "fs",
+              "std",
+              "termios"
+            ],
+            "start": 0.21,
+            "duration": 0.04
+          }
+        ],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/native-target/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "6d831db078be0818106bf221d0401aca685a528a14d62513fdfaa889237c097f",
+            "lib/libjemalloc.a": "97733e9ec8b06a5b84832868f017ffbb9d91422c139d12b3ac64a0b8ccc7974f"
+          }
+        },
+        "cargo_report_sha256": "232f5e3848fc77f1bbcbcf31b7dacc63610bb666a0e11a9a5324ee07ce7f2c58"
+      }
+    },
+    {
+      "action": "check",
+      "planner": {
+        "executed_build_scripts": [
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.29,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-utils",
+            "version": "0.8.23",
+            "features": [
+              "std"
+            ],
+            "start": 0.31,
+            "duration": 0.0
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.34,
+            "duration": 0.14
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "std",
+              "termios"
+            ],
+            "start": 0.39,
+            "duration": 0.06
+          },
+          {
+            "name": "crossbeam-epoch",
+            "version": "0.9.21",
+            "features": [
+              "alloc",
+              "std"
+            ],
+            "start": 0.4,
+            "duration": 0.0
+          },
+          {
+            "name": "libc",
+            "version": "0.2.191",
+            "features": [
+              "default",
+              "extra_traits",
+              "std"
+            ],
+            "start": 0.5,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-deque",
+            "version": "0.8.8",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.58,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.31.3",
+            "features": [
+              "feature",
+              "hostname",
+              "process",
+              "signal",
+              "user"
+            ],
+            "start": 0.68,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.30.1",
+            "features": [
+              "feature"
+            ],
+            "start": 0.68,
+            "duration": 0.0
+          },
+          {
+            "name": "anyhow",
+            "version": "1.0.104",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.71,
+            "duration": 0.04
+          },
+          {
+            "name": "tikv-jemalloc-sys",
+            "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+            "features": [
+              "background_threads_runtime_support"
+            ],
+            "start": 1.43,
+            "duration": 44.93
+          }
+        ],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/t/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "0da86f6fabac63e3e7b1e2afa18358d836ea447fcb6bd5464f7b237c94c8f4e9",
+            "lib/libjemalloc.a": "688d6814b8b92d106d307de2accdb652c06360f87c161c579cb51733ebd52ff1"
+          }
+        },
+        "cargo_report_sha256": "ee4aab058f894a72c33a3bb4ec4ea79f47b4df3453bb3f93a908a45ca5c182e0"
+      },
+      "cargo": {
+        "executed_build_scripts": [],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/native-target/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "6d831db078be0818106bf221d0401aca685a528a14d62513fdfaa889237c097f",
+            "lib/libjemalloc.a": "97733e9ec8b06a5b84832868f017ffbb9d91422c139d12b3ac64a0b8ccc7974f"
+          }
+        },
+        "cargo_report_sha256": "c5655b0bef996e4ebd0ab8effe6b90529f4f137f041c7d7649cccda86c29e434"
+      }
+    },
+    {
+      "action": "clippy",
+      "planner": {
+        "executed_build_scripts": [
+          {
+            "name": "quote",
+            "version": "1.0.47",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.27,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-utils",
+            "version": "0.8.23",
+            "features": [
+              "std"
+            ],
+            "start": 0.29,
+            "duration": 0.01
+          },
+          {
+            "name": "proc-macro2",
+            "version": "1.0.107",
+            "features": [
+              "default",
+              "proc-macro"
+            ],
+            "start": 0.33,
+            "duration": 0.13
+          },
+          {
+            "name": "rustix",
+            "version": "1.1.6",
+            "features": [
+              "alloc",
+              "default",
+              "std",
+              "termios"
+            ],
+            "start": 0.35,
+            "duration": 0.06
+          },
+          {
+            "name": "crossbeam-epoch",
+            "version": "0.9.21",
+            "features": [
+              "alloc",
+              "std"
+            ],
+            "start": 0.37,
+            "duration": 0.0
+          },
+          {
+            "name": "libc",
+            "version": "0.2.191",
+            "features": [
+              "default",
+              "extra_traits",
+              "std"
+            ],
+            "start": 0.44,
+            "duration": 0.02
+          },
+          {
+            "name": "crossbeam-deque",
+            "version": "0.8.8",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.54,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.30.1",
+            "features": [
+              "feature"
+            ],
+            "start": 0.65,
+            "duration": 0.0
+          },
+          {
+            "name": "nix",
+            "version": "0.31.3",
+            "features": [
+              "feature",
+              "hostname",
+              "process",
+              "signal",
+              "user"
+            ],
+            "start": 0.66,
+            "duration": 0.0
+          },
+          {
+            "name": "anyhow",
+            "version": "1.0.104",
+            "features": [
+              "default",
+              "std"
+            ],
+            "start": 0.66,
+            "duration": 0.04
+          },
+          {
+            "name": "tikv-jemalloc-sys",
+            "version": "0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+            "features": [
+              "background_threads_runtime_support"
+            ],
+            "start": 1.36,
+            "duration": 45.01
+          }
+        ],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/t/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "0da86f6fabac63e3e7b1e2afa18358d836ea447fcb6bd5464f7b237c94c8f4e9",
+            "lib/libjemalloc.a": "688d6814b8b92d106d307de2accdb652c06360f87c161c579cb51733ebd52ff1"
+          }
+        },
+        "cargo_report_sha256": "cba33e68ff0ee8b47caa3b48149e33de3e2012764fb27dcffb8dd3a25d05ac3b"
+      },
+      "cargo": {
+        "executed_build_scripts": [],
+        "jemalloc_output": {
+          "package_id": "registry+https://github.com/rust-lang/crates.io-index#tikv-jemalloc-sys@0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8",
+          "out_dir": "/native-target/debug/build/tikv-jemalloc-sys/b6c2d4d378c6f0fb/out",
+          "libraries": [
+            "static=jemalloc_pic"
+          ],
+          "archives": {
+            "lib/libjemalloc_pic.a": "6d831db078be0818106bf221d0401aca685a528a14d62513fdfaa889237c097f",
+            "lib/libjemalloc.a": "97733e9ec8b06a5b84832868f017ffbb9d91422c139d12b3ac64a0b8ccc7974f"
+          }
+        },
+        "cargo_report_sha256": "924e3d142f6fdd54e640abca211d07680002d7c50441cf0f037a7bf3a9640729"
+      }
+    }
+  ]
+}

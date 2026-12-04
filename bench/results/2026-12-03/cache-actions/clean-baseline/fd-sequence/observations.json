@@ -1,0 +1,74 @@
+[
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "dagger artifacts",
+    "seconds": 65.3413629909046,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "1 build",
+    "tool": "cargo incremental",
+    "seconds": 56.86310364305973,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "dagger check test",
+    "seconds": 60.85111629217863,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "2 test",
+    "tool": "cargo incremental",
+    "seconds": 6.24775959411636,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "3 check",
+    "tool": "dagger check check",
+    "seconds": 58.622737168800086,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "3 check",
+    "tool": "cargo incremental",
+    "seconds": 3.7683137636631727,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "4 clippy",
+    "tool": "dagger check clippy",
+    "seconds": 61.30565068870783,
+    "exit_code": 0,
+    "ok": true
+  },
+  {
+    "round": 0,
+    "project": "fd",
+    "scenario": "4 clippy",
+    "tool": "cargo incremental",
+    "seconds": 0.5931255668401718,
+    "exit_code": 0,
+    "ok": true
+  }
+]

@@ -1,0 +1,112 @@
+{
+  "shared_engine": {
+    "name": "dagger-rust-b31",
+    "entry_count": 142935,
+    "disk_space_bytes": 432157539700,
+    "max_used_space": 1408000000000,
+    "min_free_space": 376000000000,
+    "reserved_space": 10000000000,
+    "host_available_gib_approx": 546
+  },
+  "isolated_benchmark_engines": {
+    "ripgrep": {
+      "seconds": 304.07,
+      "cli_calls": 28,
+      "snapshot_collections": [
+        {
+          "elapsed_seconds": 1.09,
+          "overlapping_command": "first build"
+        },
+        {
+          "elapsed_seconds": 61.4,
+          "overlapping_command": "edit: README"
+        },
+        {
+          "elapsed_seconds": 121.79,
+          "overlapping_command": "tests: after top edit"
+        },
+        {
+          "elapsed_seconds": 182.14,
+          "overlapping_command": null
+        },
+        {
+          "elapsed_seconds": 243.19,
+          "overlapping_command": "check: first run"
+        },
+        {
+          "elapsed_seconds": 303.64,
+          "overlapping_command": "fmt: after top edit"
+        }
+      ],
+      "no_reclaim_target_events": 12,
+      "first_policy_used_bytes": 2234895380,
+      "last_policy_used_bytes": 7116961132
+    },
+    "fd": {
+      "seconds": 435.98,
+      "cli_calls": 25,
+      "snapshot_collections": [
+        {
+          "elapsed_seconds": 1.07,
+          "overlapping_command": "first build"
+        },
+        {
+          "elapsed_seconds": 66.76,
+          "overlapping_command": null
+        },
+        {
+          "elapsed_seconds": 171.24,
+          "overlapping_command": "no change"
+        },
+        {
+          "elapsed_seconds": 231.47,
+          "overlapping_command": "tests: first run"
+        },
+        {
+          "elapsed_seconds": 291.96,
+          "overlapping_command": "check: first run"
+        },
+        {
+          "elapsed_seconds": 352.44,
+          "overlapping_command": null
+        },
+        {
+          "elapsed_seconds": 412.98,
+          "overlapping_command": "clippy: first run"
+        }
+      ],
+      "no_reclaim_target_events": 14,
+      "first_policy_used_bytes": 2228517908,
+      "last_policy_used_bytes": 9200921620
+    },
+    "serde": {
+      "seconds": 268.78,
+      "cli_calls": 28,
+      "snapshot_collections": [
+        {
+          "elapsed_seconds": 1.07,
+          "overlapping_command": "first build"
+        },
+        {
+          "elapsed_seconds": 61.28,
+          "overlapping_command": "tests: first run"
+        },
+        {
+          "elapsed_seconds": 121.52,
+          "overlapping_command": "tests: after top edit"
+        },
+        {
+          "elapsed_seconds": 181.89,
+          "overlapping_command": "ci: top crate changed"
+        },
+        {
+          "elapsed_seconds": 242.41,
+          "overlapping_command": "check: first run"
+        }
+      ],
+      "no_reclaim_target_events": 10,
+      "first_policy_used_bytes": 2232151060,
+      "last_policy_used_bytes": 4775671148
+    }
+  }
+}

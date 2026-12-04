@@ -36,15 +36,21 @@ def switch_rows(summary, tools):
             for name, scenario in SWITCH_ROWS]
 
 
-def render(summary, switch=None, trace=None, paired=None, engine_traces=()):
+def render(summary, switch=None, trace=None, paired=None, engine_traces=(), artifact_builds=False,
+           project_name=None, first_commands=False):
     projects = summary["results"]
     sections = []
     for project, scenarios in projects.items():
+        if project_name and project != project_name:
+            continue
         rows = []
         for label, scenario, tool in ROWS:
             if not any(scenario in data for data in projects.values()):
                 continue
             cells = scenarios.get(scenario, {})
+            if tool == "dagger dev-artifacts" and (artifact_builds or tool not in cells):
+                if "dagger artifacts" in cells:
+                    tool = "dagger artifacts"
             dagger, cargo = timing(cells, tool), timing(cells, "cargo incremental")
             spread = ""
             if dagger is not None and cargo is not None:
@@ -93,6 +99,29 @@ def render(summary, switch=None, trace=None, paired=None, engine_traces=()):
         label(32, y, f"{project} after an edit", size=21, weight=700)
         y = table(y + 33, [(559, "Dagger"), (718, "Cargo"), (942, "Dagger − Cargo")], rows) + 24
 
+    if first_commands:
+        # Up to three projects fit side by side. Keep the CLI usable for a
+        # single checkout and for the full five-project suite.
+        names = list(projects)
+        for start in range(0, len(names), 3):
+            group = names[start:start + 3]
+            label(32, y + 18, "The first time you run each command", size=21, weight=700)
+            label(32, y + 45, "Dagger / Cargo in seconds. Only the first build started with empty build caches.",
+                  color="#526370")
+            rows = []
+            for title, stage, tool, native in [
+                ("Build the workspace", "first build", "dagger artifacts", "cargo"),
+                ("Test the workspace", "tests: first run", "dagger check test", "cargo incremental"),
+                ("Type-check", "check: first run", "dagger check check", "cargo incremental"),
+                ("Run Clippy", "clippy: first run", "dagger check clippy", "cargo incremental"),
+                ("Check formatting", "fmt: first run", "dagger check fmt", "cargo incremental"),
+            ]:
+                cells = [projects[name].get(stage, {}) for name in group]
+                pairs = [(timing(cell, tool), timing(cell, native)) for cell in cells]
+                values = [f"{d:.2f} / {c:.2f}" if d is not None and c is not None else "—" for d, c in pairs]
+                rows.append((title, values, ""))
+            y = table(y + 77, list(zip((549, 745, 942), group)), rows) + 25
+
     if switch or trace:
         label(32, y + 18, "Switching test scope without editing ripgrep", size=21, weight=700)
         y += 44
@@ -125,7 +154,7 @@ def render(summary, switch=None, trace=None, paired=None, engine_traces=()):
         y += 93
 
     if paired:
-        label(32, y + 18, "Cache experiment on the same ripgrep checkout", size=21, weight=700)
+        label(32, y + 18, "Earlier ripgrep runs with a change in test selection", size=21, weight=700)
         y += 44
         label(32, y, f'{paired["rounds"]} paired rounds on one host. The first row starts with empty build caches.',
               color="#526370")
@@ -181,6 +210,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path)
     parser.add_argument("output", type=Path, help="SVG file or directory")
+    parser.add_argument("--project", help="show only this project's edit timings")
+    parser.add_argument("--first-commands", action="store_true", help="show the first run of each command on every project")
+    parser.add_argument("--artifact-builds", action="store_true", help="prefer artifacts when a run timed both artifact commands")
     parser.add_argument("--switch-summary", type=Path, help="summary of the no-edit package switch benchmark")
     parser.add_argument("--switch-trace", type=Path, help="directory holding the traced switch summary and diagnostics")
     parser.add_argument("--paired-switch", type=Path, help="summary from the paired cache experiment")
@@ -194,4 +226,8 @@ if __name__ == "__main__":
         trace = [json.loads((args.switch_trace / file).read_text()) for file in ("summary.json", "diagnostics.json")]
     paired = json.loads(args.paired_switch.read_text()) if args.paired_switch else None
     engine_traces = [case for file in args.engine_trace for case in json.loads(file.read_text())]
-    target.write_text(render(json.loads(args.summary.read_text()), switch, trace, paired, engine_traces))
+    summary = json.loads(args.summary.read_text())
+    if args.project and args.project not in summary["results"]:
+        parser.error(f"no observations for {args.project}")
+    target.write_text(render(summary, switch, trace, paired, engine_traces, args.artifact_builds,
+                             args.project, args.first_commands))
