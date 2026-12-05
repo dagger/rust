@@ -49,6 +49,10 @@ def cargo_units(directory):
     return len(json.loads(found.group(1))) if found else None
 
 
+def shown(value, width):
+    return f"{value:{width - 1}.1f}s" if value is not None else "-".rjust(width)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run")
@@ -61,7 +65,7 @@ def main():
     if os.path.isfile(observations):
         for o in json.load(open(observations)):
             if o["tool"].startswith("cargo"):
-                seconds[(o.get("project"), o["round"], o["scenario"])] = o["seconds"]
+                seconds[(o.get("project"), o["round"], o["scenario"], o["tool"])] = o["seconds"]
     failed = False
     for project in sorted(glob.glob(os.path.join(args.run, "[0-9]*-*"))):
         windows = os.path.join(project, "windows.jsonl")
@@ -69,7 +73,7 @@ def main():
             continue
         round_, name = os.path.basename(project).split("-", 1)
         print(f"== {name} (round {round_})")
-        print(f"{'command':26} {'dagger':>8} {'cargo':>8} {'compiles':>8} {'cargo units':>11} {'plans':>5} {'tests':>5} {'clients':>7} {'calls':>7}")
+        print(f"{'command':26} {'dagger':>8} {'cargo':>8} {'cargo inc':>9} {'compiles':>8} {'cargo units':>11} {'plans':>5} {'tests':>5} {'clients':>7} {'calls':>7}")
         for window in map(json.loads, open(windows)):
             dump = os.path.join(project, window["log"].replace(".log", ".wcprof"))
             if not os.path.isfile(dump):
@@ -79,7 +83,8 @@ def main():
             clients = re.search(r"top clients \(of (\d+)\)", summary)
             calls = re.search(r"calls: (\d+)", summary)
             units = cargo_units(os.path.join(project, window["scenario"].replace(" ", "-") + "-reports"))
-            cargo = seconds.get((name, int(round_), window["scenario"]))
+            clean, incremental = (seconds.get((name, int(round_), window["scenario"], tool))
+                                  for tool in ("cargo", "cargo incremental"))
             verdict = ""
             if units is not None and counts["compiles"] > units:
                 verdict = "  <-- more than Cargo"
@@ -88,7 +93,7 @@ def main():
                 verdict = "  <-- over the limit"
                 failed = True
             print(f"{window['scenario']:26} {window['end'] - window['start']:7.1f}s "
-                  f"{(f'{cargo:7.1f}s' if cargo is not None else '       -')} {counts['compiles']:8} "
+                  f"{shown(clean, 8)} {shown(incremental, 9)} {counts['compiles']:8} "
                   f"{(units if units is not None else '-'):>11} {counts['plans']:5} {counts['tests']:5} "
                   f"{(clients.group(1) if clients else '-'):>7} {(calls.group(1) if calls else '-'):>7}{verdict}")
     sys.exit(1 if failed else 0)
