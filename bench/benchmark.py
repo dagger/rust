@@ -544,6 +544,9 @@ for round_no in range(args.rounds):
                         start = len(rows)
                         measure(scenario, "dagger check " + kind, "check", "--rust", *check_flags, formatting=kind == "fmt")
                         native(scenario, "cargo incremental", 1, kind, cargo_args, formatting=kind == "fmt")
+                        if kind != "fmt":
+                            # The same commands with incremental compilation off, as CI sets it.
+                            native(scenario, "cargo", 0, kind, cargo_args)
                         if index == 0 and any(not row["ok"] for row in rows[start:]):
                             actions.remove(kind)
                             print(f"Skipping later {kind} timings: the base has no valid comparison.", flush=True)
