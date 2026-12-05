@@ -40,6 +40,48 @@ def steps(report, dump, label):
     return sum(int(m.group(1)) for m in re.finditer(r"^\s*(\d+)\s+[\d.]+\s+\d+\s+\|", out, re.M))
 
 
+def union(intervals):
+    """Seconds covered by at least one of the (start, end) intervals."""
+    covered, edge = 0.0, None
+    for start, end in sorted(intervals):
+        if edge is None or start > edge:
+            covered, edge = covered + end - start, end
+        elif end > edge:
+            covered, edge = covered + end - edge, end
+    return covered / 1000
+
+
+def phases(report, dump, total):
+    """Where a command's seconds went, from the engine's own record of it.
+
+      fixed    outside the module's function: the CLI, the session, loading
+      plan     steps that ran before the first compiler was scheduled
+      glue     inside the module, with no step and no scheduler running
+      walk     inside the scheduler with no compiler running
+      compile  at least one compiler running
+      tests    steps that ran after the last compiler
+    """
+    ops = [json.loads(line) for line in view(report, dump, "-view", "events", "-limit", "0").splitlines()
+           if line.startswith('{"type":"op"') or line.startswith('{"type": "op"')]
+    span = lambda op: (op["start_ms"], op["start_ms"] + op["dur_ms"])
+    calls = [op for op in ops if op["kind"] == "call" and re.match(r"rust:Rust(Crate)?\.", op["class"])]
+    if not calls:
+        return None
+    start, end = min(span(op)[0] for op in calls), max(span(op)[1] for op in calls)
+    scheduled = [span(op) for op in ops if op["kind"] == "call" and op["class"] == "replay:Replay.schedule"]
+    execs = [op for op in ops if op["class"] == "exec.processRun" and not op.get("children")]
+    first = min((s for s, _ in scheduled), default=end)
+    last = max((e for _, e in scheduled), default=end)
+    inside = lambda op: any(s <= op["start_ms"] <= e for s, e in scheduled)
+    compile_ = union(span(op) for op in execs if inside(op))
+    plan = union(span(op) for op in execs if op["start_ms"] < first)
+    tests = union(span(op) for op in execs if op["start_ms"] > last)
+    walk = union(scheduled) - compile_
+    module = (end - start) / 1000
+    return {"fixed": total - module, "plan": plan, "glue": module - plan - walk - compile_ - tests,
+            "walk": walk, "compile": compile_, "tests": tests}
+
+
 def cargo_units(directory):
     """Units fresh Cargo compiled or ran, from its --timings report."""
     path = os.path.join(directory, "cargo.html")
@@ -73,7 +115,8 @@ def main():
             continue
         round_, name = os.path.basename(project).split("-", 1)
         print(f"== {name} (round {round_})")
-        print(f"{'command':26} {'dagger':>8} {'cargo':>8} {'cargo inc':>9} {'compiles':>8} {'cargo units':>11} {'plans':>5} {'tests':>5} {'clients':>7} {'calls':>7}")
+        print(f"{'command':26} {'dagger':>8} {'cargo':>8} {'cargo inc':>9} {'compiles':>8} {'cargo units':>11} {'plans':>5} {'tests':>5} {'clients':>7} {'calls':>7}  |"
+              f" {'fixed':>5} {'plan':>5} {'glue':>5} {'walk':>5} {'compile':>7} {'tests':>5}")
         for window in map(json.loads, open(windows)):
             dump = os.path.join(project, window["log"].replace(".log", ".wcprof"))
             if not os.path.isfile(dump):
@@ -85,6 +128,10 @@ def main():
             units = cargo_units(os.path.join(project, window["scenario"].replace(" ", "-") + "-reports"))
             clean, incremental = (seconds.get((name, int(round_), window["scenario"], tool))
                                   for tool in ("cargo", "cargo incremental"))
+            where = phases(report, dump, window["end"] - window["start"])
+            budget = "  | " + (" ".join(f"{where[key]:{width}.1f}" for key, width in
+                                         (("fixed", 5), ("plan", 5), ("glue", 5), ("walk", 5), ("compile", 7), ("tests", 5)))
+                               if where else "-")
             verdict = ""
             if units is not None and counts["compiles"] > units:
                 verdict = "  <-- more than Cargo"
@@ -95,7 +142,7 @@ def main():
             print(f"{window['scenario']:26} {window['end'] - window['start']:7.1f}s "
                   f"{shown(clean, 8)} {shown(incremental, 9)} {counts['compiles']:8} "
                   f"{(units if units is not None else '-'):>11} {counts['plans']:5} {counts['tests']:5} "
-                  f"{(clients.group(1) if clients else '-'):>7} {(calls.group(1) if calls else '-'):>7}{verdict}")
+                  f"{(clients.group(1) if clients else '-'):>7} {(calls.group(1) if calls else '-'):>7}{budget}{verdict}")
     sys.exit(1 if failed else 0)
 
 
