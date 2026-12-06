@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tomllib
 
+from package_files import keeps, listed
 from plan_inputs import needs_source
 
 
@@ -459,6 +460,24 @@ def compiler_inputs(command, outputs, files, prebuilt=()):
                 generated.add(path)
     return edges, generated, reads
 
+def package_files(command, known):
+    """The files a workspace unit's package consists of, as patterns from
+    its directory, when its manifest lists them and the unit's crate root is
+    one. No pattern otherwise: the unit is given the whole directory, as a
+    test target is where the list is the published crate's."""
+    if command.external or command.kind != "rustc":
+        return []
+    directory = command.package_dir
+    if directory not in known:
+        known[directory] = listed(directory / "Cargo.toml")
+    for arg in command.args:
+        root = Path(os.path.normpath(command.cwd / arg))
+        if arg.endswith(".rs") and root.is_file():
+            inside = root.is_relative_to(directory) and keeps(known[directory], str(root.relative_to(directory)))
+            return known[directory] if inside else []
+    return []
+
+
 def registry_root(directory):
     for base in (CARGO_HOME / "registry/src", CARGO_HOME / "git/checkouts"):
         if directory.is_relative_to(base):
@@ -551,6 +570,7 @@ def describe(records, commands, messages, prebuilt, selected=None):
     locked = locked_archives()
     crates = {}
     mounted = set()
+    manifests = {}
     for command in chosen:
         external = command.external
         text = command.script.read_text()
@@ -578,7 +598,8 @@ def describe(records, commands, messages, prebuilt, selected=None):
             name=name, package=package, script=str(command.script),
             command=without_launcher(command, readers) if plain else text,
             recorded=recorded(text),
-            dir=str(command.package_dir), out=out, kind=kind, finals=finals, external=external,
+            dir=str(command.package_dir), files=package_files(command, manifests),
+            out=out, kind=kind, finals=finals, external=external,
             clippy=Path(command.program).name == "clippy-driver")
     for command in chosen:
         key = command.out or command.script.name

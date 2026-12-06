@@ -8,8 +8,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
+from package_files import keeps, listed
 import plan
-from plan import Command, Unsupported, command_outputs, compiler_inputs, detach
+from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, package_files
 import plan_inputs
 from plan_inputs import needs_source
 import script_cache
@@ -402,6 +403,73 @@ class Waves(unittest.TestCase):
         self.assertEqual(by_out[self.high]["prebuilt"], [self.high_run])
         self.assertEqual(planned["prebuilt"], [dict(path=self.high_run, archive="2" * 32 + ".tar"),
                                                dict(path=self.sys_run, archive="1" * 32 + ".tar")])
+
+
+class ListedFiles(unittest.TestCase):
+    """A package is the files its manifest lists, where it lists them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def manifest(self, text, at="Cargo.toml"):
+        path = self.root / at
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_a_rule_is_read_as_a_line_of_a_gitignore_at_the_package_root(self):
+        patterns = listed(self.manifest('[package]\nname = "a"\nreadme = false\n'
+                                        'include = ["/src/**/*.rs", "assets/*", "build.rs", "pkl/", "# a note", ""]\n'))
+        self.assertEqual(patterns, ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "assets/*", "**/build.rs", "**/pkl"])
+        for path in ("Cargo.toml", "src/lib.rs", "src/a/b/c.rs", "assets/logo.png", "assets/fonts/a.ttf",
+                     "build.rs", "vendor/build.rs", "pkl/a/b.pkl"):
+            self.assertTrue(keeps(patterns, path), path)
+        for path in ("README.md", "src/data.json", "docs/index.md", "tests/it.rs", "src-tauri/main.rs"):
+            self.assertFalse(keeps(patterns, path), path)
+
+    def test_the_readme_and_the_license_file_belong_to_the_package(self):
+        patterns = listed(self.manifest('[package]\nname = "a"\ninclude = ["src"]\nlicense-file = "legal/LICENSE"\n'))
+        self.assertEqual(patterns[2:], ["**/src", "README.md", "README.txt", "README", "legal/LICENSE"])
+        named = listed(self.manifest('[package]\nname = "a"\ninclude = ["src"]\nreadme = "docs/intro.md"\n'))
+        self.assertEqual(named[2:], ["**/src", "docs/intro.md"])
+        above = listed(self.manifest('[package]\nname = "a"\ninclude = ["src"]\nreadme = "../README.md"\n', "a/Cargo.toml"))
+        self.assertEqual(above[2:], ["**/src"])
+
+    def test_a_list_can_come_from_the_workspace(self):
+        self.manifest('[workspace]\nmembers = ["a"]\n[workspace.package]\ninclude = ["src/**/*.rs"]\nreadme = "README.md"\n')
+        member = self.manifest('[package]\nname = "a"\ninclude.workspace = true\nreadme.workspace = true\n', "a/Cargo.toml")
+        # The rules are read from the member's root, the readme's path from
+        # the workspace's: this one is not the member's.
+        self.assertEqual(listed(member), ["Cargo.toml", "Cargo.lock", "src/**/*.rs"])
+
+    def test_a_package_that_lists_nothing_is_its_directory(self):
+        for text in ('[package]\nname = "a"\n', '[package]\nname = "a"\nexclude = ["docs"]\n',
+                     '[package]\nname = "a"\ninclude = []\n', '[workspace]\n', 'not a manifest ['):
+            self.assertEqual(listed(self.manifest(text)), [], text)
+
+    def test_a_list_that_takes_files_back_out_is_not_read(self):
+        for rules in ('["src", "!src/generated"]', '["src/a\\\\ b.rs"]'):
+            self.assertEqual(listed(self.manifest(f'[package]\nname = "a"\ninclude = {rules}\n')), [], rules)
+
+    def test_only_a_unit_whose_crate_root_is_listed_compiles_from_the_list(self):
+        self.manifest('[package]\nname = "a"\nreadme = false\ninclude = ["src/**/*.rs"]\n', "a/Cargo.toml")
+        for name in ("a/src/lib.rs", "a/tests/it.rs"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("")
+
+        def unit(root, kind="rustc", directory="a"):
+            return Command(Path("command.sh"), kind, self.root, "rustc", ["--crate-name", "a", root],
+                           {"CARGO_MANIFEST_DIR": str(self.root / directory)})
+        with patch.object(plan, "SOURCE", self.root):
+            self.assertEqual(package_files(unit("a/src/lib.rs"), {}), ["Cargo.toml", "Cargo.lock", "src/**/*.rs"])
+            # A test target outside the list, and a doctest, which runs,
+            # are given the whole directory.
+            self.assertEqual(package_files(unit("a/tests/it.rs"), {}), [])
+            self.assertEqual(package_files(unit("a/src/lib.rs", kind="rustdoc"), {}), [])
+        # A third-party crate comes from its archive.
+        self.assertEqual(package_files(unit("a/src/lib.rs"), {}), [])
 
 
 class BuildScriptSources(unittest.TestCase):

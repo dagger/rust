@@ -160,6 +160,9 @@ type wavePlan struct {
 
 type job struct {
 	Unit unit `json:"unit"`
+	// Listed says the unit's package is mounted as its manifest lists its
+	// files: a failure may be for a file the list leaves out (unit.sh).
+	Listed bool `json:"listed"`
 }
 
 // target is a test binary or a doctest: what its container mounts to run.
@@ -709,6 +712,7 @@ func (m *Replay) Schedule(
 		views:    func(dir string) *dagger.Directory { return planner.Directory(dir) },
 		unpacked: unpacked,
 		tolerate: req.Tolerate,
+		listed:   func(i int) bool { return req.Jobs[i].Listed },
 		built:    built,
 	}
 	for _, t := range req.Tests {
@@ -755,6 +759,9 @@ type walk struct {
 	// tolerate lets a unit report a read outside its inputs in its status
 	// in place of failing.
 	tolerate bool
+	// listed says the unit at an index compiles from the files its
+	// package's manifest lists, not the whole directory. Nil for none.
+	listed func(i int) bool
 	// built are the results of units an earlier call built, by output
 	// directory.
 	built map[string]*result
@@ -936,11 +943,14 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			if len(together) > 0 {
 				ctr = ctr.WithMountedFiles(readsDir, together).WithNewFile(dest+".reads", strings.Join(links, ""))
 			}
-			tolerate := "0"
+			tolerate, listed := "0", "0"
 			if w.tolerate {
 				tolerate = "1"
 			}
-			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, u.Dir}, u.Deps...), bare)
+			if w.listed != nil && w.listed(i) {
+				listed = "1"
+			}
+			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir}, u.Deps...), bare)
 
 			if !first[u.Out] {
 				slots.acquire(heights[u.Out])

@@ -77,6 +77,19 @@ type Compiler {
     if (u.external or (manifest + lint).isEmpty) { null } else { source.filter(include: manifest + lint) }
   }
 
+  # A unit's own package as its extras name it: "." for the root package.
+  let ownPackage(u: RustUnit!): String! {
+    if (packageDir(u) == "") { "." } else { packageDir(u) }
+  }
+
+  # Whether a unit compiles from the files its package's manifest lists. A
+  # package named among its own extras is given whole (settledUnits).
+  let listed(u: RustUnit!, extras: [String!]!): Boolean! {
+    !u.files.isEmpty and !extras.contains(ownPackage(u))
+  }
+
+  # A unit's container with what it reads of the workspace. A test that runs
+  # reads its package's whole directory, whatever its manifest lists.
   let withSources(
     from: Container!,
     u: RustUnit!,
@@ -84,14 +97,24 @@ type Compiler {
     members: [String!]!,
     extras: [String!]!,
     inherit: [String!]!,
+    runs: Boolean! = false,
   ): Container! {
-    let widened = withExtras(from, source, members, extras, above(source, u, inherit))
-    if (u.external) { widened } else { widened.withMountedDirectory(u.dir, packageSources(source, u, members)) }
+    let others = extras.filter { dir => dir != ownPackage(u) }
+    let widened = withExtras(from, source, members, others, above(source, u, inherit))
+    if (u.external) { widened } else {
+      widened.withMountedDirectory(u.dir, packageSources(source, u, members, !runs and listed(u, extras)))
+    }
   }
 
-  let packageSources(source: Directory!, u: RustUnit!, members: [String!]!): Directory! {
+  # A package's files: its directory, or of it the files its manifest lists.
+  # A project's own list says what the package is made of, as the crate it
+  # publishes is, so a change to any other file leaves its units cached.
+  let packageSources(source: Directory!, u: RustUnit!, members: [String!]!, listed: Boolean!): Directory! {
     let dir = packageDir(u)
-    if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+    let package = if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+    # Clippy reads its configuration from the package's directory too.
+    let kept = if (u.clippy) { u.files + ["clippy.toml", ".clippy.toml"] } else { u.files }
+    if (listed) { package.filter(include: kept) } else { package }
   }
 
   # A unit's file name without its extension: what names its marks.
@@ -191,10 +214,10 @@ type Compiler {
       withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
     }
     let runners = targets.map { u =>
-      withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
+      withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, true)
     }
     let request = JSON.encode({{
-      jobs: scheduled.map { u => {{unit: u}} },
+      jobs: scheduled.map { u => {{unit: u, listed: listed(u, extras.get(packageDir(u)) ?? noExtras)}} },
       tests: targets.map { u => testMounts(u) },
       crates: plan.crates,
       prebuilt: plan.prebuilt,
@@ -246,12 +269,14 @@ type Compiler {
   }
 
   # extras with package `from` added to what package `reader` reads from
-  # ("." names the root package).
-  let withExtra(extras: Map[[String!]!]!, reader: String!, from: String!): Map[[String!]!]! {
+  # ("." names the root package). A package reads its own files anyway:
+  # it is named among its own extras only to be given whole, where its
+  # manifest lists its files.
+  let withExtra(extras: Map[[String!]!]!, reader: String!, from: String!, whole: Boolean! = false): Map[[String!]!]! {
     let none: [String!]! = []
     let key = if (reader == ".") { "" } else { reader }
     let have = extras.get(key) ?? none
-    if (from == reader or have.contains(from)) { extras } else { extras.with(key, have + [from]) }
+    if ((from == reader and !whole) or have.contains(from)) { extras } else { extras.with(key, have + [from]) }
   }
 
   # What is known before anything is compiled: where the workspace's symlinks
@@ -288,9 +313,11 @@ type Compiler {
   # Build the units until none reads outside the inputs it was given. Each
   # round builds everything it can; a unit that read a path outside its
   # package and its extras fails by naming it (unit.sh records the path), and
-  # gets the owning package as an extra for the next round. A round that finds
-  # nothing new is final, and reports such a read as the compiler's own error:
-  # the file is missing from the project itself.
+  # gets the owning package as an extra for the next round. So does a unit
+  # that failed with only the files its package's manifest lists: it names
+  # its own package, and gets all of it. A round that finds nothing new is
+  # final, and reports such a read as the compiler's own error: the file is
+  # missing from the project itself.
   let settledUnits(
     plan: RustPlan!,
     source: Directory!,
@@ -314,7 +341,9 @@ type Compiler {
           if (parts.length == 2) {
             let key = parts[0]!.trimPrefix("/")
             let before = (next.get(key) ?? none).length
-            next = withExtra(next, if (key == "") { "." } else { key }, owner(parts[1]!, members))
+            # A unit names a path of its own package when it failed with
+            # the files the manifest lists: the package is given whole.
+            next = withExtra(next, if (key == "") { "." } else { key }, owner(parts[1]!, members), true)
             if ((next.get(key) ?? none).length != before) { grew = true }
           }
         }
