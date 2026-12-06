@@ -523,9 +523,9 @@ def main():
             verify_fault(args, args.output / "missing-doctest", "missing-doctest", no_doc,
                          "test coverage differs; missing [('c', 'c-doctest')]")
             wide = root / "scope-in-key"
-            mount = "bases[i].WithNewFile(dest, u.Command)"
-            broken_module(module, wide, "compiler/replay/main.go", mount,
-                          mount + '.WithMountedFile("/view/selection", planner.File("/rec/actions/plan.json"))')
+            base = "return bases[i] }"
+            broken_module(module, wide, "compiler/replay/main.go", base,
+                          'return bases[i].WithMountedFile("/view/selection", planner.File("/rec/actions/plan.json")) }')
             verify_fault(args, args.output / "scope-in-key", "scope-in-key", wide,
                          "The first package selection ran extra work")
             runtime_helper = root / "helper-only-at-runtime"

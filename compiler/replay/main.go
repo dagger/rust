@@ -27,14 +27,34 @@ import (
 
 type Replay struct{}
 
-// ReplayOutput is what one unit's exec leaves for the rust module.
-type ReplayOutput struct {
-	// The unit's output directory.
-	Directory *dagger.Directory
-	// The unit's status: its warning count, or the outside paths it read.
-	Status *dagger.File
-	// The compiler's rendered diagnostics.
-	Log *dagger.File
+// ReplayBuild is what Schedule leaves for the rust module.
+type ReplayBuild struct {
+	// Each scheduled unit's output directory, in the request's order.
+	Directories []*dagger.Directory
+	// Every unit's status file, by the unit's name: its warning count, or
+	// the outside paths it read. The detached units' are included.
+	Marks *dagger.Directory
+	// The compiler's rendered diagnostics for each of the workspace's
+	// units, as <unit>.log.
+	Logs *dagger.Directory
+}
+
+// ReplayDetached is what Detached leaves: the results of the third-party
+// units that read nothing of the workspace.
+type ReplayDetached struct {
+	// Each unit's output directory path, in the order of its plan.
+	Outputs []string
+	// Each unit's output directory, in the same order.
+	Directories []*dagger.Directory
+	// The path of each file the rest of the plan reads from these units.
+	Paths []string
+	// Those files, each keyed by its content, in the same order.
+	Files []*dagger.File
+	// Every unit's status file, by the unit's name.
+	Marks *dagger.Directory
+	// A unit read a path of the workspace after all. Nothing else is set:
+	// the units are then scheduled with the workspace's own.
+	Outside bool
 }
 
 // artifact is a file of another unit's output that a unit reads.
@@ -60,6 +80,13 @@ type unit struct {
 	// Prebuilt are the output directories of the registry pass the unit
 	// reads, each mounted from its own archive.
 	Prebuilt []string `json:"prebuilt"`
+	// External is set for a registry or Git crate.
+	External bool `json:"external"`
+}
+
+// name is what a unit's files are called: its recorded command's.
+func (u unit) name() string {
+	return strings.TrimSuffix(path.Base(u.Script), ".sh")
 }
 
 // crate is a crates.io package source, as Cargo.lock pins it.
@@ -90,6 +117,16 @@ type request struct {
 	Tolerate bool             `json:"tolerate"`
 }
 
+// detachedPlan is the plan of the third-party units that read nothing of
+// the workspace, as plan.py writes it.
+type detachedPlan struct {
+	Units    []unit           `json:"units"`
+	Crates   []crate          `json:"crates"`
+	Prebuilt []prebuiltOutput `json:"prebuilt"`
+	// Reads are the files the rest of the whole plan reads from these units.
+	Reads []artifact `json:"reads"`
+}
+
 // bare runs an exec as its command alone: no unit calls Dagger or needs an
 // init process, and a build of many units would pay for both in each one.
 var bare = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: true}
@@ -103,7 +140,10 @@ func concurrency() int {
 type result struct {
 	done chan struct{}
 	err  error
-	out  *ReplayOutput
+	// dir, status and log are what the unit's exec left.
+	dir    *dagger.Directory
+	status *dagger.File
+	log    *dagger.File
 	// outside is set when the unit, or one it reads, read a path outside
 	// its inputs: its dependents pass the marker on without compiling.
 	outside bool
@@ -159,22 +199,36 @@ func (m *Replay) Sources(
 	if err := json.Unmarshal([]byte(crates), &list); err != nil {
 		return nil, fmt.Errorf("crates: %w", err)
 	}
-	dirs := make([]*dagger.Directory, len(list))
-	for i, c := range list {
-		dirs[i] = toolchain.
-			WithMountedFile("/tmp/crate.tar.gz", archive(c)).
-			WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xzf /tmp/crate.tar.gz -C /unpacked"}, bare).
-			Directory("/unpacked/" + c.Name + "-" + c.Version)
-	}
 	var built []prebuiltOutput
 	if prebuilt != "" {
 		if err := json.Unmarshal([]byte(prebuilt), &built); err != nil {
 			return nil, fmt.Errorf("prebuilt: %w", err)
 		}
 	}
-	// The pass that made an archive runs again when a manifest changes, and
-	// mostly leaves the same files: each is keyed by its content, so what
-	// read it stays cached.
+	outs, err := unpackOutputs(ctx, toolchain, archives, built)
+	if err != nil {
+		return nil, err
+	}
+	return &ReplaySources{Directories: unpackCrates(toolchain, list), Prebuilt: outs}, nil
+}
+
+// unpackCrates is each crate's source directory, in their order.
+func unpackCrates(toolchain *dagger.Container, crates []crate) []*dagger.Directory {
+	dirs := make([]*dagger.Directory, len(crates))
+	for i, c := range crates {
+		dirs[i] = toolchain.
+			WithMountedFile("/tmp/crate.tar.gz", archive(c)).
+			WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xzf /tmp/crate.tar.gz -C /unpacked"}, bare).
+			Directory("/unpacked/" + c.Name + "-" + c.Version)
+	}
+	return dirs
+}
+
+// unpackOutputs is each prebuilt output directory, in their order. The pass
+// that made an archive runs again when a manifest changes, and mostly
+// leaves the same files: each is keyed by its content, so what read it
+// stays cached.
+func unpackOutputs(ctx context.Context, toolchain *dagger.Container, archives *dagger.Directory, built []prebuiltOutput) ([]*dagger.Directory, error) {
 	outs := make([]*dagger.Directory, len(built))
 	errs := make([]error, len(built))
 	var wg sync.WaitGroup
@@ -194,10 +248,7 @@ func (m *Replay) Sources(
 		}()
 	}
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	return &ReplaySources{Directories: dirs, Prebuilt: outs}, nil
+	return outs, errors.Join(errs...)
 }
 
 // ReplaySources is what Sources returns, for Schedule.
@@ -206,6 +257,77 @@ type ReplaySources struct {
 	Directories []*dagger.Directory
 	// Each prebuilt output directory, in the order they were asked for.
 	Prebuilt []*dagger.Directory
+}
+
+// Detached builds the third-party units that read nothing of the workspace:
+// those of plan, the file plan.py writes them in. The call is keyed by the
+// content of that file, which no edit to the workspace changes, so a
+// command after the first gets these results from the engine's cache
+// without visiting a unit.
+func (m *Replay) Detached(
+	ctx context.Context,
+	// The toolchain: each unit's container before its inputs are mounted.
+	toolchain *dagger.Container,
+	// The registry pass's archives of what it built.
+	archives *dagger.Directory,
+	// The units, what they mount and the files read from them.
+	plan *dagger.File,
+) (*ReplayDetached, error) {
+	body, err := plan.Contents(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("detached plan: %w", err)
+	}
+	var p detachedPlan
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		return nil, fmt.Errorf("detached plan: %w", err)
+	}
+	for _, u := range p.Units {
+		if u.View != "" {
+			return nil, fmt.Errorf("%s: a detached unit has inputs the plan generated", u.name())
+		}
+	}
+	outputs, err := unpackOutputs(ctx, toolchain, archives, p.Prebuilt)
+	if err != nil {
+		return nil, err
+	}
+	unpacked := map[string]*dagger.Directory{}
+	for i, dir := range unpackCrates(toolchain, p.Crates) {
+		unpacked[p.Crates[i].Path] = dir
+	}
+	for i, dir := range outputs {
+		unpacked[p.Prebuilt[i].Path] = dir
+	}
+	w := &walk{
+		units:    p.Units,
+		base:     func(int) *dagger.Container { return toolchain },
+		unpacked: unpacked,
+		// An outside read is reported, never an error here: the units are
+		// then scheduled with the workspace's, which settles it.
+		tolerate: true,
+		built:    map[string]*result{},
+		reads:    p.Reads,
+	}
+	results, err := w.run(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &ReplayDetached{}
+	statuses := make([]*dagger.File, len(p.Units))
+	for i, u := range p.Units {
+		r := results[u.Out]
+		if r.outside {
+			return &ReplayDetached{Outside: true}, nil
+		}
+		out.Outputs = append(out.Outputs, u.Out)
+		out.Directories = append(out.Directories, r.dir)
+		statuses[i] = r.status
+	}
+	for _, a := range p.Reads {
+		out.Paths = append(out.Paths, a.Output+"/"+a.Name)
+		out.Files = append(out.Files, results[a.Output].files[a.Name])
+	}
+	out.Marks = dag.Directory().WithFiles(".", statuses)
+	return out, nil
 }
 
 // Schedule runs the units of request, each in the container of bases at its
@@ -220,9 +342,13 @@ func (m *Replay) Schedule(
 	bases []*dagger.Container,
 	// What Sources returned for the request's crates, in their order.
 	sources *ReplaySources,
+	// What Detached returned for the plan's detached units, which the
+	// request then leaves out.
+	// +optional
+	detached *ReplayDetached,
 	// The units and what they read, as JSON.
 	request string,
-) ([]*ReplayOutput, error) {
+) (*ReplayBuild, error) {
 	var req requestBody
 	if err := json.Unmarshal([]byte(request), &req); err != nil {
 		return nil, fmt.Errorf("request: %w", err)
@@ -245,49 +371,130 @@ func (m *Replay) Schedule(
 	for i, p := range req.Prebuilt {
 		unpacked[p.Path] = sources.Prebuilt[i]
 	}
+	units := make([]unit, len(req.Jobs))
+	for i, j := range req.Jobs {
+		units[i] = j.Unit
+	}
+	// A detached unit is a result already: only the files read from it are
+	// needed, each under the path it was published at.
+	built := map[string]*result{}
+	marks := dag.Directory()
+	if detached != nil {
+		marks = detached.Marks
+		for _, out := range detached.Outputs {
+			built[out] = &result{files: map[string]*dagger.File{}}
+		}
+		for i, at := range detached.Paths {
+			built[path.Dir(at)].files[path.Base(at)] = detached.Files[i]
+		}
+	}
+	w := &walk{
+		units:    units,
+		base:     func(i int) *dagger.Container { return bases[i] },
+		views:    func(dir string) *dagger.Directory { return planner.Directory(dir) },
+		unpacked: unpacked,
+		tolerate: req.Tolerate,
+		built:    built,
+	}
+	results, err := w.run(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &ReplayBuild{Directories: make([]*dagger.Directory, len(units)), Logs: dag.Directory()}
+	statuses := make([]*dagger.File, len(units))
+	for i, u := range units {
+		r := results[u.Out]
+		out.Directories[i] = r.dir
+		statuses[i] = r.status
+		if !u.External {
+			out.Logs = out.Logs.WithFile(u.name()+".log", r.log)
+		}
+	}
+	out.Marks = marks.WithFiles(".", statuses)
+	return out, nil
+}
+
+// walk runs units the way the go module's gobuild walks packages: a unit
+// starts when the units it reads are done and a slot is free, the slot
+// going to the unit the longest chain waits for.
+type walk struct {
+	units []unit
+	// base is the container of the unit at an index, its sources mounted.
+	base func(i int) *dagger.Container
+	// views is the directory that holds a generated-input archive, given
+	// the directory part of its path in the plan.
+	views func(dir string) *dagger.Directory
+	// unpacked is what a unit mounts read-only, by the path Cargo gives it:
+	// crate sources and prebuilt outputs.
+	unpacked map[string]*dagger.Directory
+	// tolerate lets a unit report a read outside its inputs in its status
+	// in place of failing.
+	tolerate bool
+	// built are the results of units an earlier call built, by output
+	// directory.
+	built map[string]*result
+	// reads are files to publish besides those the walk's own units read.
+	reads []artifact
+}
+
+// run builds every unit and returns their results by output directory, or
+// the failure at the bottom of the first failed chain.
+func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 	results := map[string]*result{}
 	consumers := map[string][]string{}
 	publish := map[string]map[string]bool{}
-	for _, j := range req.Jobs {
-		u := j.Unit
+	published := func(a artifact) {
+		if publish[a.Output] == nil {
+			publish[a.Output] = map[string]bool{}
+		}
+		publish[a.Output][a.Name] = true
+	}
+	for _, u := range w.units {
 		results[u.Out] = &result{done: make(chan struct{})}
 		for _, d := range u.Deps {
 			consumers[d] = append(consumers[d], u.Out)
 		}
 		for _, a := range reads(u) {
-			if publish[a.Output] == nil {
-				publish[a.Output] = map[string]bool{}
-			}
-			publish[a.Output][a.Name] = true
+			published(a)
 		}
+	}
+	for _, a := range w.reads {
+		published(a)
+	}
+	// resultOf is a unit's result, built here or by an earlier call.
+	resultOf := func(out string) (*result, bool) {
+		if r, ok := results[out]; ok {
+			return r, true
+		}
+		r, ok := w.built[out]
+		return r, ok
 	}
 	// The generated-input archives live in one directory of the plan. It
 	// is resolved once, so each archive is a lookup in a directory the
 	// engine already holds, not a walk from the plan's container.
 	views := map[string]*dagger.Directory{}
-	for _, j := range req.Jobs {
-		if v := j.Unit.View; v != "" && views[path.Dir(v)] == nil {
-			dir, err := planner.Directory(path.Dir(v)).Sync(ctx)
+	for _, u := range w.units {
+		if v := u.View; v != "" && views[path.Dir(v)] == nil {
+			dir, err := w.views(path.Dir(v)).Sync(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("generated inputs: %w", err)
 			}
 			views[path.Dir(v)] = dir
 		}
 	}
-	heights := heightsOf(req.Jobs, consumers)
+	heights := heightsOf(w.units, consumers)
 	limit := concurrency()
-	first := firstSlots(req.Jobs, results, heights, limit)
+	first := firstSlots(w.units, results, heights, limit)
 	slots := newGate(limit - len(first))
 
 	var wg sync.WaitGroup
-	for i, j := range req.Jobs {
+	for i, u := range w.units {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			u := j.Unit
 			r := results[u.Out]
 			defer close(r.done)
-			id := strings.TrimSuffix(path.Base(u.Script), ".sh")
+			id := u.name()
 			dest := "/rec/" + id + ".sh"
 
 			// The generated inputs depend only on the plan: they are read
@@ -305,12 +512,14 @@ func (m *Replay) Schedule(
 
 			skipped := false
 			for _, d := range u.Deps {
-				dr, ok := results[d]
+				dr, ok := resultOf(d)
 				if !ok {
 					r.err = fmt.Errorf("%s reads %s, which the plan does not build", id, d)
 					return
 				}
-				<-dr.done
+				if dr.done != nil {
+					<-dr.done
+				}
 				if dr.err != nil {
 					r.err = fmt.Errorf("%s: %w", id, dr.err)
 					return
@@ -325,12 +534,12 @@ func (m *Replay) Schedule(
 
 			// The command is written in the step's own query: a file read
 			// from the plan would cost a request of its own for its ID.
-			ctr := bases[i].WithNewFile(dest, u.Command)
+			ctr := w.base(i).WithNewFile(dest, u.Command)
 			if view != nil {
 				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
 			}
 			for _, src := range append(append([]string{}, u.Sources...), u.Prebuilt...) {
-				dir := unpacked[src]
+				dir := w.unpacked[src]
 				if dir == nil {
 					r.err = fmt.Errorf("%s: no archive for %s", id, src)
 					return
@@ -339,7 +548,7 @@ func (m *Replay) Schedule(
 			}
 			mounted := map[string]bool{}
 			for _, a := range reads(u) {
-				dr := results[a.Output]
+				dr, _ := resultOf(a.Output)
 				at, name := a.Path, a.Name
 				if dr.outside {
 					at, name = a.Output+"/.outside", ".outside"
@@ -356,7 +565,7 @@ func (m *Replay) Schedule(
 				ctr = ctr.WithMountedFile(at, f)
 			}
 			tolerate := "0"
-			if req.Tolerate {
+			if w.tolerate {
 				tolerate = "1"
 			}
 			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, u.Dir}, u.Deps...), bare)
@@ -366,15 +575,15 @@ func (m *Replay) Schedule(
 			}
 			defer slots.release()
 
-			status := ran.File("/res/" + id + ".status")
+			r.status = ran.File("/res/" + id + ".status")
 			// The request that runs the exec reads its status.
-			contents, err := status.Contents(ctx)
+			contents, err := r.status.Contents(ctx)
 			if err != nil {
 				r.err = execFailure(err)
 				return
 			}
-			out := ran.Directory(u.Out)
-			r.out = &ReplayOutput{Directory: out, Status: status, Log: ran.File("/res/log")}
+			r.dir = ran.Directory(u.Out)
+			r.log = ran.File("/res/log")
 			r.outside = skipped || strings.Contains(contents, "\t")
 			names := []string{}
 			if r.outside {
@@ -396,7 +605,7 @@ func (m *Replay) Schedule(
 				sync_.Add(1)
 				go func() {
 					defer sync_.Done()
-					files[k], errs[k] = out.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+					files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
 				}()
 			}
 			sync_.Wait()
@@ -413,14 +622,10 @@ func (m *Replay) Schedule(
 	wg.Wait()
 
 	var failures []string
-	outputs := make([]*ReplayOutput, len(req.Jobs))
-	for i, j := range req.Jobs {
-		r := results[j.Unit.Out]
-		if r.err != nil {
+	for _, u := range w.units {
+		if r := results[u.Out]; r.err != nil {
 			failures = append(failures, r.err.Error())
-			continue
 		}
-		outputs[i] = r.out
 	}
 	if len(failures) > 0 {
 		// Report each failure once: the unit that failed, not every
@@ -428,7 +633,7 @@ func (m *Replay) Schedule(
 		sort.Strings(failures)
 		return nil, errors.New(shortest(failures))
 	}
-	return outputs, nil
+	return results, nil
 }
 
 type requestBody = request
@@ -453,7 +658,7 @@ func shortest(errs []string) string {
 
 // heightsOf is each unit's priority for a slot: the longest chain of units
 // that read it, so the walk starts first what a long chain waits for.
-func heightsOf(jobs []job, consumers map[string][]string) map[string]int64 {
+func heightsOf(units []unit, consumers map[string][]string) map[string]int64 {
 	heights := map[string]int64{}
 	var heightOf func(out string) int64
 	heightOf = func(out string) int64 {
@@ -468,8 +673,8 @@ func heightsOf(jobs []job, consumers map[string][]string) map[string]int64 {
 		heights[out] = 1 + above
 		return heights[out]
 	}
-	for _, j := range jobs {
-		heightOf(j.Unit.Out)
+	for _, u := range units {
+		heightOf(u.Out)
 	}
 	return heights
 }
@@ -477,18 +682,18 @@ func heightsOf(jobs []job, consumers map[string][]string) map[string]int64 {
 // firstSlots are the units that start with a slot: the n highest of those
 // that read nothing the walk builds. The gate ranks only the units waiting
 // for a slot, and at the start only these can ask.
-func firstSlots(jobs []job, results map[string]*result, heights map[string]int64, n int) map[string]bool {
+func firstSlots(units []unit, results map[string]*result, heights map[string]int64, n int) map[string]bool {
 	var leaves []string
-	for _, j := range jobs {
+	for _, u := range units {
 		leaf := true
-		for _, d := range j.Unit.Deps {
+		for _, d := range u.Deps {
 			if _, ok := results[d]; ok {
 				leaf = false
 				break
 			}
 		}
 		if leaf {
-			leaves = append(leaves, j.Unit.Out)
+			leaves = append(leaves, u.Out)
 		}
 	}
 	sort.SliceStable(leaves, func(a, b int) bool { return heights[leaves[a]] > heights[leaves[b]] })

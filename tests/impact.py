@@ -191,6 +191,15 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # (num-traits) runs inside planning, and Cargo runs it too.
     assert any(item.startswith("registry:") for item in first["plan_ran"]), ("planning reported no work", first)
     assert "run:num_traits" in everything and "compile:app" in everything, ("Cargo's work was not read", sorted(everything))
+    # A third-party crate that reads nothing of the workspace is built in a
+    # call of its own, which later commands get back whole: unless the
+    # dependency layer changes, no command may ask for such a unit again,
+    # cached or not.
+    assert "num_traits" in first["visited"], ("the first build did not visit the third-party unit", first)
+
+    def unvisited(what, ran):
+        assert "deps" in ran["layers"] or "num_traits" not in ran["visited"], \
+            (what, "a command asked for a third-party unit that no change reached", sorted(ran["visited"]))
     rows = []
     for what, change, layers, compiled in BUILD:
         change()
@@ -202,6 +211,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         subprocess.run(["git", "-C", str(project), "checkout", "--quiet", "--", "."], check=True)
         assert ran["layers"] == layers and ran["compiled"] == compiled, \
             (what, "ran", ran, "expected", {"layers": layers, "compiled": compiled})
+        unvisited(what, ran)
         assert not again["layers"] and not again["compiled"], (what, "the same build ran steps again", again)
         rows.append((what, layers, compiled))
         # Cargo goes by modification times: bring its target up to date with
@@ -315,6 +325,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 assert ran["layers"] == expected, (kind, what, ran, expected)
             else:
                 assert ran["layers"] == layers and ran["compiled"] == compiled, (kind, what, ran, layers, compiled)
+                unvisited((kind, what), ran)
             if file:
                 if original is None:
                     file.unlink()
