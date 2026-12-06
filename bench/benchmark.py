@@ -77,6 +77,12 @@ HISTORIES = {
         "d374369121043fa3e15ff860fb7315b0b313c01c",
         "411e0f62356ab93ebf316431ef9e8967897c3ddb",
     ]),
+    # The parent and child Mr. Boxington's own benchmark pins for its commit
+    # scenario (benchmarks/real_world.py in jdx/mr-boxington).
+    "hk": ("https://github.com/jdx/hk", "", [], [
+        "27bb615768b85c9ac88e2abf8895219b44462871",
+        "fc29ead1456ba7c1f62826c284126410a4014b00",
+    ]),
     "nushell": ("https://github.com/nushell/nushell", "", ["nu-command"], [
         "269abfc8fa1e2f6d78d4df4bf1b1e46dc1f09cd5",
         "35d9ec179bb8dd8dbf7112fa7deab19c21d02fe8",
@@ -251,9 +257,20 @@ def history_base(source, name):
     return clone, trees
 
 
+def settle(limit=1.5, patience=1800):
+    """Wait for a quiet machine: a timing taken beside other work measures that work too."""
+    waited = 0
+    while os.getloadavg()[0] > limit and waited < patience:
+        if not waited:
+            print(f"Waiting for the machine to go quiet (load {os.getloadavg()[0]:.1f})", flush=True)
+        time.sleep(15)
+        waited += 15
+    return round(os.getloadavg()[0], 2)
+
+
 def record(round_no, project, scenario, tool, timing, ok, **evidence):
     rows.append({"round": round_no, "project": project, "scenario": scenario, "tool": tool,
-                 **timing, "ok": ok, **evidence})
+                 **timing, "ok": ok, "load_before_round": round_load, **evidence})
     (args.output / "observations.json").write_text(json.dumps(rows, indent=2) + "\n")
     seconds = timing["seconds"]
     print(f"{round_no} {project:8} {scenario:26} {tool:22} {seconds:7.2f}s{'' if ok else '  FAILED'}", flush=True)
@@ -306,9 +323,11 @@ def globset_loop(source, set_source, measure, native):
 
 
 projects = [args.history] if args.history else args.only or list(PROJECTS)
+round_load = None
 for round_no in range(args.rounds):
     for name in projects:
         tag = f"{round_no}-{name}"
+        round_load = settle()
         work = args.output / tag
         source = work / "source"
         sh("git", "init", "--quiet", str(source))
