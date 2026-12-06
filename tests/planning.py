@@ -338,16 +338,20 @@ class Waves(unittest.TestCase):
         # The script of high is told what the script of sys declares, and
         # the workspace's is not run in a step: only sys can run.
         self.assertEqual([s["name"] for s in first["scripts"]], ["sys-run-hash"])
-        self.assertEqual([u["out"] for u in first["units"]], [self.sys_script])
         self.assertEqual(first["scripts"][0]["program"],
                          dict(output=self.sys_script, name="build_script_build",
                               path=self.sys_script + "/build_script_build"))
-        self.assertFalse(first["serve"])
+        # What the workspace's script is compiled from waits for no script:
+        # it is built beside this one, for the next pass to give Cargo.
+        self.assertEqual([g["out"] for g in first["serve"]], [self.helper])
+        self.assertEqual(sorted(u["out"] for u in first["units"]), sorted([self.sys_script, self.helper]))
         (self.answers / ("1" * 32)).write_text("cargo::rustc-cfg=probed\n")
+        (self.records / "helper-helper.sh.served").touch()
         second = self.wave()
         self.assertEqual([s["name"] for s in second["scripts"]], ["high-run-hash"])
         self.assertEqual(second["scripts"][0]["prebuilt"], [self.sys_run])
-        self.assertEqual([u["out"] for u in second["units"]], [self.high_script])
+        self.assertEqual((second["serve"], [u["out"] for u in second["units"]]), ([], [self.high_script]))
+        self.assertFalse((self.boot / "required").exists())
 
     def test_what_a_workspace_script_is_compiled_from_is_built_in_steps(self):
         for key in ("1" * 32, "2" * 32):
