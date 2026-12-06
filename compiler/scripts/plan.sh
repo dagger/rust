@@ -25,22 +25,25 @@ command -v python3 >/dev/null || unsupported
 # one; the first checks the toolchain's configuration as the project set it,
 # before the recorders below are.
 if [ "$coverage" = wave ]; then project begin || unsupported; fi
+# The recorder says by the name it is run under what it stands in for: the
+# compiler under its own, a build script under this one.
+ln -sf /w/record /tmp/record-script
 if [ "$kind" = test ]; then
   # The runner captures Cargo's actual cwd, argv and environment. It
   # never starts the placeholder program. Rustdoc records its own action.
-  ln -sf /w/record.sh /tmp/record-runner
-  ln -sf /w/record.sh /tmp/record-rustdoc
+  ln -sf /w/record /tmp/record-runner
+  ln -sf /w/record /tmp/record-rustdoc
   export RUSTDOC=/tmp/record-rustdoc
   shift 2
   set -- test --no-fail-fast "$@" --config 'target."cfg(all())".runner=["/tmp/record-runner"]'
 fi
 
 if [ "$coverage" = wave ]; then
-  # A pass over stubs, where script.sh stands in for every build script and
-  # prints the answers of those that have run, each in a step of its own.
+  # A pass over stubs, where the recorder stands in for every build script
+  # and prints the answers of those that have run, each in a step of its own.
   # The plan says which can run next (wave.json); with none left to run,
   # this pass is the plan, or the start of the passes that see the workspace.
-  RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl" || unsupported
+  RUSTC_WRAPPER=/w/record cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl" || unsupported
   project wave || unsupported
   exit 0
 fi
@@ -53,7 +56,7 @@ if [ "$coverage" = partial ] && [ -f /boot/needs-source ]; then
   exit 0
 fi
 cp -a /view/files/. /src/
-if ! RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl"; then
+if ! RUSTC_WRAPPER=/w/record cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl"; then
   if [ "$coverage" = partial ]; then
     # The planner names the sources a unit that did not compile lacked.
     python3 -B /w/plan.py failed "$REC" || : > "$REC/needs-source"

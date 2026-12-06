@@ -21,10 +21,10 @@ SOURCE = Path("/src")
 CARGO_HOME = Path(os.environ.get("CARGO_HOME", "/usr/local/cargo"))
 BOOTSTRAP = Path("/boot")
 # What each build script printed when it ran in a step of its own, by the
-# key of the run (script.sh).
+# key of the run (record.rs).
 ANSWERS = Path("/answers")
 # The output directories of units that steps built, for a pass to give Cargo
-# in place of compiling them (record.sh), each beside the recorded command
+# in place of compiling them (record.rs), each beside the recorded command
 # it was built from.
 BUILT = Path("/built")
 
@@ -89,7 +89,7 @@ class Command:
 
 @dataclass
 class Run:
-    """One run of a build script, as script.sh recorded Cargo starting it."""
+    """One run of a build script, as record.rs recorded Cargo starting it."""
     command: Command
     key: str
 
@@ -203,7 +203,7 @@ def holding(outputs, own):
 def wave(records, commands, messages, boot=BOOTSTRAP, answers=ANSWERS):
     """Say what a pass that only plans leaves to do before the next one.
 
-    Cargo ran no build script: script.sh stood in for each, recorded how
+    Cargo ran no build script: record.rs stood in for each, recorded how
     Cargo started it, and printed the script's answer where it had one. A
     script whose inputs are final can run now, in a step of its own keyed by
     what it reads: the third-party ones do, each with the units its binary
@@ -338,7 +338,7 @@ def work(records, stamp):
         compiled.append(f"{origin}:{command.env.get('CARGO_PKG_NAME', '?')}{script}")
     ran = []
     messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
-    # A script that ran in a step of its own did not run here: script.sh
+    # A script that ran in a step of its own did not run here: the recorder
     # printed its answer.
     answered = {run.out for run in script_runs(records) if run.served}
     for message in messages:

@@ -192,7 +192,7 @@ class BuildScriptInputs(unittest.TestCase):
             cache = root / "index"
             script_cache.index(records, cache, target)
             # A run is Cargo's own only where Cargo compiled the script: one
-            # that script.sh stood in for gives nothing to another command.
+            # that the recorder stood in for gives nothing to another command.
             messages[0]["filenames"] = [str(placeholder / "build_script_build")]
             (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
             stood_in = root / "stood-in"
@@ -319,7 +319,7 @@ class Waves(unittest.TestCase):
         return str(out)
 
     def started(self, package, directory, compiled, key):
-        """A build script as script.sh recorded Cargo starting it."""
+        """A build script as the recorder wrote Cargo starting it."""
         out = self.target / "debug/build" / package / "run-hash" / "out"
         out.mkdir(parents=True)
         base = self.records / "scripts" / f"{package}-run-hash.sh"
