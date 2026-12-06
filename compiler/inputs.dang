@@ -52,6 +52,11 @@ type RustUnit {
   external: Boolean!
   """This invocation runs the Clippy driver."""
   clippy: Boolean!
+  """
+  A third-party unit that reads nothing of the workspace, even through the
+  units it depends on.
+  """
+  detached: Boolean!
 }
 
 # A crates.io package source, as Cargo.lock pins it.

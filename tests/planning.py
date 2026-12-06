@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
-from plan import Command, Unsupported, command_outputs, compiler_inputs, prebuilt_outputs
+from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, prebuilt_outputs
 from plan_inputs import needs_source
 import script_cache
 from trace_steps import trace_steps
@@ -49,6 +49,53 @@ class PlannerInputs(unittest.TestCase):
         command = self.command("--extern", f"library={self.lib}/missing.rlib")
         with self.assertRaisesRegex(Unsupported, "plan does not own"):
             compiler_inputs(command, self.outputs, self.lib_files)
+
+
+class DetachedUnits(unittest.TestCase):
+    """The third-party units that read nothing of the workspace, as one plan."""
+
+    def plan(self, records, workspace_command="rustc app"):
+        def unit(out, external, deps=(), **more):
+            reads = [dict(output=dep, name="lib.rmeta", path=dep + "/lib.rmeta") for dep in deps]
+            return dict(dict(out=out, external=external, kind="lib", clippy=False, deps=list(deps), inputs=reads,
+                             sources=[], prebuilt=[], view="", command="rustc"), **more)
+        units = [
+            unit("/t/leaf", True, sources=["/registry/leaf"], prebuilt=["/t/script/out"]),
+            unit("/t/own", False, ["/t/leaf"], command=workspace_command),
+            unit("/t/above", True, ["/t/leaf"], sources=["/registry/above"]),
+            # Third-party crates too, but not on their own: one is built
+            # from a workspace crate, one by the Clippy driver, one reads
+            # what this pass generated.
+            unit("/t/patched", True, ["/t/own"], sources=["/registry/patched"]),
+            unit("/t/linted", True, clippy=True),
+            unit("/t/generated", True, view="/rec/actions/views/generated.tar"),
+            unit("/t/app", False, ["/t/above", "/t/patched"], command=workspace_command),
+        ]
+        crates = {"/registry/" + name: dict(name=name, path="/registry/" + name) for name in ("leaf", "above", "patched")}
+        detach(records, units, crates, {"/t/script/out": "script.tar", "/t/other/out": "other.tar"})
+        return units
+
+    def test_only_units_that_read_nothing_of_the_workspace_are_detached(self):
+        with tempfile.TemporaryDirectory() as temp:
+            records = Path(temp)
+            units = self.plan(records)
+            self.assertEqual([u["out"] for u in units if u["detached"]], ["/t/leaf", "/t/above"])
+            plan = json.loads((records / "detached.json").read_text())
+            self.assertEqual([u["out"] for u in plan["units"]], ["/t/leaf", "/t/above"])
+            self.assertEqual([c["name"] for c in plan["crates"]], ["above", "leaf"])
+            self.assertEqual(plan["prebuilt"], [dict(path="/t/script/out", archive="script.tar")])
+            # What the rest of the plan reads from them, the workspace's
+            # units included.
+            self.assertEqual(plan["reads"], [dict(output="/t/above", name="lib.rmeta"),
+                                             dict(output="/t/leaf", name="lib.rmeta")])
+
+    def test_a_change_to_the_workspace_leaves_the_detached_plan_as_it_was(self):
+        with tempfile.TemporaryDirectory() as temp:
+            records = Path(temp)
+            self.plan(records)
+            before = (records / "detached.json").read_bytes()
+            self.plan(records, workspace_command="rustc app --cfg edited")
+            self.assertEqual((records / "detached.json").read_bytes(), before)
 
 
 class CacheTrace(unittest.TestCase):

@@ -209,6 +209,34 @@ def archive(records, inputs):
     return str(file)
 
 
+def detach(records, ordered, crates, prebuilt):
+    """Mark the third-party units that read nothing of the workspace, even
+    through what they depend on, and write them as a plan of their own.
+
+    The file holds those units, what they mount and the files the rest of
+    the plan reads from them, and nothing that an edit to the workspace
+    changes: the module builds them in one call keyed by its content, which
+    every later command gets back without visiting a unit."""
+    detached = {}
+    for unit in ordered:
+        # A view holds inputs this pass generated: they may follow the workspace.
+        unit["detached"] = (unit["external"] and unit["kind"] == "lib" and not unit["clippy"] and not unit["view"]
+                            and all(dep in detached for dep in unit["deps"]))
+        if unit["detached"]:
+            detached[unit["out"]] = unit
+    # The order is the detached units' own: the workspace's units leave no
+    # trace in it.
+    order = TopologicalSorter({out: sorted(unit["deps"]) for out, unit in sorted(detached.items())}).static_order()
+    units = [detached[out] for out in order]
+    reads = sorted({(i["output"], i["name"]) for unit in ordered for i in unit["inputs"] if i["output"] in detached})
+    plan = dict(units=units,
+                crates=[crates[path] for path in sorted({path for unit in units for path in unit["sources"]})],
+                prebuilt=[dict(path=path, archive=prebuilt[path])
+                          for path in sorted({path for unit in units for path in unit["prebuilt"]})],
+                reads=[dict(output=output, name=name) for output, name in reads])
+    (records / "detached.json").write_text(json.dumps(plan, sort_keys=True))
+
+
 def archive_name(key):
     """The archive of a unit's output directory, given the unit's place in the target."""
     return str(key).replace("/", "-") + ".tar"
@@ -455,6 +483,7 @@ def final_plan(records, commands, messages):
         ordered = [units[key] for key in graph.static_order()]
     except CycleError as error:
         raise Unsupported("a cycle in the recorded dependency graph") from error
+    detach(records, ordered, crates, prebuilt)
     (records / "plan.json").write_text(json.dumps({
         "supported": True, "units": ordered, "crates": [crates[path] for path in sorted(crates)],
         "prebuilt": [dict(path=path, archive=prebuilt[path]) for path in sorted(mounted)]}))
