@@ -69,7 +69,7 @@ def phases(report, dump, total):
     if not calls:
         return None
     start, end = min(span(op)[0] for op in calls), max(span(op)[1] for op in calls)
-    scheduled = [span(op) for op in ops if op["kind"] == "call" and op["class"] == "replay:Replay.schedule"]
+    scheduled = [span(op) for op in ops if op["kind"] == "call" and op["class"] in ("replay:Replay.schedule", "replay:Replay.detached")]
     execs = [op for op in ops if op["class"] == "exec.processRun" and not op.get("children")]
     first = min((s for s, _ in scheduled), default=end)
     last = max((e for _, e in scheduled), default=end)

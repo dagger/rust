@@ -47,13 +47,18 @@ def trace_steps(log, *, require_steps=True):
         print("\n".join(line[:200] for line in lines if "xec" in line or "/w/" in line)[:6000], flush=True)
         raise AssertionError(f"no step of the module in the trace; see {log}")
     ran = {"layers": set(), "compiled": set(), "tested": set(), "targets": set(),
-           "planned_tests": set(), "counts": Counter(), "plan_compiled": set(), "plan_ran": set()}
+           "planned_tests": set(), "counts": Counter(), "plan_compiled": set(), "plan_ran": set(),
+           # Units the command asked the engine for, compiled or served
+           # from cache: each costs a lookup even when nothing runs.
+           "visited": set()}
     ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
                               for span, call in text.items())
     for span, (script, first, unit) in step.items():
         name = re.sub(r"-[0-9a-f]{16}$", "", (unit or "").rsplit("/", 1)[-1])
         if script == "run" and status.get(span) in {"DONE", "CACHED"}:
             ran["planned_tests"].add((first, name))
+        if script == "unit" and status.get(span) in {"DONE", "CACHED"}:
+            ran["visited"].add(name)
         if status.get(span) != "DONE":
             continue
         ran["counts"][script] += 1

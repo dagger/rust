@@ -140,62 +140,95 @@ type Compiler {
       command: ["bash", "/w/run.sh", u.package, path, u.runtimeTmp] + reads)
   }
 
-  # Outputs feed dependent units. Marks force compilation; each package's
-  # test results can be evaluated after preparation succeeds.
+  # What units read that neither they nor the workspace made. One cached
+  # call gives every crate's source and every prebuilt output: asking for
+  # each would have the engine look it up on every command.
+  let sourcesOf(plan: RustPlan!): ReplaySources! {
+    replay.sources(toolchain: toolchain, crates: JSON.encode(plan.crates) :: String!,
+      archives: archives, prebuilt: JSON.encode(plan.prebuilt) :: String!)
+  }
+
+  # The third-party units that read nothing of the workspace are one call of
+  # the helper, keyed by the content of their own plan: no edit to the
+  # workspace changes it, so every command after the first gets their results
+  # from the engine's cache and visits only the units an edit can reach.
+  # Null when the plan has none, or when one read the workspace after all:
+  # they are then scheduled with the rest.
+  let detachedUnits(plan: RustPlan!): ReplayDetached {
+    if (plan.units.any { u => u.detached }) {
+      let units = replay.detached(toolchain: toolchain, archives: archives,
+        plan: built.file("/rec/actions/detached.json").sync(keyByContent: true))
+      if (units.outside) { null } else { units }
+    } else {
+      null
+    }
+  }
+
+  # One round of building: the helper's results, the units it scheduled in
+  # their order, the detached units' results (null when they were scheduled
+  # with the rest), and the reads outside each package the round was given.
   let buildUnits(
     plan: RustPlan!,
     source: Directory!,
-    run: Boolean!,
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
-  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, logs: Map[File!]!}}! {
+  ): {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}! {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
-    let required = requiredUnits(plan, only)
-    let compiles = required.filter { u => u.kind != "doctest" }
+    let compiles = requiredUnits(plan, only).filter { u => u.kind != "doctest" }
+    let detached = detachedUnits(plan)
+    let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
     # One call into the compiled helper schedules every compile: a unit
     # starts when the units it reads are done and a slot is free.
-    let bases = compiles.map { u =>
+    let bases = scheduled.map { u =>
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
       withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras)
     }
     let request = JSON.encode({{
-      jobs: compiles.map { u => {{unit: u}} },
+      jobs: scheduled.map { u => {{unit: u}} },
       crates: plan.crates,
       prebuilt: plan.prebuilt,
       tolerate: tolerate,
     }}) :: String!
-    # One cached call gives every crate's source and every prebuilt output:
-    # asking for each would have the engine look it up on every command.
-    let sources = replay.sources(toolchain: toolchain, crates: JSON.encode(plan.crates) :: String!,
-      archives: archives, prebuilt: JSON.encode(plan.prebuilt) :: String!)
-    let outputs = replay.schedule(planner: built, bases: bases, sources: sources, request: request).{{directory.{{id}}, status.{{id}}, log.{{id}}}}
+    let build = replay.schedule(planner: built, bases: bases, sources: sourcesOf(plan), detached: detached, request: request)
+    {{build: build, scheduled: scheduled, detached: detached, extras: extras}}
+  }
+
+  # Each unit's output directory, by its path: what tests and the published
+  # artifacts read. The helper's results are selected by ID in one query.
+  let outputs(result: {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}!): Map[Directory!]! {
     let outs: Map[Directory!]! = [:]
-    let logs: Map[File!]! = [:]
-    let marks: [File!]! = []
+    let built = result.build.directories.{{id}}
     let index = 0
-    compiles.each { u =>
-      let result = outputs[index]!
-      outs = outs.with(u.out, replayDirectory(result.directory.id))
-      marks += [replayFile(result.status.id)]
-      if (denyWarnings and !u.external) { logs = logs.with(unitID(u), replayFile(result.log.id)) }
+    result.scheduled.each { u =>
+      outs = outs.with(u.out, replayDirectory(built[index]!.id))
       index += 1
     }
-    let selected = required.filter { u =>
-      run and (only.isEmpty or only.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+    if (result.detached != null) {
+      let shared = result.detached!.directories.{{id}}
+      index = 0
+      result.detached!.outputs.each { out =>
+        outs = outs.with(out, replayDirectory(shared[index]!.id))
+        index += 1
+      }
     }
+    outs
+  }
+
+  # The prebuilt outputs the selected doctests read, by path: a doctest is
+  # compiled where it runs.
+  let prebuiltFor(plan: RustPlan!, targets: [RustUnit!]!): Map[Directory!]! {
     let prebuilt: Map[Directory!]! = [:]
-    if (selected.any { u => u.kind == "doctest" and !u.prebuilt.isEmpty }) {
-      let unpacked = sources.prebuilt.{{id}}
+    if (targets.any { u => u.kind == "doctest" and !u.prebuilt.isEmpty }) {
+      let unpacked = sourcesOf(plan).prebuilt.{{id}}
       let at = 0
       plan.prebuilt.each { output =>
         prebuilt = prebuilt.with(output.path, replayDirectory(unpacked[at]!.id))
         at += 1
       }
     }
-    let tests = selected.map { u => testTarget(u, source, members, extras.get(packageDir(u)) ?? noExtras, outs, prebuilt) }
-    {{outs: outs, marks: directory.withFiles(".", marks), tests: tests, logs: logs}}
+    prebuilt
   }
 
   # Reads outside a unit's package
@@ -267,13 +300,12 @@ type Compiler {
   let settledUnits(
     plan: RustPlan!,
     source: Directory!,
-    run: Boolean!,
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
-  ): {{outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!, logs: Map[File!]!}}! {
-    let result = buildUnits(plan, source, run, extras, tolerate, only)
-    let found = if (tolerate) { result.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
+  ): {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}! {
+    let result = buildUnits(plan, source, extras, tolerate, only)
+    let found = if (tolerate) { result.build.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
     if (found.length == 0) {
       result
     } else {
@@ -292,42 +324,43 @@ type Compiler {
           }
         }
       }
-      settledUnits(plan, source, run, next, grew, only)
+      settledUnits(plan, source, next, grew, only)
     }
   }
 
   # Actions
 
-  # An action built per unit: the plan, each unit's output, and the marks
-  # whose sync runs it all, including the report of every unit's diagnostics.
+  # An action built per unit: the plan and the settled round's results. The
+  # helper has run every unit by then; the report of the workspace's
+  # diagnostics is read from what it left.
   let unitsOf(
-    run: Boolean!,
     only: [String!]! = [],
-  ): {{plan: RustPlan!, outs: Map[Directory!]!, marks: Directory!, tests: [TestTarget!]!}}! {
+  ): {{plan: RustPlan!, result: {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
     let links = exec(toolchain.withMountedDirectory("/src", source), ["bash", "/w/links.sh"]).stdout
-    let result = settledUnits(plan, source, run, declaredExtras(source, memberDirs(plan), links), true, only)
+    let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only)
     if (denyWarnings) {
-      let warnings = result.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
+      let warnings = result.build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
       if (!warnings.isEmpty) {
         let diagnostics = warnings.map { hit =>
-          result.logs.get(hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".status"))!.contents
+          result.build.logs.file(hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".status") + ".log").contents
         }.join("\n")
         assert(diagnostics + "\nerror: warnings are denied (denyWarnings)") { false }
       }
     }
-    {{plan: plan, outs: result.outs, marks: result.marks, tests: result.tests}}
+    {{plan: plan, result: result}}
   }
 
   # The artifacts Cargo publishes, gathered from the units that make them.
   pub artifacts: Directory! {
-    let units = unitsOf(false)
-    units.marks.sync
+    let units = unitsOf
+    units.result.build.marks.sync
+    let outs = outputs(units.result)
     let finals: Directory! = directory
     let found: Boolean! = false
     units.plan.units.each { u =>
       u.finals.each { file =>
-        finals = finals.withFile(file.path.trimPrefix("/t/"), (units.outs.get(u.out) ?? directory).file(file.name))
+        finals = finals.withFile(file.path.trimPrefix("/t/"), (outs.get(u.out) ?? directory).file(file.name))
         found = true
       }
     }
@@ -336,14 +369,24 @@ type Compiler {
   }
 
   pub validate: Void {
-    unitsOf(false).marks.sync
+    unitsOf.result.build.marks.sync
     null
   }
 
   let testSet(packages: [String!]!): PreparedTests! {
-    let result = unitsOf(true, packages)
-    result.marks.sync
-    PreparedTests(targets: result.tests)
+    let units = unitsOf(packages)
+    let result = units.result
+    result.build.marks.sync
+    let members = memberDirs(units.plan)
+    let noExtras: [String!]! = []
+    let selected = requiredUnits(units.plan, packages).filter { u =>
+      (packages.isEmpty or packages.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+    }
+    let outs = outputs(result)
+    let prebuilt = prebuiltFor(units.plan, selected)
+    PreparedTests(targets: selected.map { u =>
+      testTarget(u, source, members, result.extras.get(packageDir(u)) ?? noExtras, outs, prebuilt)
+    })
   }
 
   pub prepareTests(packages: [String!]!): PreparedTests! {
