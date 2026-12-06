@@ -71,12 +71,7 @@ def genuine(records, target=TARGET):
 
 def index(records, cache, target=TARGET):
     cache.mkdir(parents=True)
-    selected = genuine(records, target)
-    if selected and (records / "registry-only").exists():
-        # What the pass over the registry alone gives is archived too
-        # (archive): a unit restored from here can be read from there.
-        (cache / ".archived").touch()
-    for out, script in selected.items():
+    for out, script in genuine(records, target).items():
         # The target itself stays in the producer's immutable filesystem.
         destination = cache / unit(out, target)
         destination.mkdir(parents=True)
@@ -86,20 +81,59 @@ def index(records, cache, target=TARGET):
                 shutil.copyfile(src, destination / src.name)
 
 
-def archive(records, archives, target=TARGET):
-    """Pack each output directory the pass over the registry alone built:
-    what third-party build scripts generated and what they were compiled
-    from. A compiler that reads one mounts it unpacked, the way it mounts a
-    crate's source, so no later pass packs these files again."""
-    archives.mkdir(parents=True, exist_ok=True)
-    for out, script in genuine(records, target).items():
+def archived(records, target=TARGET):
+    """The output directories of the pass over the registry alone that a
+    compiler can read: what third-party build scripts generated and what
+    they were compiled from. Only Cargo runs a build script's executable."""
+    for out, script in sorted(genuine(records, target).items()):
         if script is not None:
             name = next(values(Command.read(script.with_suffix(".sh.args")).args, "--crate-name"), "")
             if name.startswith("build_script_"):
-                # Only Cargo runs a build script's executable.
                 continue
+        yield out
+
+
+def archive(records, archives, target=TARGET):
+    """Pack each of those directories. A compiler that reads one mounts it
+    unpacked, the way it mounts a crate's source, so no later pass packs
+    these files again."""
+    archives.mkdir(parents=True, exist_ok=True)
+    for out in archived(records, target):
         with tarfile.open(archives / archive_name(unit(out, target)), "w") as tar:
             tar.add(out, arcname=out.lstrip("/"), filter=stable)
+
+
+def carry(records, target=TARGET, boot=BOOTSTRAP):
+    """Turn the pass over the registry alone into the start of the passes
+    that see the workspace.
+
+    Its third-party units stay as they are, built or only recorded, with
+    their recorded commands: Cargo finds them done, and asks a later pass
+    for the workspace's units alone. Those were recorded over stubs and are
+    removed, as is everything when the pass gives nothing usable."""
+    commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
+    selected = list(archived(records, target)) if genuine(records, target) else None
+    own = [command for command in commands if command.package_dir.is_relative_to(SOURCE)]
+    removed = {unit(command.out, target) for command in own if command.kind == "rustc"}
+    if selected is not None:
+        messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
+        removed |= {unit(m["out_dir"], target) for m in messages
+                    if m["reason"] == "build-script-executed" and m["package_id"].startswith("path+")}
+    if selected is None or None in removed:
+        for directory in (target, records):
+            shutil.rmtree(directory)
+            directory.mkdir()
+        return
+    for key in removed:
+        shutil.rmtree(target / key, ignore_errors=True)
+    for command in own:
+        for suffix in ("", ".args", ".env", ".real"):
+            Path(str(command.script) + suffix).unlink(missing_ok=True)
+    for name in ("cargo.jsonl", "cargo-complete", "registry-only"):
+        (records / name).unlink()
+    # A compiler reads what the pass archived from there, unless a later
+    # pass builds it again.
+    (boot / "archived").write_text("".join(f"{unit(out, target)}\n" for out in selected))
 
 
 def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
@@ -121,16 +155,15 @@ def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
             subprocess.run(["cp", "-a", "--reflink=auto", previous / key, dest], check=True)
             for file in saved.glob("*.sh*"):
                 shutil.copyfile(file, records / file.name)
-            if (cache / ".archived").is_file():
-                with (boot / "archived").open("a") as archived:
-                    archived.write(f"{key}\n")
 
 
 if __name__ == "__main__":
-    mode, records, cache = sys.argv[1:]
+    mode, records, cache = (sys.argv[1:] + [""])[:3]
     if mode == "index":
         index(Path(records), Path(cache))
     elif mode == "archive":
         archive(Path(records), Path(cache))
+    elif mode == "carry":
+        carry(Path(records))
     else:
         restore(Path(cache), Path(records), Path("/view/script-target"))

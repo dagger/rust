@@ -238,15 +238,20 @@ type Rust {
   # lockfile decide. It archives what they leave, once, for the compilers
   # that read it (prebuilt).
   let registryPass(source: Directory!, kind: String!, packages: [String!]!): Container! {
-    exec(discovery(source, kind, packages).withMountedDirectory("/view/files", directory),
-      ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
+    exec(discovery(source, kind, packages), ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
   }
 
-  # The passes that see the workspace start from that pass's results: they
-  # do not build a third-party build script again when a source changes.
+  # The passes that see the workspace start from that pass itself, without
+  # what it recorded of the workspace over stubs. Its third-party units are
+  # done, built or recorded: Cargo asks a later pass for the workspace's
+  # units alone, however many crates the project depends on.
   let seeded(source: Directory!, kind: String!, packages: [String!]!): Container! {
-    let deps = discovery(source, kind, packages)
-    if (hasScripts(source, kind, packages)) { withScriptUnits(deps, registryPass(source, kind, packages)) } else { deps }
+    if (hasScripts(source, kind, packages)) {
+      exec(registryPass(source, kind, packages), ["python3", "-B", "/w/script_cache.py", "carry", "/rec/actions"])
+        .withoutDirectory("/prebuilt")
+    } else {
+      discovery(source, kind, packages)
+    }
   }
 
   # The registry pass's archives of what it built, by the name a plan gives
