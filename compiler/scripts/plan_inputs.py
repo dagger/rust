@@ -47,6 +47,24 @@ def lacking(path, package=False):
     return patterns if missing else []
 
 
+def failed_sources(packages):
+    """Patterns for the Rust files of the packages whose units did not
+    compile over the view, or none where that is not what they lacked.
+
+    A build script that includes a source of its package, or declares one as
+    a module, does not compile over a stub. Whatever else fails takes all of
+    the sources. A package comes after the one it is nested in, whose
+    patterns leave it out.
+    """
+    named = []
+    for package in sorted(packages, key=lambda package: len(package.parts)):
+        lack = lacking(package, package=True) if package.is_relative_to(SOURCE) else None
+        if not lack:
+            return []
+        named += lack
+    return named
+
+
 def supplied(path):
     return lacking(path) == []
 

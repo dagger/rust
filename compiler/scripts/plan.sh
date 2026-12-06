@@ -54,7 +54,11 @@ if [ "$coverage" = partial ] && [ -f /boot/needs-source ]; then
 fi
 cp -a /view/files/. /src/
 if ! RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl"; then
-  if [ "$coverage" = partial ]; then touch "$REC/needs-source"; exit 0; fi
+  if [ "$coverage" = partial ]; then
+    # The planner names the sources a unit that did not compile lacked.
+    python3 -B /w/plan.py failed "$REC" || : > "$REC/needs-source"
+    exit 0
+  fi
   unsupported
 fi
 touch "$REC/cargo-complete"

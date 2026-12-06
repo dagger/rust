@@ -264,6 +264,40 @@ type Rust {
       .withoutMount("/view/script-target").withoutMount("/view/script-cache")
   }
 
+  # The Rust sources a pass says its build scripts lacked, as patterns.
+  let lackedSources(pass: Container!): [String!]! {
+    pass.file("/rec/actions/needs-source").contents.split("\n").filter { glob => glob != "" }
+  }
+
+  # The pass that gives the workspace's build scripts the Rust sources they
+  # lack. A pass names them where it can: a script that declares nothing
+  # reads its own package, and one that does not compile over stubs is
+  # compiled from it. A pass given those alone stays cached through edits to
+  # the other packages. One script may only show what it lacks once another
+  # has what it lacked, so a pass that names more is run again with them;
+  # one that cannot name what it lacks is given all of the sources.
+  let widened(
+    again: Container!,
+    source: Directory!,
+    crates: [CargoPackage!]!,
+    kind: String!,
+    packages: [String!]!,
+    named: [String!]!,
+    rounds: Int! = 3,
+  ): Container! {
+    if (named.isEmpty or rounds == 0) {
+      exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
+    } else {
+      let pass = exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+      if (pass.directory("/rec/actions").exists("needs-source")) {
+        let more = lackedSources(pass).filter { glob => !named.contains(glob) }
+        widened(again, source, crates, kind, packages, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
+      } else {
+        pass
+      }
+    }
+  }
+
   # A command's plan. Cargo plans over stubs and compiles nothing: the
   # helper runs its passes, and each third-party build script in a step of
   # its own between them, keyed by what the script reads. The call is keyed
@@ -272,7 +306,7 @@ type Rust {
   #
   # A workspace with build scripts of its own has Cargo build and run them
   # over its files, in passes after those: the one over everything but the
-  # Rust sources (partial), and one more where a script needed sources too.
+  # Rust sources (partial), and more where a script needed sources too.
   # The archives are of what the scripts that ran in steps generated, by
   # the name a plan gives each.
   let planning(
@@ -302,18 +336,7 @@ type Rust {
         let prepared = if (kind == "build") { partial } else { build!.plan }
         let own = if (kind == "build") { deps } else { withScriptUnits(deps, partial) }
         let again = withScriptUnits(own, prepared)
-        # The pass names the Rust sources its build scripts lacked, where it
-        # can: a script that declares nothing reads its own package. A pass
-        # given those alone stays cached through edits to the other packages.
-        let named = partial.file("/rec/actions/needs-source").contents.split("\n").filter { glob => glob != "" }
-        let narrowed = if (named.isEmpty) { null } else {
-          exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
-        }
-        if (narrowed != null and !narrowed!.directory("/rec/actions").exists("needs-source")) {
-          narrowed!
-        } else {
-          exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
-        }
+        widened(again, source, crates, kind, packages, lackedSources(partial))
       } else {
         partial
       }
