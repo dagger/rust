@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
 import plan
 from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, prebuilt_outputs
+import plan_inputs
 from plan_inputs import needs_source
 import script_cache
 from trace_steps import trace_steps
@@ -148,7 +149,7 @@ class BuildScriptInputs(unittest.TestCase):
             output.write_text("cargo::rerun-if-changed=build.rs\n")
             self.assertIsNone(needs_source(messages))
             output.write_text("cargo::rerun-if-changed=/src/workspace-input\n")
-            self.assertEqual(needs_source(messages), manifest)
+            self.assertEqual(needs_source(messages), (manifest, None))
 
     def test_restore_uses_only_real_units_requested_by_the_new_command(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -360,6 +361,80 @@ class BuildScriptInputs(unittest.TestCase):
             manifest.write_text('[package]\nlinks = "fixture"\n')
             with patch.object(script_cache, "SOURCE", workspace):
                 self.assertTrue(script_cache.registry_needs_workspace({"fixture": manifest}, []))
+
+
+
+class BuildScriptSources(unittest.TestCase):
+    """What a pass names when a workspace's build script lacks Rust sources."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.source = Path(temp.name).resolve() / "src"
+        self.view = Path(temp.name).resolve() / "view"
+        for path in ("build.rs", "src/main.rs", "schema/types.rs", "schema/notes.txt",
+                     "crates/member/Cargo.toml", "crates/member/src/lib.rs"):
+            (self.source / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.source / path).write_text("")
+        self.show("build.rs", "schema/notes.txt", "crates/member/Cargo.toml")
+        self.manifest = self.source / "Cargo.toml"
+        self.out = self.source.parent / "target/build/root-0/out"
+        self.out.mkdir(parents=True)
+        self.messages = [
+            dict(reason="compiler-artifact", package_id="root", manifest_path=str(self.manifest),
+                 target={"kind": ["custom-build"], "src_path": str(self.source / "build.rs")}),
+            dict(reason="build-script-executed", package_id="root", out_dir=str(self.out)),
+        ]
+        for name, value in (("SOURCE", self.source), ("VIEW", self.view)):
+            patcher = patch.object(plan_inputs, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(plan_inputs, "compiler_inputs", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def show(self, *paths):
+        for path in paths:
+            (self.view / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.view / path).write_text("")
+
+    def declare(self, *lines):
+        (self.out.parent / "output").write_text("".join(f"{line}\n" for line in lines))
+
+    def test_a_script_that_declares_nothing_reads_its_package_alone(self):
+        self.declare("cargo::rustc-cfg=probed")
+        self.assertEqual(needs_source(self.messages),
+                         (str(self.manifest), ["!**/*.rs", "crates/member/**/*.rs"]))
+        self.show("src/main.rs", "schema/types.rs")
+        self.assertIsNone(needs_source(self.messages))
+
+    def test_a_declared_path_names_the_rust_files_under_it(self):
+        self.declare("cargo::rerun-if-changed=build.rs", "cargo::rerun-if-changed=schema",
+                     "cargo::rerun-if-changed=src/main.rs")
+        self.assertEqual(needs_source(self.messages),
+                         (str(self.manifest), ["!schema/**/*.rs", "!src/main.rs"]))
+        self.show("src/main.rs", "schema/types.rs")
+        self.assertIsNone(needs_source(self.messages))
+
+    def test_a_declared_path_without_rust_files_is_already_there(self):
+        (self.source / "schema/types.rs").unlink()
+        self.declare("cargo::rerun-if-changed=schema", "cargo::rerun-if-env-changed=PROFILE")
+        self.assertIsNone(needs_source(self.messages))
+
+    def test_a_link_is_followed_as_cargo_follows_it(self):
+        (self.source / "linked").symlink_to(self.source / "crates/member/src")
+        self.declare()
+        self.assertEqual(needs_source(self.messages),
+                         (str(self.manifest), ["!**/*.rs", "crates/member/**/*.rs", "!crates/member/src/**/*.rs"]))
+        self.show("src/main.rs", "schema/types.rs", "crates/member/src/lib.rs")
+        self.assertIsNone(needs_source(self.messages))
+
+    def test_a_path_outside_the_workspace_takes_all_of_the_sources(self):
+        self.declare("cargo::rerun-if-changed=../elsewhere")
+        self.assertEqual(needs_source(self.messages), (str(self.manifest), None))
+        (self.source / "linked").symlink_to(self.source.parent)
+        self.declare()
+        self.assertEqual(needs_source(self.messages), (str(self.manifest), None))
 
 
 if __name__ == "__main__":

@@ -228,10 +228,12 @@ type Rust {
     exec(stubbed, ["bash", "/w/plan.sh", kind, "bootstrap"] + cargoCommand(kind, packages))
   }
 
+  # What a planning pass sees of the workspace: everything but the Rust
+  # sources, the build scripts, and the sources a pass before it named.
   # Cargo identifies build-script entry points, including custom manifest paths.
   # Keep a nested script's directory together so rustc can resolve its modules.
-  let planFiles(source: Directory!, crates: [CargoPackage!]!): Directory! {
-    let exclusions = crates.reduce(["**/*.rs"]) { patterns, package =>
+  let planFiles(source: Directory!, crates: [CargoPackage!]!, named: [String!]! = []): Directory! {
+    let exclusions = crates.reduce(["**/*.rs"] + named) { patterns, package =>
       package.targets.filter { t => t.kind.contains("custom-build") }.reduce(patterns) { view, t =>
         let path = t.src_path.trimPrefix("/src/")
         let parent = path.split("/").dropLast(1).join("/")
@@ -301,7 +303,19 @@ type Rust {
         (build ?? planning(source, fetched, crates, "build", packages)).plan
       }
       let own = if (kind == "build") { deps } else { withScriptUnits(deps, partial) }
-      exec(withScriptUnits(own, prepared).withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
+      let again = withScriptUnits(own, prepared)
+      # The pass names the Rust sources its build scripts lacked, where it
+      # can: a script that declares nothing reads its own package. A pass
+      # given those alone stays cached through edits to the other packages.
+      let named = partial.file("/rec/actions/needs-source").contents.split("\n").filter { glob => glob != "" }
+      let narrowed = if (named.isEmpty) { null } else {
+        exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+      }
+      if (narrowed != null and !narrowed!.directory("/rec/actions").exists("needs-source")) {
+        narrowed!
+      } else {
+        exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
+      }
     } else {
       partial
     }
