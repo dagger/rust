@@ -516,6 +516,16 @@ fn uses_cargo_runner() {
         shown("clippy-warning-denied", "needless_return")
         write("lib/src/lib.rs", LIBRARY)
         check("warnings-repaired", "clippy")
+        # Clippy reads its configuration from the nearest directory above a
+        # package: the workspace's clippy.toml governs every member.
+        write("lib/src/lib.rs", LIBRARY + "\npub fn named(zork: u32) -> u32 {\n    zork + 1\n}\n")
+        check("clippy-unconfigured", "clippy")
+        write("clippy.toml", 'disallowed-names = ["zork"]\n')
+        check("clippy-configuration-denied", "clippy", False)
+        shown("clippy-configuration-denied", "zork")
+        (project / "clippy.toml").unlink()
+        write("lib/src/lib.rs", LIBRARY)
+        check("clippy-configuration-removed", "clippy")
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 
