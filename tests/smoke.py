@@ -526,6 +526,30 @@ fn uses_cargo_runner() {
         (project / "clippy.toml").unlink()
         write("lib/src/lib.rs", LIBRARY)
         check("clippy-configuration-removed", "clippy")
+        # A package that inherits from the workspace's manifest reads it. A
+        # derive macro looks a dependency's name up there: proc-macro-crate
+        # asks Cargo for the workspace's manifest, as this macro does.
+        write("Cargo.toml", (project / "Cargo.toml").read_text()
+              + '[workspace.package]\nedition = "2021"\n[workspace.metadata.smoke]\nread = true\n')
+        write("app/Cargo.toml", (project / "app/Cargo.toml").read_text().replace('edition = "2021"', "edition.workspace = true"))
+        write("macro/src/lib.rs", '''use proc_macro::TokenStream;
+use std::process::Command;
+
+#[proc_macro]
+pub fn two(_: TokenStream) -> TokenStream {
+    let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("Cargo.toml");
+    let located = Command::new(std::env::var("CARGO").unwrap())
+        .args(["locate-project", "--workspace", "--message-format=plain"])
+        .arg(format!("--manifest-path={}", manifest.display()))
+        .output()
+        .unwrap();
+    let root = String::from_utf8(located.stdout).unwrap();
+    let text = std::fs::read_to_string(root.trim()).expect("the workspace's manifest");
+    assert!(text.contains("[workspace.metadata.smoke]"), "not the workspace's manifest: {root}");
+    "2".parse().unwrap()
+}
+''')
+        check("workspace-manifest-read", "build")
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 
