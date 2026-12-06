@@ -376,6 +376,22 @@ class Waves(unittest.TestCase):
         self.assertFalse(Path(self.own_script).exists() or Path(self.own_run).exists())
         self.assertTrue(Path(self.helper).exists())
 
+    def test_cargo_is_asked_again_for_a_unit_it_is_given_as_built(self):
+        built = self.records.parent / "built"
+        built.mkdir()
+        (built / "sums").write_text(f"helper-helper {plan.recorded('rustc helper' + chr(10))}\n")
+        (self.boot / "launcher-readers").touch()
+        # Cargo holds the placeholder as built. Without it Cargo starts the
+        # compiler again, and the recorder gives it what the step built.
+        plan.begin(self.records, self.boot, self.answers, built)
+        self.assertFalse(Path(self.helper).exists())
+        self.assertTrue(Path(self.sys_script).exists())
+        # What Cargo has taken stays.
+        Path(self.helper).mkdir(parents=True)
+        (self.records / "helper-helper.sh.served").touch()
+        plan.begin(self.records, self.boot, self.answers, built)
+        self.assertTrue(Path(self.helper).exists())
+
     def test_a_script_left_to_the_workspace_passes_is_not_asked_again(self):
         # The script of sys failed in its step, or watches the workspace.
         # Cargo compiles and runs it where it sees the workspace, and then
