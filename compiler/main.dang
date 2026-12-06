@@ -59,10 +59,22 @@ type Compiler {
     }
   }
 
-  # Clippy reads its configuration from a package's directory or the nearest
-  # one above it: a workspace's clippy.toml governs every member.
-  let lintConfiguration(source: Directory!): Directory! {
-    source.filter(include: ["**/clippy.toml", "**/.clippy.toml"])
+  # The packages whose manifest inherits from the workspace's, by directory.
+  let inheriting(source: Directory!): [String!]! {
+    source.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
+      hit.filePath.split("/").dropLast(1).join("/")
+    }.uniq
+  }
+
+  # What a unit of the workspace reads above its own package. A package that
+  # inherits from the workspace's manifest reads it: a derive macro looks a
+  # dependency's name up there. Clippy reads its configuration from the
+  # package's directory or the nearest one above it, so a workspace's
+  # clippy.toml governs every member.
+  let above(source: Directory!, u: RustUnit!, inherit: [String!]!): Directory {
+    let manifest = if (inherit.contains(packageDir(u))) { ["Cargo.toml"] } else { [] }
+    let lint = if (u.clippy) { ["**/clippy.toml", "**/.clippy.toml"] } else { [] }
+    if (u.external or (manifest + lint).isEmpty) { null } else { source.filter(include: manifest + lint) }
   }
 
   let outputFile(outs: Map[Directory!]!, at: String!, name: String!, path: String!): CompilerInput! {
@@ -84,8 +96,15 @@ type Compiler {
     }
   }
 
-  let withSources(from: Container!, u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!): Container! {
-    let widened = withExtras(from, source, members, extras, if (u.clippy and !u.external) { lintConfiguration(source) } else { null })
+  let withSources(
+    from: Container!,
+    u: RustUnit!,
+    source: Directory!,
+    members: [String!]!,
+    extras: [String!]!,
+    inherit: [String!]!,
+  ): Container! {
+    let widened = withExtras(from, source, members, extras, above(source, u, inherit))
     if (u.external) { widened } else { widened.withMountedDirectory(u.dir, packageSources(source, u, members)) }
   }
 
@@ -128,11 +147,12 @@ type Compiler {
     extras: [String!]!,
     outs: Map[Directory!]!,
     prebuilt: Map[Directory!]!,
+    inherit: [String!]!,
   ): TestTarget! {
     let script = if (u.kind == "doctest") { u.script } else { u.runner }
     let view = if (u.kind == "doctest") { u.view } else { u.runtimeView }
     let path = "/rec/" + unitID(u) + ".sh"
-    let runner = withSources(actionBase(script, view, path), u, source, members, extras)
+    let runner = withSources(actionBase(script, view, path), u, source, members, extras, inherit)
     let prepared = if (u.kind == "doctest") {
       # A doctest is compiled where it runs: it reads what a compile reads.
       u.prebuilt.reduce(mountInputs(runner, compileInputs(u, outs))) { mounted, at =>
@@ -191,9 +211,10 @@ type Compiler {
     let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
     # One call into the compiled helper schedules every compile: a unit
     # starts when the units it reads are done and a slot is free.
+    let inherit = inheriting(source)
     let bases = scheduled.map { u =>
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
-      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras)
+      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
     }
     let request = JSON.encode({{
       jobs: scheduled.map { u => {{unit: u}} },
@@ -394,8 +415,9 @@ type Compiler {
     }
     let outs = outputs(result)
     let prebuilt = prebuiltFor(units.plan, selected)
+    let inherit = inheriting(source)
     PreparedTests(targets: selected.map { u =>
-      testTarget(u, source, members, result.extras.get(packageDir(u)) ?? noExtras, outs, prebuilt)
+      testTarget(u, source, members, result.extras.get(packageDir(u)) ?? noExtras, outs, prebuilt, inherit)
     })
   }
 

@@ -46,6 +46,8 @@ env.update(DAGGER_ENGINE=args.engine, DAGGER_NO_NAG="1", XDG_CONFIG_HOME=str(arg
 EVERY = {"a", "b", "c", "app"}
 # The fixture's crates that read each crate, directly or through another.
 READERS = {"a": {"b", "app"}, "b": {"app"}}
+# The fixture's crates whose manifest inherits from the workspace's.
+INHERITING = {"c"}
 # Every run's sources and edits are its own: on an engine that has run this
 # test before, identical ones would be cache hits, and nothing would run.
 RUN = os.urandom(6).hex()
@@ -98,6 +100,8 @@ def beyond_cargo(what, ran, cargo, changed):
         package = item.split(":")[1]
         if origin == "graph" and any(path.startswith(package + "/") for path in changed):
             reason = "a package's whole directory is its compiler's input"
+        elif origin == "graph" and package in INHERITING and "Cargo.toml" in changed:
+            reason = "a package that inherits from the workspace's manifest reads all of it"
         elif origin == "workspace" and "plan" in ran["layers"]:
             reason = "a planning pass builds and runs the workspace's own build scripts again"
         elif origin == "registry" and "deps" in ran["layers"]:
@@ -154,10 +158,12 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     write(".gitignore", "target\n")
     write("README.md", f"impact fixture {RUN}\n")
     write("clippy.toml", "# The workspace's Clippy configuration.\n")
-    write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "app"]\nresolver = "2"\n')
+    write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "app"]\nresolver = "2"\n'
+                        '[workspace.package]\nedition = "2021"\n')
     for name, needs in (("a", []), ("b", ["a"]), ("c", []), ("app", ["b"])):
         build = 'build = "tooling/generate.rs"\n' if name == "b" else ""
-        write(f"{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n{build}'
+        edition = "edition.workspace = true" if name in INHERITING else 'edition = "2021"'
+        write(f"{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n{edition}\n{build}'
               f'[package.metadata.run]\nid = "{RUN}"\n[dependencies]\n'
               + "".join(f'{dep} = {{ path = "../{dep}" }}\n' for dep in needs))
         write(f"{name}/README.md", f"{name} {RUN}\n")
@@ -194,6 +200,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), {"plan"}, set()),
         ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
         ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"deps", "plan"}, {"c"}),
+        ("the workspace's manifest", lambda: append("Cargo.toml", f'\n[workspace.metadata.impact]\nvalue = "{RUN}"\n'),
+         {"deps", "plan"}, INHERITING),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
         ("a file under target/", lambda: write("target/note.txt", "x\n"), set(), set()),
     ]
