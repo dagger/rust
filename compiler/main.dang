@@ -4,8 +4,8 @@ type Compiler {
   toolchain: Container!
   clippyToolchain: Container
   built: Container!
-  # Archives of what the pass over the registry alone built, by the name the
-  # plan gives each.
+  # Archives of what the build scripts that ran in steps of their own
+  # generated, by the name the plan gives each.
   archives: Directory!
   source: Directory!
   denyWarnings: Boolean!
@@ -114,12 +114,11 @@ type Compiler {
   # it runs, with what a compile reads.
   let testMounts(u: RustUnit!): {{script: String!, path: String!, view: String!, reads: [ArtifactInput!]!, prebuilt: [String!]!}}! {
     let path = "/rec/" + unitID(u) + ".sh"
-    let none: [String!]! = []
     if (u.kind == "doctest") {
       {{script: u.script, path: path, view: u.view, reads: u.inputs + u.helpers, prebuilt: u.prebuilt}}
     } else {
       let binary = ArtifactInput(output: u.out, path: u.out + "/" + u.executable, name: u.executable)
-      {{script: u.runner, path: path, view: u.runtimeView, reads: [binary] + u.runtime + u.helpers, prebuilt: none}}
+      {{script: u.runner, path: path, view: u.runtimeView, reads: [binary] + u.runtime + u.helpers, prebuilt: u.runtimePrebuilt}}
     }
   }
 

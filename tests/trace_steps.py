@@ -27,7 +27,7 @@ def trace_steps(log, *, require_steps=True):
         if span not in executions:
             continue
         plain = re.sub(r'[\[\]",┆]', " ", joined)
-        named = re.search(r"/w/(plan|unit|run)\.sh\s+(\S+)?", plain)
+        named = re.search(r"/w/(plan|unit|run|script-run)\.sh\s+(\S+)?", plain)
         # The dependency layer is Cargo itself, run over the stubs.
         if not named and "withExec" in joined and re.search(r"\bcargo\s+(build|check|test|clippy)\b", plain) and "/w/" not in plain:
             step[span] = ("deps", None, None)
@@ -37,7 +37,10 @@ def trace_steps(log, *, require_steps=True):
             script, first = named.groups()
             found = re.search(r"/rec/(\S+?)\.sh", plain)
             unit = found.group(1) if found else None
-            if script == "plan" and re.search(r"/w/plan\.sh\s+\S+\s+bootstrap\b", plain):
+            # The passes over stubs, which see the manifests alone, are the
+            # dependency layer; the plan layer is the passes that see the
+            # workspace.
+            if script == "plan" and re.search(r"/w/plan\.sh\s+\S+\s+wave\b", plain):
                 script = "deps"
             step[span] = (script, first, unit)
     # A trace without a single step of the module's would make every
@@ -68,6 +71,9 @@ def trace_steps(log, *, require_steps=True):
             ran["plan_ran"].update(filter(None, scripts.split(",")))
         if script in ("deps", "plan", "fmt"):
             ran["layers"].add(script)
+        elif script == "script-run":
+            # A third-party build script, in a step of its own.
+            ran["plan_ran"].add("registry:" + name)
         elif script == "unit":
             ran["compiled"].add(name)
         elif script == "run":

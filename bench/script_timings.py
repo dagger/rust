@@ -7,8 +7,9 @@ from collections import Counter
 
 
 def enable_reports(module):
-    # Instrument only the disposable benchmark checkout. Bootstrap runs
-    # placeholders. Only the partial and full passes execute real scripts.
+    # Instrument only the disposable benchmark checkout. The passes over
+    # stubs run placeholders. Only the partial and full passes have Cargo
+    # execute real scripts: the workspace's own.
     script = module / "compiler/scripts/plan.sh"
     text = script.read_text()
     start = 'if ! RUSTC_WRAPPER=/w/record.sh cargo "$@"'
@@ -24,8 +25,9 @@ def enable_reports(module):
   pub benchmarkReports(ws: Workspace!, kind: String!): Directory! {
     let source = projectSource(ws)
     assert("The build-script benchmark requires a supported per-crate plan") { compile(source, kind) != null }
-    let stubbed = stubbedManifests(source, projectToolchain(source))
-    let passes = planning(source, dependencySources(source, stubbed), metadata(stubbed).packages, kind, [])
+    let rust = projectToolchain(source)
+    let stubbed = stubbedManifests(source, rust)
+    let passes = planning(source, rust, dependencySources(source, stubbed), metadata(stubbed).packages, kind, [])
     let partial = passes.partial
     let final = passes.plan
     let path = "/t/cargo-timings/cargo-timing.html"

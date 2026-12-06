@@ -157,6 +157,30 @@ func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
+func (r ReplayWaves) MarshalJSON() ([]byte, error) {
+	var concrete struct {
+		Pass     *dagger.Container
+		Archives *dagger.Directory
+	}
+	concrete.Pass = r.Pass
+	concrete.Archives = r.Archives
+	return json.Marshal(&concrete)
+}
+
+func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
+	var concrete struct {
+		Pass     *dagger.Container
+		Archives *dagger.Directory
+	}
+	err := json.Unmarshal(bs, &concrete)
+	if err != nil {
+		return err
+	}
+	r.Pass = concrete.Pass
+	r.Archives = concrete.Archives
+	return nil
+}
+
 func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, fnName string, inputArgs map[string][]byte) (_ any, err error) {
 	setMarshalContext(ctx)
 	_ = inputArgs
@@ -173,6 +197,9 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 			fnName = ""
 		case "ReplaySources", "replaySources":
 			parentName = "ReplaySources"
+			fnName = ""
+		case "ReplayWaves", "replayWaves":
+			parentName = "ReplayWaves"
 			fnName = ""
 		}
 	}
@@ -317,6 +344,34 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 				}
 			}
 			return (*Replay).Sources(&parent, ctx, toolchain, crates, archives, prebuilt)
+		case "Waves":
+			var parent Replay
+			err = json.Unmarshal(parentJSON, &parent)
+			if err != nil {
+				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
+			}
+			var toolchain *core.Container
+			if inputArgs["toolchain"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["toolchain"]), &toolchain)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg toolchain", err))
+				}
+			}
+			var planner *core.Container
+			if inputArgs["planner"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["planner"]), &planner)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg planner", err))
+				}
+			}
+			var command []string
+			if inputArgs["command"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["command"]), &command)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg command", err))
+				}
+			}
+			return (*Replay).Waves(&parent, ctx, toolchain, planner, command)
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}
@@ -347,6 +402,16 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 		switch fnName {
 		case "":
 			return &ReplaySources{}, nil
+		default:
+			return nil, fmt.Errorf("unknown function %s", fnName)
+		}
+	case "ReplayWaves":
+		if fnName == "New" {
+			fnName = ""
+		}
+		switch fnName {
+		case "":
+			return &ReplayWaves{}, nil
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}
