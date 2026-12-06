@@ -1,5 +1,5 @@
 # Replay one recorded compiler command against the mounted sources.
-#   unit.sh <script> <out> <tolerate-outside> <package-dir> <dependency-outputs...>
+#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <dependency-outputs...>
 # The diagnostics and the status file belong to the cached result, so
 # warning policy can be applied without recompiling.
 #
@@ -10,9 +10,15 @@
 # a marker in its output directory; dependents pass the marker on without
 # compiling. The module adds the packages that own those paths to this
 # package's inputs and builds again (settle in main.dang).
+#
+# With listed=1 the package is mounted as its manifest lists its files
+# (package.include). The list is the published crate's, and may leave out a
+# file that a build in place reads. Nothing tells a failure for such a file
+# from another, so a unit that fails then names its own package, and is
+# built again with the whole directory.
 
-script="$1"; out="$2"; tolerate="$3"; own="$4"
-shift 4
+script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"
+shift 5
 id=${script##*/}
 status="/res/${id%.sh}.status"
 mkdir -p /res "$out"
@@ -65,6 +71,10 @@ if [ $code != 0 ] && [ "$tolerate" = 1 ]; then
     | while IFS= read -r p; do (cd /src && realpath -m -- "$p"); done | outside > /tmp/outside
   if [ ! -s /tmp/outside ]; then
     find "$own" -xtype l 2> /dev/null | while IFS= read -r l; do realpath -m -- "$l"; done | outside > /tmp/outside
+  fi
+  if [ ! -s /tmp/outside ] && [ "$listed" = 1 ]; then
+    manifest="${own#/src}/Cargo.toml"
+    printf '%s\t%s\n' "${own#/src}" "${manifest#/}" > /tmp/outside
   fi
   if [ -s /tmp/outside ]; then
     cp /tmp/outside "$status"

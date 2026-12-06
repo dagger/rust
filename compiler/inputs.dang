@@ -21,6 +21,12 @@ type RustUnit {
   command: String!
   """Package directory (CARGO_MANIFEST_DIR)."""
   dir: String!
+  """
+  The files the package consists of, as patterns from its directory, when
+  its manifest lists them (package.include) and the unit's crate root is
+  one. Empty otherwise: the package is its whole directory.
+  """
+  files: [String!]!
   """Output directory of the unit; empty for doctests."""
   out: String!
   """lib (any crate that is not a test), test or doctest."""

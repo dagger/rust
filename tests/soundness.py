@@ -134,9 +134,13 @@ def generated(project):
 
     write(".gitignore", "target\n")
     write("Cargo.toml", "[workspace]\nmembers = [" + ", ".join(f'"c{i}"' for i in range(count)) + ', "app"]\nresolver = "2"\n')
+    # A manifest may list the package's files. One list names the data file
+    # its crate reads; the other leaves it out, as the list of a crate that
+    # is not published may: both crates must still see every edit to theirs.
+    lists = {1: 'include = ["src/**/*.rs", "data.txt"]\n', 2: 'include = ["src/**/*.rs"]\n'}
     for i in range(count):
         build = 'build = "build.rs"\n' if i == 0 else ""
-        write(f"c{i}/Cargo.toml", f'[package]\nname = "c{i}"\nversion = "0.1.0"\nedition = "2021"\n{build}[dependencies]\n'
+        write(f"c{i}/Cargo.toml", f'[package]\nname = "c{i}"\nversion = "0.1.0"\nedition = "2021"\n{build}{lists.get(i, "")}[dependencies]\n'
               + "".join(f'c{d} = {{ path = "../c{d}" }}\n' for d in needs[i]))
     write("c0/build.rs", '''fn main() {
     println!("cargo:rerun-if-changed=seed.txt");
