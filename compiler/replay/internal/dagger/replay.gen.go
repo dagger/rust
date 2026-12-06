@@ -179,17 +179,17 @@ func (r *Replay) Schedule(planner *Container, bases []*Container, sources *Repla
 
 // ReplaySourcesOpts contains options for Replay.Sources
 type ReplaySourcesOpts struct {
-	// The registry pass's archives of what it built.
+	// The archives of what build scripts generated.
 	Archives *Directory
 
 	Prebuilt string
 }
 
 // Sources is what units read that neither they nor the workspace made: the
-// unpacked source of each crate in crates, and each output directory in
-// prebuilt that the registry pass archived in archives, both JSON lists,
-// in their order. Each is a step keyed by its archive's content, so every
-// plan that reads it shares it, and no unit asks the plan for it.
+// unpacked source of each crate in crates, and each build script output
+// directory in prebuilt, archived in archives, both JSON lists, in their
+// order. Each is a step keyed by its archive's content, so every plan that
+// reads it shares it, and no unit asks the plan for it.
 func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySourcesOpts) *ReplaySources {
 	assertNotNil("toolchain", toolchain)
 	q := r.query.Select("sources")
@@ -207,6 +207,32 @@ func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySour
 	q = q.Arg("crates", crates)
 
 	return &ReplaySources{
+		query:     q,
+		refetchID: r.refetchID,
+	}
+}
+
+// Waves plans a command with Cargo, running each third-party build script
+// in a step of its own. Cargo plans over stubs and runs no script: a
+// stand-in records how Cargo starts each one, and prints the script's
+// answer once it has run. A pass says which scripts can run next (plan.py);
+// they run here, each keyed by what it reads, with the units their binaries
+// are compiled from, and the next pass gives Cargo what they printed. A
+// change to the lockfile therefore runs the passes again, and only the
+// scripts and units it reaches.
+//
+// The build scripts of the workspace, and those that read it, are left to
+// the passes that see the workspace: the last pass here has Cargo take as
+// built the third-party units they are compiled from.
+func (r *Replay) Waves(toolchain *Container, planner *Container, command []string) *ReplayWaves {
+	assertNotNil("toolchain", toolchain)
+	assertNotNil("planner", planner)
+	q := r.query.Select("waves")
+	q = q.Arg("toolchain", toolchain)
+	q = q.Arg("planner", planner)
+	q = q.Arg("command", command)
+
+	return &ReplayWaves{
 		query:     q,
 		refetchID: r.refetchID,
 	}
@@ -686,4 +712,95 @@ func (r *ReplaySources) Prebuilt(ctx context.Context) ([]Directory, error) {
 	}
 
 	return convert(response), nil
+}
+
+// ReplayWaves is what Waves leaves for the rust module.
+type ReplayWaves struct { // replay (../../:0:0)
+	query *querybuilder.Selection
+	// refetchID is set when this object is built through a field marked
+	// @reevaluate: it fetches its ID on every use, so each use evaluates that
+	// field again.
+	refetchID bool
+
+	id *ID
+}
+
+func (r *ReplayWaves) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWaves {
+	return &ReplayWaves{
+		query: q,
+		// The query's origin is unknown: it may go through a field that
+		// must be reevaluated.
+		refetchID: true,
+	}
+}
+
+// The output directory of each build script that ran in a step of its
+// own, archived under the name the plan gives it.
+func (r *ReplayWaves) Archives() *Directory {
+	q := r.query.Select("archives")
+
+	return new(Directory).WithGraphQLQuery(q)
+}
+
+// A unique identifier for this ReplayWaves.
+func (r *ReplayWaves) ID(ctx context.Context) (ID, error) {
+	if r.id != nil {
+		return *r.id, nil
+	}
+	q := r.query.Select("id")
+
+	var response ID
+
+	q = q.Bind(&response)
+	if r.refetchID {
+		return response, q.Execute(ctx)
+	}
+	return memoizedID(ctx, r.query, func() (ID, error) {
+		err := q.Execute(ctx)
+		return response, err
+	})
+}
+
+// XXX_GraphQLType is an internal function. It returns the native GraphQL type name
+func (r *ReplayWaves) XXX_GraphQLType() string {
+	return "ReplayWaves"
+}
+
+// XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
+func (r *ReplayWaves) XXX_GraphQLIDType() string {
+	return "ID"
+}
+
+// XXX_GraphQLID is an internal function. It returns the underlying type ID
+func (r *ReplayWaves) XXX_GraphQLID(ctx context.Context) (string, error) {
+	id, err := r.ID(ctx)
+	if err != nil {
+		return "", err
+	}
+	return string(id), nil
+}
+
+func (r *ReplayWaves) MarshalJSON() ([]byte, error) {
+	id, err := r.ID(marshalCtx)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(id)
+}
+func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
+	var id string
+	err := json.Unmarshal(bs, &id)
+	if err != nil {
+		return err
+	}
+	*r = ReplayWaves{query: selectNode(Connect().QueryBuilder(), id, "ReplayWaves")}
+	return nil
+}
+
+// Cargo's last planning pass: the plan itself, or the start of the
+// passes that see the workspace.
+func (r *ReplayWaves) Pass() *Container {
+	q := r.query.Select("pass")
+
+	return new(Container).WithGraphQLQuery(q)
 }

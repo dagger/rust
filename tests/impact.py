@@ -104,9 +104,9 @@ def beyond_cargo(what, ran, cargo, changed):
             reason = "a package that inherits from the workspace's manifest reads all of it"
         elif origin == "workspace" and "plan" in ran["layers"]:
             reason = "a planning pass builds and runs the workspace's own build scripts again"
-        elif origin == "registry" and "deps" in ran["layers"]:
-            reason = "the dependency layer is keyed by the manifests and the names of the Rust files"
         else:
+            # A third-party build script runs in a step of its own, keyed by
+            # what it reads: no change to the workspace runs one again.
             raise AssertionError((what, "the module did work Cargo does not", item, origin,
                                   "Cargo did", sorted(cargo), "changed", changed))
         accepted.append(f"beyond Cargo: {item} ({reason})")
@@ -213,8 +213,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     everything = cargo_work(project, "build")
     # Both sides must be seen at work once, or the comparison below would
     # pass for the wrong reason: the build script of a third-party crate
-    # (num-traits) runs inside planning, and Cargo runs it too.
-    assert any(item.startswith("registry:") for item in first["plan_ran"]), ("planning reported no work", first)
+    # (num-traits) runs in a step of its own, and Cargo runs it too.
+    assert "registry:num-traits" in first["plan_ran"], ("the build script's step was not seen", first)
     assert "run:num_traits" in everything and "compile:app" in everything, ("Cargo's work was not read", sorted(everything))
     # A third-party crate that reads nothing of the workspace is built in a
     # call of its own, which later commands get back whole: unless the
@@ -336,8 +336,12 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # Cargo is the reference for the commands that compile.
     compared = ("check", "clippy")
     for kind in checks:
-        trace(project, kind)
+        started = trace(project, kind)
         if kind in compared:
+            # In one target directory Cargo keeps a third-party build
+            # script's run from the build for a check and for Clippy. The
+            # script's step is the same under the three.
+            assert "registry:num-traits" not in started["plan_ran"], (kind, "ran a build script the build had run", started)
             cargo_work(project, kind)
         for what, path, layers, compiled in edits:
             if isinstance(compiled, dict):

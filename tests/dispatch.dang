@@ -5,7 +5,7 @@ let recordedUnit(name: String!, command: String!, prerequisite: String! = ""): S
     out: "/t/" + name, kind: "lib", deps: deps,
     inputs: deps.map { dep => {{output: dep, path: dep + "/output", name: "output"}} },
     helpers: [], sources: [], prebuilt: [], view: "", runner: "", executable: "", runtime: [],
-    runtimeView: "", runtimeTmp: "", finals: [], external: false, clippy: false, detached: false,
+    runtimeView: "", runtimePrebuilt: [], runtimeTmp: "", finals: [], external: false, clippy: false, detached: false,
   }}) :: String!
 }
 

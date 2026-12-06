@@ -1,14 +1,13 @@
-"""Carry genuine build-script units between Cargo invocations on an immutable target."""
+"""Carry the build-script units Cargo built itself from one command's planning to another's."""
 
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tarfile
 import tomllib
 
-from plan import BOOTSTRAP, PASS_START, SOURCE, TARGET, Command, archive_name, left_as_found, stable, values
+from plan import BOOTSTRAP, SOURCE, TARGET, Command
 from plan_inputs import rerun_directives
 
 
@@ -38,30 +37,33 @@ def registry_needs_workspace(manifests, runs):
 def genuine(records, target=TARGET):
     """The units a pass built for real that another may start from: each
     output directory, with the recorded command of a compile and None for a
-    build script's run. Empty when the pass gives nothing usable."""
+    build script's run. Empty when the pass gives nothing usable.
+
+    Cargo builds for real only the build scripts that see the workspace, and
+    what they are compiled from that no step built. A script that ran in a
+    step of its own is no unit here: every pass has its answer."""
     if not (records / "cargo-complete").is_file():
         return {}
     messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
     scripts = [m for m in messages if m["reason"] == "compiler-artifact" and "custom-build" in m["target"]["kind"]]
-    manifests = {m["package_id"]: Path(m["manifest_path"]) for m in scripts}
-    runs = [m for m in messages if m["reason"] == "build-script-executed" and m["package_id"] in manifests]
-    # A pass that did not see the workspace as it is gives only the units of
-    # third-party packages: one that needs a wider view, or one over stubs.
-    widening = (records / "needs-source").exists() or (records / "registry-only").exists()
-    if widening and registry_needs_workspace(manifests, runs):
-        return {}
     selected = {}
     real = set()
+    commands = {}
     for marker in records.glob("*.sh.real"):
         script = marker.with_suffix("")
-        cmd = Command.read(script.with_suffix(".sh.args"))
-        real.add(cmd.out)
-        if not widening or not cmd.package_dir.is_relative_to(SOURCE):
-            selected[cmd.out] = script
-    # A successful Cargo invocation can still have run a recording stub if
-    # its graph changed after discovery. Such a run is never a usable result.
-    if any(not any(str(Path(p).parent) in real for p in m["filenames"]) for m in scripts):
+        commands[script] = Command.read(script.with_suffix(".sh.args"))
+        real.add(commands[script].out)
+    manifests = {m["package_id"]: Path(m["manifest_path"]) for m in scripts
+                 if any(str(Path(p).parent) in real for p in m["filenames"])}
+    runs = [m for m in messages if m["reason"] == "build-script-executed" and m["package_id"] in manifests]
+    # A pass that needs a wider view did not see the workspace as it is: it
+    # gives only the units of third-party packages.
+    widening = (records / "needs-source").exists()
+    if widening and registry_needs_workspace(manifests, runs):
         return {}
+    for script, command in commands.items():
+        if not widening or command.external:
+            selected[command.out] = script
     for m in runs:
         if not widening or not manifests[m["package_id"]].is_relative_to(SOURCE):
             selected[m["out_dir"]] = None
@@ -80,65 +82,6 @@ def index(records, cache, target=TARGET):
                 src = Path(str(script) + suffix)
                 shutil.copyfile(src, destination / src.name)
 
-
-def archived(records, target=TARGET):
-    """The output directories of the pass over the registry alone that a
-    compiler can read: what third-party build scripts generated and what
-    they were compiled from. Only Cargo runs a build script's executable."""
-    for out, script in sorted(genuine(records, target).items()):
-        if script is not None:
-            name = next(values(Command.read(script.with_suffix(".sh.args")).args, "--crate-name"), "")
-            if name.startswith("build_script_"):
-                continue
-        yield out
-
-
-def archive(records, archives, target=TARGET, start=PASS_START):
-    """Pack each of those directories. A compiler that reads one mounts it
-    unpacked, the way it mounts a crate's source, so no later pass packs
-    these files again. Nor does this one pack what it started with, from
-    another command's pass, and left as it was: that pass archived it."""
-    archives.mkdir(parents=True, exist_ok=True)
-    scripts = genuine(records, target)
-    for out in archived(records, target):
-        script = scripts[out]
-        if left_as_found(out, script and Path(str(script) + ".real"), start):
-            continue
-        with tarfile.open(archives / archive_name(unit(out, target)), "w") as tar:
-            tar.add(out, arcname=out.lstrip("/"), filter=stable)
-
-
-def carry(records, target=TARGET, boot=BOOTSTRAP):
-    """Turn the pass over the registry alone into the start of the passes
-    that see the workspace.
-
-    Its third-party units stay as they are, built or only recorded, with
-    their recorded commands: Cargo finds them done, and asks a later pass
-    for the workspace's units alone. Those were recorded over stubs and are
-    removed, as is everything when the pass gives nothing usable."""
-    commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
-    selected = list(archived(records, target)) if genuine(records, target) else None
-    own = [command for command in commands if command.package_dir.is_relative_to(SOURCE)]
-    removed = {unit(command.out, target) for command in own if command.kind == "rustc"}
-    if selected is not None:
-        messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
-        removed |= {unit(m["out_dir"], target) for m in messages
-                    if m["reason"] == "build-script-executed" and m["package_id"].startswith("path+")}
-    if selected is None or None in removed:
-        for directory in (target, records):
-            shutil.rmtree(directory)
-            directory.mkdir()
-        return
-    for key in removed:
-        shutil.rmtree(target / key, ignore_errors=True)
-    for command in own:
-        for suffix in ("", ".args", ".env", ".real"):
-            Path(str(command.script) + suffix).unlink(missing_ok=True)
-    for name in ("cargo.jsonl", "cargo-complete", "registry-only"):
-        (records / name).unlink()
-    # A compiler reads what the pass archived from there, unless a later
-    # pass builds it again.
-    (boot / "archived").write_text("".join(f"{unit(out, target)}\n" for out in selected))
 
 
 def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
@@ -166,9 +109,5 @@ if __name__ == "__main__":
     mode, records, cache = (sys.argv[1:] + [""])[:3]
     if mode == "index":
         index(Path(records), Path(cache))
-    elif mode == "archive":
-        archive(Path(records), Path(cache))
-    elif mode == "carry":
-        carry(Path(records))
     else:
         restore(Path(cache), Path(records), Path("/view/script-target"))

@@ -35,7 +35,7 @@ type RustUnit {
   view: String!
   """Registry source directories mounted from their own archives."""
   sources: [String!]!
-  """Output directories of the registry pass, mounted from its archives."""
+  """Build script output directories, mounted from the scripts' archives."""
   prebuilt: [String!]!
   """Recorded Cargo invocation of the test executable."""
   runner: String!
@@ -43,6 +43,8 @@ type RustUnit {
   """Dynamic libraries visible at runtime."""
   runtime: [ArtifactInput!]!
   runtimeView: String!
+  """Build script output directories a test reads when it runs."""
+  runtimePrebuilt: [String!]!
   runtimeTmp: String!
   """Artifacts Cargo publishes."""
   finals: [ArtifactFile!]!
@@ -68,12 +70,11 @@ type CrateSource {
   path: String!
 }
 
-# An output directory the registry pass built and archived: what a
-# third-party build script generated, or what it was compiled from.
+# The output directory of a build script that ran in a step of its own.
 type PrebuiltOutput {
   """Where Cargo put the directory."""
   path: String!
-  """The archive's name among the pass's archives."""
+  """The archive's name among the scripts' archives."""
   archive: String!
 }
 
@@ -84,7 +85,7 @@ type RustPlan {
   units: [RustUnit!]!
   """The pinned crates.io sources the units read."""
   crates: [CrateSource!]!
-  """The registry pass's outputs the units read."""
+  """The build script output directories the units read."""
   prebuilt: [PrebuiltOutput!]!
 }
 

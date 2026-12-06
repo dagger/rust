@@ -221,15 +221,9 @@ type Rust {
     stubbed.withDirectory(cache, replay.archives(JSON.encode(crates) :: String!)).sync
   }
 
-  # Discover the selected graph and download its sources on a stub tree.
-  # Cargo's target directory is discarded before the real build scripts run.
-  let discovery(sources: Container!, kind: String!, packages: [String!]!): Container! {
-    let stubbed = if (kind == "clippy") { exec(sources, ["rustup", "component", "add", "clippy"]) } else { sources }
-    exec(stubbed, ["bash", "/w/plan.sh", kind, "bootstrap"] + cargoCommand(kind, packages))
-  }
-
-  # What a planning pass sees of the workspace: everything but the Rust
-  # sources, the build scripts, and the sources a pass before it named.
+  # What a planning pass that runs the workspace's build scripts sees of it:
+  # everything but the Rust sources, with the build scripts and the sources
+  # a pass before it named.
   # Cargo identifies build-script entry points, including custom manifest paths.
   # Keep a nested script's directory together so rustc can resolve its modules.
   let planFiles(source: Directory!, crates: [CargoPackage!]!, named: [String!]! = []): Directory! {
@@ -247,8 +241,9 @@ type Rust {
     source.filter(exclude: exclusions)
   }
 
-  # Cargo's normal build gives the other commands a common starting point
-  # for build scripts. Only genuine Cargo units are carried across commands.
+  # The build scripts Cargo built and ran itself in one command's passes,
+  # given to another's: Cargo shares them between commands. Only genuine
+  # Cargo units are carried.
   let withScriptUnits(base: Container!, plan: Container!): Container! {
     let indexed = exec(plan, ["python3", "-B", "/w/script_cache.py", "index", "/rec/actions", "/script-cache"])
     let inputs = base.withMountedDirectory("/view/script-target", plan.directory("/t"))
@@ -257,86 +252,63 @@ type Rust {
       .withoutMount("/view/script-target").withoutMount("/view/script-cache")
   }
 
-  # Third-party build scripts read nothing of the workspace, so Cargo builds
-  # and runs them over the stubs, in a step that only the manifests and the
-  # lockfile decide. It archives what they leave, once, for the compilers
-  # that read it.
+  # A command's plan. Cargo plans over stubs and compiles nothing: the
+  # helper runs its passes, and each third-party build script in a step of
+  # its own between them, keyed by what the script reads. The call is keyed
+  # by the manifests, the lockfile and the names of the Rust files; when one
+  # changes, the passes run again and only the scripts the change reaches.
   #
-  # Cargo shares those units between commands: a test builds its
-  # dependencies as a build does, Clippy checks them as a check does, and a
-  # check runs most of a build's scripts. So a command's pass starts from
-  # the pass of the command it shares with, builds what that one lacks, and
-  # archives only that.
-  let registryPasses(
-    fetched: Container!,
-    kind: String!,
-    packages: [String!]!,
-  ): {{found: Container!, scripts: Boolean!, registry: Container!, archives: Directory!}}! {
-    let found = discovery(fetched, kind, packages)
-    let scripts = (found.file("/boot/required").size > 0) rescue false
-    let shared = if (scripts and kind != "build") {
-      registryPasses(fetched, if (kind == "clippy") { "check" } else { "build" }, packages)
-    } else { null }
-    let start = if (shared != null and shared!.scripts) { withScriptUnits(found, shared!.registry) } else { found }
-    let registry = exec(start, ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
-    let own = if (scripts) { registry.directory("/prebuilt") } else { directory }
-    {{found: found, scripts: scripts, registry: registry,
-      archives: if (shared == null) { own } else { shared!.archives.withDirectory("/", own) }}}
-  }
-
-  # The passes that see the workspace start from that pass itself, without
-  # what it recorded of the workspace over stubs. Its third-party units are
-  # done, built or recorded: Cargo asks a later pass for the workspace's
-  # units alone, however many crates the project depends on.
-  let carried(registry: Container!): Container! {
-    exec(registry, ["python3", "-B", "/w/script_cache.py", "carry", "/rec/actions"]).withoutDirectory("/prebuilt")
-  }
-
-  # A command's planning passes: the pass over everything but the Rust
-  # sources (partial), the plan itself, which is that pass unless a build
-  # script needed the sources too, and the registry pass's archives of what
-  # it built, by the name a plan gives each.
+  # A workspace with build scripts of its own has Cargo build and run them
+  # over its files, in passes after those: the one over everything but the
+  # Rust sources (partial), and one more where a script needed sources too.
+  # The archives are of what the scripts that ran in steps generated, by
+  # the name a plan gives each.
   let planning(
     source: Directory!,
+    rust: Container!,
     fetched: Container!,
     crates: [CargoPackage!]!,
     kind: String!,
     packages: [String!]!,
   ): {{partial: Container!, plan: Container!, archives: Directory!}}! {
-    let passes = registryPasses(fetched, kind, packages)
-    let deps = if (passes.scripts) { carried(passes.registry) } else { passes.found }
-    # Cargo's normal build gives the other commands a common starting point
-    # for build scripts. Only genuine Cargo units are carried across commands.
-    let build = if (kind == "build" or !passes.scripts) { null } else { planning(source, fetched, crates, "build", packages) }
-    let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
-    let files = if (workspaceScripts) { planFiles(source, crates) } else { directory }
-    let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
-    let partial = exec(base.withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
-    let plan = if (partial.directory("/rec/actions").exists("needs-source")) {
-      # A command's own first pass compiled the build scripts' dependencies
-      # as that command builds them: check and Clippy don't share them with
-      # a build. The build's plan gives the scripts that read the workspace.
-      let prepared = if (kind == "build") { partial } else {
-        (build ?? planning(source, fetched, crates, "build", packages)).plan
-      }
-      let own = if (kind == "build") { deps } else { withScriptUnits(deps, partial) }
-      let again = withScriptUnits(own, prepared)
-      # The pass names the Rust sources its build scripts lacked, where it
-      # can: a script that declares nothing reads its own package. A pass
-      # given those alone stays cached through edits to the other packages.
-      let named = partial.file("/rec/actions/needs-source").contents.split("\n").filter { glob => glob != "" }
-      let narrowed = if (named.isEmpty) { null } else {
-        exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
-      }
-      if (narrowed != null and !narrowed!.directory("/rec/actions").exists("needs-source")) {
-        narrowed!
+    let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
+    let waves = replay.waves(toolchain: rust, planner: planner,
+      command: ["bash", "/w/plan.sh", kind, "wave"] + cargoCommand(kind, packages))
+    let deps = waves.pass
+    if (deps.directory("/boot").exists("required") rescue false) {
+      # Cargo's normal build gives the other commands a common starting point
+      # for build scripts. Only genuine Cargo units are carried across commands.
+      let build = if (kind == "build") { null } else { planning(source, rust, fetched, crates, "build", packages) }
+      let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
+      let files = if (workspaceScripts) { planFiles(source, crates) } else { directory }
+      let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
+      let partial = exec(base.withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+      let plan = if (partial.directory("/rec/actions").exists("needs-source")) {
+        # A command's own first pass compiled the build scripts' dependencies
+        # as that command builds them: check and Clippy don't share them with
+        # a build. The build's plan gives the scripts that read the workspace.
+        let prepared = if (kind == "build") { partial } else { build!.plan }
+        let own = if (kind == "build") { deps } else { withScriptUnits(deps, partial) }
+        let again = withScriptUnits(own, prepared)
+        # The pass names the Rust sources its build scripts lacked, where it
+        # can: a script that declares nothing reads its own package. A pass
+        # given those alone stays cached through edits to the other packages.
+        let named = partial.file("/rec/actions/needs-source").contents.split("\n").filter { glob => glob != "" }
+        let narrowed = if (named.isEmpty) { null } else {
+          exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+        }
+        if (narrowed != null and !narrowed!.directory("/rec/actions").exists("needs-source")) {
+          narrowed!
+        } else {
+          exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
+        }
       } else {
-        exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
+        partial
       }
+      {{partial: partial, plan: plan, archives: waves.archives}}
     } else {
-      partial
+      {{partial: deps, plan: deps, archives: waves.archives}}
     }
-    {{partial: partial, plan: plan, archives: passes.archives}}
   }
 
   # A command's compiler, its layers built once.
@@ -345,7 +317,7 @@ type Rust {
     let rust = equipped(selected)
     let stubbed = stubbedManifests(source, rust)
     let crates = metadata(stubbed).packages
-    let passes = planning(source, dependencySources(source, stubbed), crates, kind, everyPackage(packages, crates))
+    let passes = planning(source, rust, dependencySources(source, stubbed), crates, kind, everyPackage(packages, crates))
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
