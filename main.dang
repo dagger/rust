@@ -154,17 +154,41 @@ type Rust {
 
   # Project inputs
 
+  # The tracked files that .gitignore names. Git ignores only what it does
+  # not track, while the engine's filter drops every file a rule matches: a
+  # snapshot committed under a rule written for something else is then
+  # missing from the test that reads it. Git answers from its index and the
+  # ignore files alone, so it is asked again only when one of those changes.
+  # Without an index in the workspace (no repository, or a linked worktree,
+  # whose index is elsewhere) there is nothing to ask.
+  let trackedIgnored(ws: Workspace!, visible: Directory!): [String!]! {
+    let git = ws.directory("/", include: [".git/HEAD", ".git/index", ".git/sharedindex.*", ".git/info/exclude"])
+    if (git.exists(".git/index")) {
+      let repository = container.from(image)
+        .withMountedDirectory("/repo", visible.filter(include: ["**/.gitignore"]))
+        .withMountedDirectory("/repo/.git", git.directory(".git"))
+        .withWorkdir("/repo")
+      exec(repository, ["sh", "-c", "mkdir -p .git/objects .git/refs && git -c core.quotePath=false ls-files --cached --ignored --exclude-standard"])
+        .stdout.split("\n").filter { path => path != "" }
+    } else {
+      []
+    }
+  }
+
   # The project as Cargo should see it: the workspace without Git metadata,
-  # build output and Dagger's own files, and without what .gitignore names,
-  # so that it is HEAD plus the uncommitted changes Git itself would report.
-  # Cargo.lock is kept even where a project ignores it.
+  # build output and Dagger's own files, and without what .gitignore names
+  # unless Git tracks it, so that it is HEAD plus the uncommitted changes
+  # Git itself would report. Cargo.lock is kept even where a project ignores
+  # it.
   let projectSource(ws: Workspace!): Directory! {
-    let visible = ws.directory("/", exclude: [".git", "target", "dagger.toml", "dagger.lock"], gitignore: true)
-    let lock = ws.directory("/", include: ["Cargo.lock"])
-    if (visible.exists("Cargo.lock") or lock.entries.isEmpty) {
+    let hidden = [".git", "target", "dagger.toml", "dagger.lock"]
+    let visible = ws.directory("/", exclude: hidden, gitignore: true)
+    let kept = ws.directory("/", include: ["Cargo.lock"] + trackedIgnored(ws, visible), exclude: hidden)
+    let names = kept.entries
+    if (names.isEmpty or (names == ["Cargo.lock"] and visible.exists("Cargo.lock"))) {
       visible
     } else {
-      visible.withDirectory("/", lock)
+      visible.withDirectory("/", kept)
     }
   }
 

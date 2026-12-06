@@ -338,6 +338,27 @@ fn prints_the_answer() {
         git("clean", "--quiet", "-fd", "extra")
         built("development-after-reset", "dev-artifacts", 42)
 
+        # Git ignores only what it does not track. A snapshot committed
+        # under a rule written for something else is the project's own
+        # file, and the test that reads it must find it, edits included;
+        # a file the rule does keep out of Git stays out of the build.
+        write(".gitignore", "target\n*.snap\n")
+        write("lib/tests/data/expected.snap", "note\n")
+        write("lib/tests/snapshot.rs", '''#[test]
+fn reads_a_tracked_file_that_an_ignore_rule_names() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    assert_eq!(std::fs::read_to_string(data.join("expected.snap")).unwrap().trim(), "note");
+    assert!(!data.join("local.snap").exists(), "an ignored file that Git does not track was loaded");
+}
+''')
+        git("add", "--force", ".gitignore", "lib/tests")
+        write("lib/tests/data/local.snap", "scratch\n")
+        check("tracked-ignored-file", "test")
+        write("lib/tests/data/expected.snap", "changed\n")
+        check("tracked-ignored-edit-fails", "test", False)
+        git("reset", "--quiet", "--hard")
+        git("clean", "--quiet", "-fd", "lib/tests/data")
+
         # A workspace whose root is a package too. Its directory holds the
         # members', and it is given without them: what it reads of theirs
         # is found in its sources, on the macro's line or on the next where
