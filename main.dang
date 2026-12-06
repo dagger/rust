@@ -229,30 +229,37 @@ type Rust {
       .withoutMount("/view/script-target").withoutMount("/view/script-cache")
   }
 
+  let hasScripts(source: Directory!, kind: String!, packages: [String!]!): Boolean! {
+    (discovery(source, kind, packages).file("/boot/required").size > 0) rescue false
+  }
+
   # Third-party build scripts read nothing of the workspace, so Cargo builds
   # and runs them over the stubs, in a step that only the manifests and the
-  # lockfile decide. Where a later pass depends on the sources, it starts
-  # from their results instead of building them again on each change.
+  # lockfile decide. It archives what they leave, once, for the compilers
+  # that read it (prebuilt).
+  let registryPass(source: Directory!, kind: String!, packages: [String!]!): Container! {
+    exec(discovery(source, kind, packages).withMountedDirectory("/view/files", directory),
+      ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
+  }
+
+  # The passes that see the workspace start from that pass's results: they
+  # do not build a third-party build script again when a source changes.
   let seeded(source: Directory!, kind: String!, packages: [String!]!): Container! {
     let deps = discovery(source, kind, packages)
-    let boot = deps.directory("/boot")
-    let hasScripts = (deps.file("/boot/required").size > 0) rescue false
-    let readsSources = (boot.exists("workspace-scripts") or boot.exists("needs-source")) rescue false
-    if (hasScripts and readsSources) {
-      let scripts = exec(deps.withMountedDirectory("/view/files", directory),
-        ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
-      withScriptUnits(deps, scripts)
-    } else {
-      deps
-    }
+    if (hasScripts(source, kind, packages)) { withScriptUnits(deps, registryPass(source, kind, packages)) } else { deps }
+  }
+
+  # The registry pass's archives of what it built, by the name a plan gives
+  # each.
+  let prebuilt(source: Directory!, kind: String!, packages: [String!]!): Directory! {
+    if (hasScripts(source, kind, packages)) { registryPass(source, kind, packages).directory("/prebuilt") } else { directory }
   }
 
   let partialPlan(source: Directory!, kind: String!, packages: [String!]!): Container! {
     let deps = seeded(source, kind, packages)
     let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
     let files = if (workspaceScripts) { planFiles(source) } else { directory }
-    let hasScripts = (deps.file("/boot/required").size > 0) rescue false
-    let base = if (kind == "build" or !hasScripts) { deps } else {
+    let base = if (kind == "build" or !hasScripts(source, kind, packages)) { deps } else {
       withScriptUnits(deps, partialPlan(source, "build", packages))
     }
     exec(base.withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
@@ -289,8 +296,8 @@ type Rust {
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { actionToolchain(source, kind) } else { null }
-    compiler(toolchain: projectToolchain(source), clippyToolchain: lint, built: planLayer(source, kind, packages), source: source,
-      denyWarnings: denyWarnings, workspaceMembers: members)
+    compiler(toolchain: projectToolchain(source), clippyToolchain: lint, built: planLayer(source, kind, packages),
+      archives: prebuilt(source, kind, packages), source: source, denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # One Cargo command over the whole source tree: for perCrate = false, and

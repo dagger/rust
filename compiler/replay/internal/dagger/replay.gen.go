@@ -158,12 +158,32 @@ func (r *Replay) Schedule(ctx context.Context, planner *Container, bases []*Cont
 	return convert(response), nil
 }
 
-// Sources is the unpacked source of each crate in crates, a JSON list, in
-// its order. Each is a step keyed by the archive's checksum, so every plan
-// that locks the version shares it, and no unit asks the plan for it.
-func (r *Replay) Sources(toolchain *Container, crates string) *ReplaySources {
+// ReplaySourcesOpts contains options for Replay.Sources
+type ReplaySourcesOpts struct {
+	// The registry pass's archives of what it built.
+	Archives *Directory
+
+	Prebuilt string
+}
+
+// Sources is what units read that neither they nor the workspace made: the
+// unpacked source of each crate in crates, and each output directory in
+// prebuilt that the registry pass archived in archives, both JSON lists,
+// in their order. Each is a step keyed by its archive's content, so every
+// plan that reads it shares it, and no unit asks the plan for it.
+func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySourcesOpts) *ReplaySources {
 	assertNotNil("toolchain", toolchain)
 	q := r.query.Select("sources")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `archives` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Archives) {
+			q = q.Arg("archives", opts[i].Archives)
+		}
+		// `prebuilt` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Prebuilt) {
+			q = q.Arg("prebuilt", opts[i].Prebuilt)
+		}
+	}
 	q = q.Arg("toolchain", toolchain)
 	q = q.Arg("crates", crates)
 
@@ -374,4 +394,36 @@ func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
 	}
 	*r = ReplaySources{query: selectNode(Connect().QueryBuilder(), id, "ReplaySources")}
 	return nil
+}
+
+// Each prebuilt output directory, in the order they were asked for.
+func (r *ReplaySources) Prebuilt(ctx context.Context) ([]Directory, error) {
+	q := r.query.Select("prebuilt")
+
+	q = q.Select("id")
+
+	type prebuilt struct {
+		Id ID
+	}
+
+	convert := func(fields []prebuilt) []Directory {
+		out := []Directory{}
+
+		for i := range fields {
+			val := *loaded[*Directory](q, fields[i].Id)
+			out = append(out, val)
+		}
+
+		return out
+	}
+	var response []prebuilt
+
+	q = q.Bind(&response)
+
+	err := q.Execute(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return convert(response), nil
 }
