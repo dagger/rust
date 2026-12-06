@@ -53,7 +53,10 @@ def trace_steps(log, *, require_steps=True):
            "planned_tests": set(), "counts": Counter(), "plan_compiled": set(), "plan_ran": set(),
            # Units the command asked the engine for, compiled or served
            # from cache: each costs a lookup even when nothing runs.
-           "visited": set()}
+           "visited": set(),
+           # Units whose step ran more than once in the command.
+           "repeated": set()}
+    runs = Counter()
     ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
                               for span, call in text.items())
     for span, (script, first, unit) in step.items():
@@ -76,7 +79,9 @@ def trace_steps(log, *, require_steps=True):
             ran["plan_ran"].add("registry:" + name)
         elif script == "unit":
             ran["compiled"].add(name)
+            runs[unit] += 1
         elif script == "run":
             ran["tested"].add(first)
             ran["targets"].add((first, name))
+    ran["repeated"] = {unit for unit, count in runs.items() if count > 1}
     return ran
