@@ -53,8 +53,10 @@ calls = [0]
 def cargo_work(project, command):
     """What Cargo does again for the tree as it is: the targets it compiles
     and the build scripts it runs. The first call builds everything."""
+    # Cargo runs every test again each time; what is compared is the building.
+    arguments = ["test", "--no-run"] if command == "test" else [command]
     result = subprocess.run(
-        ["cargo", command, "--locked", "--message-format=json", "-v"], cwd=project, capture_output=True, text=True,
+        ["cargo", *arguments, "--workspace", "--locked", "--message-format=json", "-v"], cwd=project, capture_output=True, text=True,
         timeout=1800, env={**os.environ, "CARGO_TARGET_DIR": str(args.output / "cargo" / command), "CARGO_INCREMENTAL": "0"})
     assert result.returncode == 0, result.stderr[-3000:]
     work = set()
@@ -221,14 +223,19 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("an unused function in a shared crate (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), {"a", "b"}),
     ]
     first = trace(project, "test")
+    cargo_work(project, "test")
     assert first["preparations"] == 1, ("expected one preparation for the workspace", first)
     assert {target for package, target in first["targets"] if package == "c"} == {"c", "c_it", "c-doctest"}, first
     for what, change, tested in TESTS:
         change()
         ran = trace(project, "test")
+        extra = beyond_cargo(("test", what), ran, cargo_work(project, "test"), changed_paths(project))
         git("checkout", "--quiet", ".")
         assert ran["tested"] == tested, (what, "tests ran", sorted(ran["tested"]), "expected", sorted(tested))
+        cargo_work(project, "test")
         print(f"PASS tests  {what:42} ran {sorted(tested) or '-'}", flush=True)
+        for difference in extra:
+            print(f"     beyond Cargo: {difference}", flush=True)
 
     # Warm a single package and an overlapping pair. A new test in c must
     # run for either selection containing c. Switching back to a previously
@@ -289,9 +296,11 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
     ]
     checks = ("check", "clippy", "fmt")
+    # Cargo is the reference for the commands that compile.
+    compared = ("check", "clippy")
     for kind in checks:
         trace(project, kind)
-        if kind == "check":
+        if kind in compared:
             cargo_work(project, kind)
         for what, path, layers, compiled in edits:
             file = project / path if path else None
@@ -300,7 +309,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes((original or b"") + b"\n// impact probe\n")
             ran = trace(project, kind)
-            extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project)) if kind == "check" else []
+            extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project)) if kind in compared else []
             if kind == "fmt":
                 expected = {"fmt"} if file and not path.startswith("target/") else set()
                 assert ran["layers"] == expected, (kind, what, ran, expected)
@@ -311,7 +320,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                     file.unlink()
                 else:
                     file.write_bytes(original)
-            if kind == "check":
+            if kind in compared:
                 cargo_work(project, kind)
             print(f"PASS {kind:6} {what}", flush=True)
             for difference in extra:
