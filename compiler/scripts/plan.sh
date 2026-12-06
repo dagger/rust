@@ -6,6 +6,9 @@ kind="$1" coverage="$2"
 shift 2
 export REC="/rec/actions"
 mkdir -p "$REC" /t
+# What a pass compiles and runs itself is reported against this moment.
+: > /tmp/pass-start
+report() { python3 -B /w/plan.py work "$REC" /tmp/pass-start || true; }
 unsupported() {
   printf '{"supported":false,"units":[],"crates":[]}\n' > "$REC/plan.json"
   exit 0
@@ -25,6 +28,16 @@ if [ "$coverage" = bootstrap ]; then
   exit 0
 fi
 
+if [ "$coverage" = scripts ]; then
+  # Third-party build scripts read nothing of the workspace. Cargo compiles
+  # and runs them here over the stubs, so that a pass which sees the sources
+  # finds them done: they are not built again when a source changes.
+  [ -f /boot/required ] || exit 0
+  RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl" || exit 0
+  touch "$REC/cargo-complete" "$REC/registry-only"
+  report
+  exit 0
+fi
 [ -f /boot/required ] || unsupported
 if [ "$coverage" = partial ] && [ -f /boot/needs-source ]; then
   touch "$REC/needs-source"
@@ -46,6 +59,7 @@ if ! RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnost
   unsupported
 fi
 touch "$REC/cargo-complete"
+report
 status=0
 project project || status=$?
 if [ "$status" = 2 ] && [ "$coverage" = partial ]; then

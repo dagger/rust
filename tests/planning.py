@@ -136,6 +136,38 @@ class BuildScriptInputs(unittest.TestCase):
             script_cache.restore(cache, received, previous, target, boot)
             self.assertFalse((compiled.parent / compiled.parent.name).exists())
 
+    def test_a_pass_over_stubs_gives_only_third_party_units(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target, records, workspace = root / "t", root / "records", root / "src"
+            records.mkdir()
+            workspace.mkdir()
+            (workspace / "Cargo.toml").write_text('[package]\nname = "own"\n')
+            messages = []
+            for name, directory in (("dep", Path("/registry/dep")), ("own", workspace)):
+                unit = target / "debug/build" / name / "0123456789abcdef"
+                (unit / "out").mkdir(parents=True)
+                (unit / "fingerprint").mkdir()
+                base = records / (name + ".sh")
+                base.touch()
+                base.with_suffix(".sh.args").write_bytes(f"rustc\0/src\0rustc\0--out-dir\0{unit / 'out'}\0".encode())
+                base.with_suffix(".sh.env").write_bytes(f"CARGO_MANIFEST_DIR={directory}\0".encode())
+                base.with_suffix(".sh.real").touch()
+                messages.append(dict(reason="compiler-artifact", package_id=name,
+                                     manifest_path=str(directory / "Cargo.toml"),
+                                     filenames=[str(unit / "out/build_script_build")],
+                                     target={"kind": ["custom-build"]}))
+            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
+            (records / "cargo-complete").touch()
+            kept = lambda cache: sorted(path.parent.name for path in cache.glob("debug/build/*/*"))
+            with patch.object(script_cache, "SOURCE", workspace):
+                script_cache.index(records, root / "seen", target)
+                # The pass ran over stubs: the workspace's script was not its own.
+                (records / "registry-only").touch()
+                script_cache.index(records, root / "stubbed", target)
+            self.assertEqual(kept(root / "seen"), ["dep", "own"])
+            self.assertEqual(kept(root / "stubbed"), ["dep"])
+
     def test_workspace_links_metadata_blocks_reuse_from_a_partial_tree(self):
         with tempfile.TemporaryDirectory() as temp:
             workspace = Path(temp)

@@ -47,7 +47,7 @@ def trace_steps(log, *, require_steps=True):
         print("\n".join(line[:200] for line in lines if "xec" in line or "/w/" in line)[:6000], flush=True)
         raise AssertionError(f"no step of the module in the trace; see {log}")
     ran = {"layers": set(), "compiled": set(), "tested": set(), "targets": set(),
-           "planned_tests": set(), "counts": Counter()}
+           "planned_tests": set(), "counts": Counter(), "plan_compiled": set(), "plan_ran": set()}
     ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
                               for span, call in text.items())
     for span, (script, first, unit) in step.items():
@@ -57,6 +57,10 @@ def trace_steps(log, *, require_steps=True):
         if status.get(span) != "DONE":
             continue
         ran["counts"][script] += 1
+        # A planning step says what it compiled and ran itself.
+        for compiled, scripts in re.findall(r"rust planner work: compiled=\[(.*?)\] ran=\[(.*?)\]", text[span]):
+            ran["plan_compiled"].update(filter(None, compiled.split(",")))
+            ran["plan_ran"].update(filter(None, scripts.split(",")))
         if script in ("deps", "plan", "fmt"):
             ran["layers"].add(script)
         elif script == "unit":

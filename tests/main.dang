@@ -163,15 +163,35 @@ type Tests {
   """
   Check what each kind of change costs: after an edit to code, a README, a
   build script or a manifest, the steps that run again must be the ones that
-  change reaches, and no others (tests/impact.py).
+  change reaches, and no others. Real Cargo builds the same tree after each
+  change: work the module did and Cargo did not must be a difference the
+  test names (tests/impact.py).
   """
   pub impact(
     repo: Directory! @defaultPath(path: "/")
       @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!tests", "!tests/impact.py", "!tests/trace_steps.py"]),
   ): Void @check {
-    client(repo, "impact")
-      .withExec(["sh", "-c", "exec python3 /module/tests/impact.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/impact 2>&1"])
-      .sync
+    impactRun(repo).sync
     null
+  }
+
+  """
+  What the impact test found: each change, the steps it reached, and the work
+  beyond Cargo's that it accepted, with the reason for each.
+  """
+  pub impactReport(
+    repo: Directory! @defaultPath(path: "/")
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!tests", "!tests/impact.py", "!tests/trace_steps.py"]),
+  ): String! {
+    impactRun(repo).stdout
+  }
+
+  # Real Cargo runs beside the module, so the client is the Rust image.
+  let impactRun(repo: Directory!): Container! {
+    container.from("rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86")
+      .withFile("/usr/local/bin/dagger", container.from("registry.dagger.io/engine:" + engineVersion).file("/usr/local/bin/dagger"))
+      .withDirectory("/module", repo)
+      .withServiceBinding("engine", engine("impact"))
+      .withExec(["sh", "-c", "exec python3 /module/tests/impact.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/impact 2>&1"])
   }
 }

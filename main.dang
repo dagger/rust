@@ -229,8 +229,26 @@ type Rust {
       .withoutMount("/view/script-target").withoutMount("/view/script-cache")
   }
 
-  let partialPlan(source: Directory!, kind: String!, packages: [String!]!): Container! {
+  # Third-party build scripts read nothing of the workspace, so Cargo builds
+  # and runs them over the stubs, in a step that only the manifests and the
+  # lockfile decide. Where a later pass depends on the sources, it starts
+  # from their results instead of building them again on each change.
+  let seeded(source: Directory!, kind: String!, packages: [String!]!): Container! {
     let deps = discovery(source, kind, packages)
+    let boot = deps.directory("/boot")
+    let hasScripts = (deps.file("/boot/required").size > 0) rescue false
+    let readsSources = (boot.exists("workspace-scripts") or boot.exists("needs-source")) rescue false
+    if (hasScripts and readsSources) {
+      let scripts = exec(deps.withMountedDirectory("/view/files", directory),
+        ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
+      withScriptUnits(deps, scripts)
+    } else {
+      deps
+    }
+  }
+
+  let partialPlan(source: Directory!, kind: String!, packages: [String!]!): Container! {
+    let deps = seeded(source, kind, packages)
     let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
     let files = if (workspaceScripts) { planFiles(source) } else { directory }
     let hasScripts = (deps.file("/boot/required").size > 0) rescue false
@@ -247,8 +265,8 @@ type Rust {
       # A command's own first pass compiled the build scripts' dependencies
       # as that command builds them: check and Clippy don't share them with
       # a build. The build's plan gives the scripts that read the workspace.
-      let own = if (kind == "build") { discovery(source, kind, packages) } else {
-        withScriptUnits(discovery(source, kind, packages), partial)
+      let own = if (kind == "build") { seeded(source, kind, packages) } else {
+        withScriptUnits(seeded(source, kind, packages), partial)
       }
       let base = withScriptUnits(own, prepared)
       exec(base.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
