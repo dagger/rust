@@ -135,6 +135,7 @@ def bootstrap(commands, messages):
     if any(outputs[out].package_dir.is_relative_to(SOURCE) and not
            next(values(outputs[out].args, "--crate-name"), "").startswith("build_script_") for out in required):
         (BOOTSTRAP / "needs-source").touch()
+    find_launcher_readers()
 
 
 def work(records, stamp):
@@ -306,16 +307,22 @@ def registry_root(directory):
 LAUNCHER = ("CLIPPY_ARGS", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN_SOURCE", "RUST_RECURSION_COUNT")
 
 
-def launcher_readers():
-    """Third-party package sources that name a launcher variable."""
+def find_launcher_readers(boot=BOOTSTRAP):
+    """Note the third-party package sources that name a launcher variable.
+
+    Only the dependency sources decide the answer, so the pass that fetched
+    them searches once, and every plan made over them reads the note.
+    """
     roots = [str(p) for p in (CARGO_HOME / "registry/src", CARGO_HOME / "git/checkouts") if p.is_dir()]
-    if not roots:
-        return []
     found = subprocess.run(["grep", "-rlE", "--include=*.rs", "|".join(LAUNCHER), *roots],
-                           capture_output=True, text=True)
-    if found.returncode > 1:
+                           capture_output=True, text=True) if roots else None
+    if found and found.returncode > 1:
         raise Unsupported("could not search dependency sources for launcher variables")
-    return [Path(line) for line in found.stdout.splitlines()]
+    (boot / "launcher-readers").write_text(found.stdout if found else "")
+
+
+def launcher_readers(boot=BOOTSTRAP):
+    return [Path(line) for line in (boot / "launcher-readers").read_text().splitlines()]
 
 
 def without_launcher(command, readers):
