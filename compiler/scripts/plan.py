@@ -208,13 +208,14 @@ def wave(records, commands, messages, boot=BOOTSTRAP, answers=ANSWERS):
     what it reads: the third-party ones do, each with the units its binary
     is compiled from, and the next pass gives Cargo what they printed.
 
-    When none is left to run that way, the scripts still waiting are the
-    workspace's and those that read it. Cargo builds and runs them itself in
-    the passes that see the workspace. The third-party crates they are
-    compiled from are built in steps too, and one more pass has Cargo take
-    them as built, so that what depends on them is settled before the
-    workspace is seen. The scripts themselves are listed for the passes that
-    see it. With no script waiting at all, this pass is the plan."""
+    The workspace's scripts, and those that read it, are not run that way:
+    Cargo builds and runs them itself in the passes that see the workspace.
+    The third-party crates they are compiled from are built in steps too,
+    as soon as no waiting script can change them, and the next pass has
+    Cargo take them as built: what depends on them is settled before the
+    workspace is seen. When no script is left to run in a step, the ones
+    still waiting are listed for the passes that see the workspace. With no
+    script waiting at all, this pass is the plan."""
     outputs = command_outputs(commands)
     runs = script_runs(records)
     for run in runs:
@@ -242,24 +243,27 @@ def wave(records, commands, messages, boot=BOOTSTRAP, answers=ANSWERS):
         final_plan(records, commands, messages, answers)
         (records / "wave.json").write_text(json.dumps(dict(supported=True, scripts=[], serve=[], units=[], crates=[])))
         return
-    asked = set()
-    if not ready:
-        required = closure([run.compiled for run in waiting.values()], outputs)
-        # Cargo runs a script as soon as it has its executable: a waiting
-        # one is compiled where it runs, in a pass that sees the workspace.
-        served = (required & settled) - {run.compiled for run in waiting.values()}
-        asked = {out for out in served if not outputs[out].script.with_suffix(".sh.served").exists()}
-        if not asked:
-            note_required(required - served, outputs, runs, boot)
-            # Cargo holds a placeholder for each of these as built: without
-            # it, the passes that see the workspace build them.
-            for out in required - served:
-                shutil.rmtree(Path(out).parent, ignore_errors=True)
-            # A script that still waits has not run: its stand-in did. Without
-            # what that left, Cargo runs the script, or takes a run of it that
-            # another command's passes give.
-            for run in waiting.values():
-                shutil.rmtree(Path(run.out).parent, ignore_errors=True)
+    # The scripts left to the passes that see the workspace: its own and
+    # those a step gave up on, and with nothing to run in a step, all that
+    # still wait, which are told what those declare.
+    left = [run for run in waiting.values() if not ready or not run.command.external
+            or (answers / (run.key + ".pass")).exists()]
+    required = closure([run.compiled for run in left], outputs)
+    # Cargo runs a script as soon as it has its executable: a waiting one
+    # is compiled where it runs, in a pass that sees the workspace.
+    served = (required & settled) - {run.compiled for run in waiting.values()}
+    asked = {out for out in served if not outputs[out].script.with_suffix(".sh.served").exists()}
+    if not ready and not asked:
+        note_required(required - served, outputs, runs, boot)
+        # Cargo holds a placeholder for each of these as built: without
+        # it, the passes that see the workspace build them.
+        for out in required - served:
+            shutil.rmtree(Path(out).parent, ignore_errors=True)
+        # A script that still waits has not run: its stand-in did. Without
+        # what that left, Cargo runs the script, or takes a run of it that
+        # another command's passes give.
+        for run in waiting.values():
+            shutil.rmtree(Path(run.out).parent, ignore_errors=True)
     prebuilt = {run.out: run.key + ".tar" for run in runs if run.out not in waiting}
     selected = closure([run.compiled for run in ready] + sorted(asked), outputs)
     units, crates, _ = describe(records, commands, messages, prebuilt, selected)
