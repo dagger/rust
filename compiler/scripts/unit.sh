@@ -23,6 +23,17 @@ if $passed_on; then
   exit 0
 fi
 if [ -f /view/inputs.tar ]; then tar -xf /view/inputs.tar -C / || exit 1; fi
+# The files this unit reads of other units are mounted together in /reads.
+# The command names each at the path Cargo gave it: a link stands there.
+if [ -f "$script.reads" ]; then
+  python3 - "$script.reads" <<'LINKS' || exit 1
+import os, sys
+for line in open(sys.argv[1]).read().splitlines():
+    at, name = line.split("\t")
+    os.makedirs(os.path.dirname(at), exist_ok=True)
+    os.symlink("/reads/" + name, at)
+LINKS
+fi
 # The command is replayed exactly as Cargo issued it: even its message
 # format is part of what rustc builds a crate's identity from. Cargo asks
 # for JSON messages; their rendered text is printed here instead.
