@@ -326,8 +326,17 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
             entry.write("\n# A documentation-only revision.\n")
         ran = trace(project, "test")
         assert not (ran["layers"] or ran["compiled"] or ran["tested"]), ran
+        print("PASS tests  a documentation-only module revision reuses the build and tests", flush=True)
+        # A revision of a script Cargo plans with plans again. The steps of
+        # the build hold only the scripts they run: every compiler, build
+        # script and test result is kept.
+        with (local_module / "compiler/scripts/plan.py").open("a") as script:
+            script.write("\n# A revision of the planner.\n")
+        ran = trace(project, "test")
+        assert ran["layers"] == {"deps", "plan"}, ran
+        assert not (ran["compiled"] or ran["tested"] or "registry:num-traits" in ran["plan_ran"]), ran
+        print("PASS tests  a revision of a planning script plans again and reuses the build and tests", flush=True)
     config.write_text(original_config)
-    print("PASS tests  a documentation-only module revision reuses the build and tests", flush=True)
 
     # check and Clippy have their own plans. Formatting runs on the whole
     # workspace, so even a visible non-Rust edit changes its source input.
