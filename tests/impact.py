@@ -99,7 +99,7 @@ def beyond_cargo(what, ran, cargo, changed):
             continue
         package = item.split(":")[1]
         if origin == "graph" and any(path.startswith(package + "/") for path in changed):
-            reason = "a package's whole directory is its compiler's input"
+            reason = "a package's files are its compiler's input: its directory, or what its manifest lists"
         elif origin == "graph" and package in INHERITING and "Cargo.toml" in changed:
             reason = "a package that inherits from the workspace's manifest reads all of it"
         elif origin == "workspace" and "plan" in ran["layers"]:
@@ -162,11 +162,14 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                         '[workspace.package]\nedition = "2021"\n')
     for name, needs in (("a", []), ("b", ["a"]), ("c", []), ("app", ["b"])):
         build = 'build = "tooling/generate.rs"\n' if name == "b" else ""
+        # One package lists its files, as a published crate does.
+        build += 'include = ["src/**/*.rs"]\n' if name == "a" else ""
         edition = "edition.workspace = true" if name in INHERITING else 'edition = "2021"'
         write(f"{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n{edition}\n{build}'
               f'[package.metadata.run]\nid = "{RUN}"\n[dependencies]\n'
               + "".join(f'{dep} = {{ path = "../{dep}" }}\n' for dep in needs))
         write(f"{name}/README.md", f"{name} {RUN}\n")
+        write(f"{name}/docs/guide.md", f"{name} {RUN}\n")
     # A third-party crate whose build script runs the compiler itself to probe
     # what it supports (num-traits, through autocfg). Such commands are not
     # Cargo's and must not be taken for units.
@@ -198,6 +201,12 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("code beside a build script that declares nothing (app)", lambda: append("app/src/main.rs", "// a note\n"), {"plan"}, {"app"}),
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
         ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
+        # A package whose manifest lists its files is those files: its
+        # compiler reads no other, and Cargo compiles nothing either.
+        ("a file its package's manifest leaves out (a)", lambda: append("a/docs/guide.md", "more\n"), {"plan"}, set()),
+        ("a new file its package's manifest leaves out (a)", lambda: write("a/notes.txt", "x\n"), {"plan"}, set()),
+        # Cargo keeps a package's readme whatever the list says.
+        ("the README.md of a package that lists its files (a)", lambda: append("a/README.md", "more\n"), {"plan"}, {"a"}),
         ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b"}),
         # The cases a commit that adds a test or a data file brings.
         ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), {"plan"}, {"b"}),
