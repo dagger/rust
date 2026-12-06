@@ -157,6 +157,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     write(".gitignore", "target\n")
     write("README.md", f"impact fixture {RUN}\n")
+    # Cargo gives this to every compiler and build script, the third-party
+    # crates' as well: their steps are this run's own too.
+    write(".cargo/config.toml", f'[env]\nIMPACT_RUN = "{RUN}"\n')
     write("clippy.toml", "# The workspace's Clippy configuration.\n")
     write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "app"]\nresolver = "2"\n'
                         '[workspace.package]\nedition = "2021"\n')
