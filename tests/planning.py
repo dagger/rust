@@ -12,7 +12,7 @@ from package_files import keeps, listed
 import plan
 from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, package_files
 import plan_inputs
-from plan_inputs import needs_source
+from plan_inputs import failed_sources, needs_source
 import script_cache
 from trace_steps import trace_steps
 
@@ -536,6 +536,19 @@ class BuildScriptSources(unittest.TestCase):
                          (str(self.manifest), ["!**/*.rs", "crates/member/**/*.rs", "!crates/member/src/**/*.rs"]))
         self.show("src/main.rs", "schema/types.rs", "crates/member/src/lib.rs")
         self.assertIsNone(needs_source(self.messages))
+
+    def test_a_script_that_does_not_compile_over_stubs_is_given_its_package(self):
+        member = self.source / "crates/member"
+        self.assertEqual(failed_sources([self.source]), ["!**/*.rs", "crates/member/**/*.rs"])
+        self.assertEqual(failed_sources([member, self.source]),
+                         ["!**/*.rs", "crates/member/**/*.rs", "!crates/member/**/*.rs"])
+        # A package that lacks nothing failed for another reason, as did a
+        # crate from outside the workspace: only all of the sources will do.
+        self.show("crates/member/src/lib.rs")
+        self.assertEqual(failed_sources([member]), [])
+        self.assertEqual(failed_sources([self.source, member]), [])
+        self.assertEqual(failed_sources([self.source.parent / "registry"]), [])
+        self.assertEqual(failed_sources([]), [])
 
     def test_a_path_outside_the_workspace_takes_all_of_the_sources(self):
         self.declare("cargo::rerun-if-changed=../elsewhere")

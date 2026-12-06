@@ -81,7 +81,12 @@ if ! $given && [ -f /boot/required ]; then
   required=$(< /boot/required)
   if [[ $'\n'$required$'\n' == *$'\n'"$outdir"$'\n'* ]]; then
     : > "$f.real"
-    exec "$prog" "$@"
+    # One that does not compile is named to the planner: over stubs, a
+    # build script lacks the sources it includes.
+    "$prog" "$@" && exit 0
+    status=$?
+    : > "$f.failed"
+    exit "$status"
   fi
 fi
 
