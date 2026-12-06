@@ -168,8 +168,9 @@ def begin(records, boot=BOOTSTRAP, answers=ANSWERS, built=BUILT):
     for run in script_runs(records):
         if run.answered(answers) and not run.served:
             shutil.rmtree(Path(run.out).parent, ignore_errors=True)
-    for given in built.glob("*.sum"):
-        script = records / (given.stem + ".sh")
+    sums = built / "sums"
+    for given in sums.read_text().splitlines() if sums.is_file() else ():
+        script = records / (given.split()[0] + ".sh")
         if not script.with_suffix(".sh.served").exists():
             shutil.rmtree(Path(Command.read(script.with_suffix(".sh.args")).out).parent, ignore_errors=True)
 
