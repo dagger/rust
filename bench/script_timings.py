@@ -23,9 +23,11 @@ def enable_reports(module):
     api = '''
   pub benchmarkReports(ws: Workspace!, kind: String!): Directory! {
     let source = projectSource(ws)
-    assert("The build-script benchmark requires a supported per-crate plan") { plansPerCrate(source, kind) }
-    let partial = partialPlan(source, kind, [])
-    let final = planLayer(source, kind)
+    assert("The build-script benchmark requires a supported per-crate plan") { compile(source, kind) != null }
+    let stubbed = stubbedManifests(source, projectToolchain(source))
+    let passes = planning(source, dependencySources(source, stubbed), metadata(stubbed).packages, kind, [])
+    let partial = passes.partial
+    let final = passes.plan
     let path = "/t/cargo-timings/cargo-timing.html"
     let records = "/rec/actions/project.seconds"
     let base = directory.withDirectory("commands", final.directory("/rec/actions").filter(include: ["*.sh.args", "*.sh.env"]))
