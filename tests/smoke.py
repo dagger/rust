@@ -338,6 +338,39 @@ fn prints_the_answer() {
         git("clean", "--quiet", "-fd", "extra")
         built("development-after-reset", "dev-artifacts", 42)
 
+        # A workspace whose root is a package too. Its directory holds the
+        # members', and it is given without them: what it reads of theirs
+        # is found in its sources, on the macro's line or on the next where
+        # rustfmt puts a long path, or by the compiler when the text does
+        # not spell the path.
+        long = "a-name-too-long-for-the-line-of-its-macro-which-rustfmt-moves-to-the-next.txt"
+        write("Cargo.toml", (project / "Cargo.toml").read_text()
+              + '[package]\nname = "smoke-root"\nversion = "0.1.0"\nedition = "2021"\n')
+        write("lib/data/one.txt", "one\n")
+        write(f"macro/data/{long}", "two\n")
+        write("app/data/three.txt", "three\n")
+        write("src/lib.rs", f'''pub const ONE: &str = include_str!("../lib/data/one.txt");
+pub const TWO: &str = include_str!(
+    "../macro/data/{long}"
+);
+pub const THREE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/app/data/three.txt"));
+
+#[test]
+fn reads_the_members() {{
+    assert_eq!([ONE.trim(), TWO.trim(), THREE.trim()], ["one", "two", "three"]);
+}}
+''')
+        configure()
+        run("generate-lockfile-for-root-package", ["generate", "--rust", "-y"])
+        configure("locked = true")
+        check("root-package-reads-members", "test")
+        check("root-package-builds", "build")
+        for path, text in (("lib/data/one.txt", "one"), (f"macro/data/{long}", "two"), ("app/data/three.txt", "three")):
+            broken("root-package-reads-" + text, "test", path, "edited\n", text + "\n")
+        git("checkout", "--quiet", ".")
+        git("clean", "--quiet", "-fd", "src", "lib/data", "macro/data", "app/data")
+        built("development-after-root-reset", "dev-artifacts", 42)
+
         # A registry crate that depends back on the workspace: crc32fast needs
         # cfg-if, which [patch] replaces with a workspace package. That package
         # must be real while Cargo plans, or crc32fast cannot be compiled.

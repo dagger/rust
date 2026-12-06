@@ -5,11 +5,13 @@
 #
 # A crate may read files outside its own package (include!, #[path], a
 # symlink). Only its package is mounted, and no stub stands in for anything
-# else, so such a read fails by name. With tolerate-outside=1 the step then
-# succeeds, records the missing paths in /res/<unit>.status and leaves
-# a marker in its output directory; dependents pass the marker on without
-# compiling. The module adds the packages that own those paths to this
-# package's inputs and builds again (settle in main.dang).
+# else, so such a read fails by name. The root package is mounted without
+# the directories of the others, which its own holds: a file there is
+# outside it as well. With tolerate-outside=1 the step then succeeds,
+# records the missing paths in /res/<unit>.status and leaves a marker in its
+# output directory; dependents pass the marker on without compiling. The
+# module adds the packages that own those paths to this package's inputs and
+# builds again (settle in main.dang).
 #
 # With listed=1 the package is mounted as its manifest lists its files
 # (package.include). The list is the published crate's, and may leave out a
@@ -58,11 +60,12 @@ bash "$script" 2> /tmp/unit.err
 code=$?
 if [ $code != 0 ] && [ "$tolerate" = 1 ]; then
   # Files the compiler could not read or find: paths inside the workspace
-  # but outside this package. If it named none, symlinks of the package
-  # that lead nowhere are the candidates.
+  # that this unit was not given. The module knows whose they are. If the
+  # compiler named none, symlinks of the package that lead nowhere are the
+  # candidates.
   outside() {
     sort -u | while IFS= read -r abs; do
-      case "$abs" in "$own"/*) continue;; /src/*) ;; *) continue;; esac
+      case "$abs" in /src/*) ;; *) continue;; esac
       [ -e "$abs" ] && continue
       printf '%s\t%s\n' "${own#/src}" "${abs#/src/}"
     done
