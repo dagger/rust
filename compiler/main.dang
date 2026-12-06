@@ -47,12 +47,22 @@ type Compiler {
   }
 
   # Mount packages a unit reads from besides its own (extras), from a tree.
-  # The root package goes first so that the others sit on top of it.
-  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!): Container! {
-    let rooted = if (extras.contains(".")) { from.withMountedDirectory("/src", rootPackage(tree, members)) } else { from }
+  # The root package goes first so that the others sit on top of it, and
+  # under them all what the unit reads of the workspace whatever its package
+  # (beneath).
+  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null): Container! {
+    let root = if (extras.contains(".")) { rootPackage(tree, members) } else { null }
+    let ground = if (root == null) { beneath } else if (beneath == null) { root } else { root!.withDirectory("/", beneath!) }
+    let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!) }
     extras.reduce(rooted) { mounted, dir =>
       if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir)) }
     }
+  }
+
+  # Clippy reads its configuration from a package's directory or the nearest
+  # one above it: a workspace's clippy.toml governs every member.
+  let lintConfiguration(source: Directory!): Directory! {
+    source.filter(include: ["**/clippy.toml", "**/.clippy.toml"])
   }
 
   let outputFile(outs: Map[Directory!]!, at: String!, name: String!, path: String!): CompilerInput! {
@@ -75,7 +85,7 @@ type Compiler {
   }
 
   let withSources(from: Container!, u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!): Container! {
-    let widened = withExtras(from, source, members, extras)
+    let widened = withExtras(from, source, members, extras, if (u.clippy and !u.external) { lintConfiguration(source) } else { null })
     if (u.external) { widened } else { widened.withMountedDirectory(u.dir, packageSources(source, u, members)) }
   }
 
