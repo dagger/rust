@@ -234,6 +234,59 @@ class BuildScriptInputs(unittest.TestCase):
             self.assertEqual(kept(root / "seen"), ["dep", "own"])
             self.assertEqual(kept(root / "stubbed"), ["dep"])
 
+    def test_the_workspace_passes_start_from_the_registry_pass(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target, records, boot, workspace = root / "t", root / "records", root / "boot", root / "src"
+            for directory in (records, boot, workspace):
+                directory.mkdir()
+            messages = []
+
+            def recorded(name, directory, real, script=False):
+                unit = target / "debug/build" / name / "0123456789abcdef"
+                (unit / "out").mkdir(parents=True)
+                (unit / "fingerprint").mkdir()
+                base = records / (name + ".sh")
+                base.touch()
+                crate = "build_script_build" if script else name
+                base.with_suffix(".sh.args").write_bytes(
+                    f"rustc\0/src\0rustc\0--crate-name\0{crate}\0--out-dir\0{unit / 'out'}\0".encode())
+                base.with_suffix(".sh.env").write_bytes(f"CARGO_MANIFEST_DIR={directory}\0".encode())
+                if real:
+                    base.with_suffix(".sh.real").touch()
+                if script:
+                    messages.append(dict(reason="compiler-artifact", package_id=name,
+                                         manifest_path=str(directory / "Cargo.toml"),
+                                         filenames=[str(unit / "out/build_script_build")],
+                                         target={"kind": ["custom-build"]}))
+                return unit
+
+            script = recorded("dep-script", Path("/registry/dep"), real=True, script=True)
+            library = recorded("dep", Path("/registry/dep"), real=False)
+            own = recorded("own", workspace, real=False)
+            ran = target / "debug/build/own/run0123456789abc"
+            (ran / "out").mkdir(parents=True)
+            messages.append(dict(reason="build-script-executed", package_id=f"path+file://{workspace}#own@0.1.0",
+                                 out_dir=str(ran / "out")))
+            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
+            for marker in ("cargo-complete", "registry-only"):
+                (records / marker).touch()
+            with patch.object(script_cache, "SOURCE", workspace):
+                script_cache.carry(records, target, boot)
+                # The third-party units stay, built or only recorded: Cargo
+                # finds them done. What was recorded of the workspace over
+                # stubs is gone, so the next pass records it as it is.
+                self.assertTrue((script / "fingerprint").is_dir() and (library / "fingerprint").is_dir())
+                self.assertFalse(own.exists() or ran.exists())
+                self.assertEqual(sorted(path.name for path in records.iterdir()),
+                                 ["dep-script.sh", "dep-script.sh.args", "dep-script.sh.env", "dep-script.sh.real",
+                                  "dep.sh", "dep.sh.args", "dep.sh.env"])
+                # Nothing reads a build script's executable from an archive.
+                self.assertEqual((boot / "archived").read_text(), "")
+                # A pass that did not finish gives nothing to start from.
+                script_cache.carry(records, target, boot)
+                self.assertEqual(list(target.iterdir()) + list(records.iterdir()), [])
+
     def test_the_registry_pass_archives_what_compilers_read_of_its_outputs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -286,16 +339,12 @@ class BuildScriptInputs(unittest.TestCase):
                 member = str(run / "out/libnative.a").lstrip("/")
                 self.assertEqual(tar.extractfile(member).read(), b"native archive")
 
-            # A pass that starts from those units reads them from the
+            # A pass that starts from this one reads those units from the
             # archives, as long as it leaves them as they were.
-            script_cache.index(records, root / "index", target)
-            previous = root / "previous"
-            target.rename(previous)
-            (root / "received").mkdir()
-            script_cache.restore(root / "index", root / "received", previous, target, boot)
+            script_cache.carry(records, target, boot)
             start = root / "pass-start"
             start.touch()
-            commands = [Command.read(path) for path in sorted((root / "received").glob("*.args"))]
+            commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
             archived = lambda: prebuilt_outputs(commands, start, target, boot)
             self.assertEqual(archived(), {str(run / "out"): names[1], str(library / "out"): names[0]})
             # Cargo ran the script again in this pass: its output is this
