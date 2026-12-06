@@ -10,11 +10,17 @@ For each way of touching it, the build's trace is read and the steps that
 ran are compared with what that change should reach: the dependency layer,
 the plan layer, and one compile per crate. A step that runs without need
 fails the test as surely as one that should have run and did not.
+
+Cargo is the reference for what no list foresees. After each change real
+Cargo builds the same tree, and whatever the module compiled or ran that
+Cargo did not must be one of the differences named in beyond_cargo, each
+with its reason. Work inside a planning step counts like any other.
 """
 import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -42,6 +48,60 @@ EVERY = {"a", "b", "c", "app"}
 # test before, identical ones would be cache hits, and nothing would run.
 RUN = os.urandom(6).hex()
 calls = [0]
+
+
+def cargo_work(project, command):
+    """What Cargo does again for the tree as it is: the targets it compiles
+    and the build scripts it runs. The first call builds everything."""
+    result = subprocess.run(
+        ["cargo", command, "--locked", "--message-format=json", "-v"], cwd=project, capture_output=True, text=True,
+        timeout=1800, env={**os.environ, "CARGO_TARGET_DIR": str(args.output / "cargo" / command), "CARGO_INCREMENTAL": "0"})
+    assert result.returncode == 0, result.stderr[-3000:]
+    work = set()
+    for line in result.stdout.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        if message.get("reason") != "compiler-artifact" or message["fresh"]:
+            continue
+        if "custom-build" in message["target"]["kind"]:
+            identity = message["package_id"]
+            tail = identity.rsplit("#", 1)[-1]
+            name = tail.split("@")[0] if "@" in tail else identity.rsplit("#", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+            work.add(f"compile:{name}:script".replace("-", "_"))
+        else:
+            work.add("compile:" + message["target"]["name"].replace("-", "_"))
+    for name in re.findall(r"Running `[^`]*/build/([^/`]+)/[0-9a-f]{16}/[^`]*build_script_[^/`\s]*`", result.stderr):
+        work.add("run:" + name.replace("-", "_"))
+    return work
+
+
+def changed_paths(project):
+    status = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
+                            check=True, capture_output=True, text=True).stdout
+    return [line[3:] for line in status.splitlines()]
+
+
+def beyond_cargo(what, ran, cargo, changed):
+    """The work the module did that Cargo did not, each with the reason it is
+    accepted. Any other difference fails: it is work nobody decided on."""
+    done = {("compile:" + name, "graph") for name in ran["compiled"]}
+    done |= {("compile:" + item.split(":", 1)[1], item.split(":", 1)[0]) for item in ran["plan_compiled"]}
+    done |= {("run:" + item.split(":", 1)[1], item.split(":", 1)[0]) for item in ran["plan_ran"]}
+    accepted = []
+    for item, origin in sorted((item.replace("-", "_"), origin) for item, origin in done):
+        if item in cargo:
+            continue
+        package = item.split(":")[1]
+        if origin == "graph" and any(path.startswith(package + "/") for path in changed):
+            reason = "a package's whole directory is its compiler's input"
+        elif origin == "workspace" and "plan" in ran["layers"]:
+            reason = "a planning pass builds and runs the workspace's own build scripts again"
+        elif origin == "registry" and "deps" in ran["layers"]:
+            reason = "the dependency layer is keyed by the manifests and the names of the Rust files"
+        else:
+            raise AssertionError((what, "the module did work Cargo does not", item, origin,
+                                  "Cargo did", sorted(cargo), "changed", changed))
+        accepted.append(f"{item} ({reason})")
+    return accepted
 
 
 def trace(project, check, packages=()):
@@ -114,16 +174,26 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
         ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
         ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b"}),
+        # The cases a commit that adds a test or a data file brings.
+        ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), {"plan"}, {"b"}),
+        ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), {"plan"}, set()),
         ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
         ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"deps", "plan"}, {"c"}),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
         ("a file under target/", lambda: write("target/note.txt", "x\n"), set(), set()),
     ]
-    trace(project, "build")
+    first = trace(project, "build")
+    everything = cargo_work(project, "build")
+    # Both sides must be seen at work once, or the comparison below would
+    # pass for the wrong reason: the build script of a third-party crate
+    # (num-traits) runs inside planning, and Cargo runs it too.
+    assert any(item.startswith("registry:") for item in first["plan_ran"]), ("planning reported no work", first)
+    assert "run:num_traits" in everything and "compile:app" in everything, ("Cargo's work was not read", sorted(everything))
     rows = []
     for what, change, layers, compiled in BUILD:
         change()
         ran = trace(project, "build")
+        extra = beyond_cargo(what, ran, cargo_work(project, "build"), changed_paths(project))
         again = trace(project, "build")
         git("checkout", "--quiet", ".")
         git("clean", "--quiet", "-fd", "--exclude=dagger.toml", "--exclude=target")
@@ -132,7 +202,12 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
             (what, "ran", ran, "expected", {"layers": layers, "compiled": compiled})
         assert not again["layers"] and not again["compiled"], (what, "the same build ran steps again", again)
         rows.append((what, layers, compiled))
+        # Cargo goes by modification times: bring its target up to date with
+        # the restored tree, so the next change is the only one it sees.
+        cargo_work(project, "build")
         print(f"PASS build  {what:42} layers {sorted(layers) or '-'}  crates {sorted(compiled) or '-'}", flush=True)
+        for difference in extra:
+            print(f"     beyond Cargo: {difference}", flush=True)
         (project / "dagger.toml").write_text("\n".join(["[modules.rust]", f"source = {json.dumps(str(module))}",
                                                          "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}"]) + "\n")
 
@@ -216,6 +291,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     checks = ("check", "clippy", "fmt")
     for kind in checks:
         trace(project, kind)
+        if kind == "check":
+            cargo_work(project, kind)
         for what, path, layers, compiled in edits:
             file = project / path if path else None
             original = file.read_bytes() if file and file.exists() else None
@@ -223,6 +300,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes((original or b"") + b"\n// impact probe\n")
             ran = trace(project, kind)
+            extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project)) if kind == "check" else []
             if kind == "fmt":
                 expected = {"fmt"} if file and not path.startswith("target/") else set()
                 assert ran["layers"] == expected, (kind, what, ran, expected)
@@ -233,6 +311,10 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                     file.unlink()
                 else:
                     file.write_bytes(original)
+            if kind == "check":
+                cargo_work(project, kind)
             print(f"PASS {kind:6} {what}", flush=True)
+            for difference in extra:
+                print(f"     beyond Cargo: {difference}", flush=True)
 
 print("All cache impact checks passed", flush=True)
