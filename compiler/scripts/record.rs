@@ -99,9 +99,14 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
     }
     let out = out.unwrap();
     // A unit that a step built from this very command is given to Cargo as
-    // built: what a build script of the workspace is compiled from.
+    // built: what a build script of the workspace is compiled from. The
+    // helper lists them, each with the checksum of its command.
     let built = Path::new("/built").join(OsStr::from_bytes(&stem));
-    let given = fs::read(with_suffix(&built, ".sum")).is_ok_and(|sum| sum == checksum(&file).as_bytes());
+    let given = fs::read("/built/sums").is_ok_and(|sums| {
+        sums.split(|b| *b == b'\n')
+            .filter_map(|line| line.strip_prefix(&stem[..])?.strip_prefix(b" "))
+            .any(|sum| sum == checksum(&file).as_bytes())
+    });
     // Only what such a script still lacks is compiled during planning, in
     // the passes that see the workspace.
     if !given && fs::read("/boot/required").is_ok_and(|list| list.split(|b| *b == b'\n').any(|line| line == out.as_os_str().as_bytes())) {

@@ -387,6 +387,9 @@ func (m *Replay) Waves(
 	answers, archives := dag.Directory(), dag.Directory()
 	unpacked := map[string]*dagger.Directory{}
 	built := map[string]*result{}
+	// The units given to a pass as built, each with the checksum of the
+	// command it was built from.
+	var given []string
 	pass := planner
 	for range maxWaves {
 		pass = pass.WithMountedDirectory("/answers", answers).WithExec(command, bare)
@@ -460,9 +463,14 @@ func (m *Replay) Waves(
 			if err != nil {
 				return nil, err
 			}
-			pass = pass.
-				WithMountedDirectory("/built/"+g.Name, r.dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true}).
-				WithNewFile("/built/"+g.Name+".sum", g.Recorded)
+			pass = pass.WithMountedDirectory("/built/"+g.Name, r.dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true})
+			given = append(given, g.Name+" "+g.Recorded+"\n")
+		}
+		if len(p.Serve) > 0 {
+			// One file names them all: a file for each would be a layer for
+			// each on the planner, which the engine flattens once they are
+			// too many, copying all of it.
+			pass = pass.WithNewFile("/built/sums", strings.Join(given, ""))
 		}
 	}
 	return nil, errors.New("planning did not settle: a pass kept asking for build scripts")
