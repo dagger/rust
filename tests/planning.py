@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
+import plan
 from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, prebuilt_outputs
 from plan_inputs import needs_source
 import script_cache
@@ -96,6 +97,22 @@ class DetachedUnits(unittest.TestCase):
             before = (records / "detached.json").read_bytes()
             self.plan(records, workspace_command="rustc app --cfg edited")
             self.assertEqual((records / "detached.json").read_bytes(), before)
+
+
+class LauncherVariables(unittest.TestCase):
+    def test_the_dependency_sources_are_searched_once_for_every_plan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home, boot = Path(temp) / "cargo", Path(temp) / "boot"
+            crates = home / "registry/src/index.crates.io-0"
+            for name, text in (("reader", 'option_env!("CLIPPY_ARGS")'), ("plain", "fn main() {}")):
+                (crates / name / "src").mkdir(parents=True)
+                (crates / name / "src/lib.rs").write_text(text)
+            boot.mkdir()
+            with patch.object(plan, "CARGO_HOME", home):
+                plan.find_launcher_readers(boot)
+            # A plan reads the note: it does not search the sources again.
+            with patch.object(plan.subprocess, "run", side_effect=AssertionError("searched again")):
+                self.assertEqual(plan.launcher_readers(boot), [crates / "reader/src/lib.rs"])
 
 
 class CacheTrace(unittest.TestCase):
