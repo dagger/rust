@@ -191,6 +191,10 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # A build script compiled from a source of its package as well: over
     # stubs it does not compile, and it is planned with that package's
     # sources, which leaves the plan as it is through edits to the others.
+    # It is compiled from a third-party crate too, one with a build script
+    # of its own: that crate is built in a step before Cargo plans over the
+    # workspace, and the plan holds the same step.
+    append("d/Cargo.toml", '[build-dependencies]\nnum-traits = "0.2"\n')
     write("d/src/schema.rs", "pub const FIELDS: usize = 2;\n")
     write("d/src/lib.rs", f"// run {RUN}\npub mod schema;\npub fn value() -> usize {{\n    schema::FIELDS\n}}\n")
     write("d/build.rs", f'// run {RUN}\nmod schema {{\n    include!("src/schema.rs");\n}}\nfn main() {{\n'
@@ -242,6 +246,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # dependency layer changes, no command may ask for such a unit again,
     # cached or not.
     assert "num_traits" in first["visited"], ("the first build did not visit the third-party unit", first)
+    assert not first["repeated"], ("a unit was compiled twice in one build", sorted(first["repeated"]))
 
     def unvisited(what, ran):
         assert "deps" in ran["layers"] or "num_traits" not in ran["visited"], \
