@@ -142,6 +142,15 @@ fn reads_the_note() {
     assert_eq!(smoke_lib::LINKED.trim(), "note");
 }
 ''')
+        # A test may read any file of the workspace when it runs, and
+        # nothing declares it: this one reads another package's manifest.
+        write("lib/tests/workspace.rs", '''#[test]
+fn reads_another_package_when_it_runs() {
+    let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(package.join("../app/Cargo.toml")).unwrap();
+    assert!(manifest.contains("smoke-app"));
+}
+''')
         write("macro/Cargo.toml", '[package]\nname = "smoke-macro"\nversion = "0.1.0"\nedition = "2021"\n[lib]\nproc-macro = true\n')
         write("macro/src/lib.rs", '''use proc_macro::TokenStream;
 #[proc_macro]
