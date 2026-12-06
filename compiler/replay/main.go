@@ -131,6 +131,10 @@ type detachedPlan struct {
 // init process, and a build of many units would pay for both in each one.
 var bare = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: true}
 
+// readsDir is where a unit finds the files it reads of other units; unit.sh
+// links each from the path Cargo's command names.
+const readsDir = "/reads"
+
 // concurrency is how many unit execs run at once, as gobuild measured it for
 // package compiles: 12, or one and a half times the CPUs if that's fewer.
 func concurrency() int {
@@ -546,7 +550,15 @@ func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 				}
 				ctr = ctr.WithMountedDirectory(src, dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true})
 			}
+			// The files a unit reads of other units are mounted together,
+			// read-only, in one directory: one mount and one request, however
+			// many crates it depends on. Cargo's command names each file at
+			// its own path, where unit.sh puts a link. A marker, and a file
+			// whose name another already has there, are mounted in place.
 			mounted := map[string]bool{}
+			named := map[string]bool{}
+			var together []*dagger.File
+			var links []string
 			for _, a := range reads(u) {
 				dr, _ := resultOf(a.Output)
 				at, name := a.Path, a.Name
@@ -562,7 +574,16 @@ func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 					r.err = fmt.Errorf("%s: %s did not publish %s", id, a.Output, name)
 					return
 				}
-				ctr = ctr.WithMountedFile(at, f)
+				if dr.outside || named[name] {
+					ctr = ctr.WithMountedFile(at, f, core.ContainerWithMountedFileOpts{ReadOnly: true})
+					continue
+				}
+				named[name] = true
+				together = append(together, f)
+				links = append(links, at+"\t"+name+"\n")
+			}
+			if len(together) > 0 {
+				ctr = ctr.WithMountedFiles(readsDir, together).WithNewFile(dest+".reads", strings.Join(links, ""))
 			}
 			tolerate := "0"
 			if w.tolerate {
