@@ -37,6 +37,8 @@ type ReplayBuild struct {
 	// The compiler's rendered diagnostics for each of the workspace's
 	// units, as <unit>.log.
 	Logs *dagger.Directory
+	// Each test target's container, ready to run, in the request's order.
+	Runners []*dagger.Container
 }
 
 // ReplayDetached is what Detached leaves: the results of the third-party
@@ -110,8 +112,23 @@ type job struct {
 	Unit unit `json:"unit"`
 }
 
+// target is a test binary or a doctest: what its container mounts to run.
+type target struct {
+	// Script is the target's recorded command in the plan, and Path where
+	// its container reads it.
+	Script string `json:"script"`
+	Path   string `json:"path"`
+	// View is the plan's archive of the target's generated inputs, if any.
+	View string `json:"view"`
+	// Reads are the files of the build's units the target reads.
+	Reads []artifact `json:"reads"`
+	// Prebuilt are the output directories of the registry pass it reads.
+	Prebuilt []string `json:"prebuilt"`
+}
+
 type request struct {
 	Jobs     []job            `json:"jobs"`
+	Tests    []target         `json:"tests"`
 	Crates   []crate          `json:"crates"`
 	Prebuilt []prebuiltOutput `json:"prebuilt"`
 	Tolerate bool             `json:"tolerate"`
@@ -336,7 +353,9 @@ func (m *Replay) Detached(
 
 // Schedule runs the units of request, each in the container of bases at its
 // index, with its command and generated inputs read from planner, and
-// returns their outputs in the same order.
+// returns their outputs in the same order. It gives each test target of
+// request its container, in runners at its index, with what the target
+// reads of those outputs.
 func (m *Replay) Schedule(
 	ctx context.Context,
 	// The container Cargo planned in, which holds each unit's recorded
@@ -350,7 +369,11 @@ func (m *Replay) Schedule(
 	// request then leaves out.
 	// +optional
 	detached *ReplayDetached,
-	// The units and what they read, as JSON.
+	// Each test target's toolchain with its sources mounted, in request's
+	// order.
+	// +optional
+	runners []*dagger.Container,
+	// The units, the test targets and what they read, as JSON.
 	request string,
 ) (*ReplayBuild, error) {
 	var req requestBody
@@ -359,6 +382,9 @@ func (m *Replay) Schedule(
 	}
 	if len(req.Jobs) != len(bases) {
 		return nil, fmt.Errorf("%d units for %d containers", len(req.Jobs), len(bases))
+	}
+	if len(req.Tests) != len(runners) {
+		return nil, fmt.Errorf("%d test targets for %d containers", len(req.Tests), len(runners))
 	}
 	if len(req.Crates) != len(sources.Directories) {
 		return nil, fmt.Errorf("%d crates for %d sources", len(req.Crates), len(sources.Directories))
@@ -379,14 +405,14 @@ func (m *Replay) Schedule(
 	for i, j := range req.Jobs {
 		units[i] = j.Unit
 	}
-	// A detached unit is a result already: only the files read from it are
-	// needed, each under the path it was published at.
+	// A detached unit is a result already: the files the plan's units read
+	// from it are there, each under the path it was published at.
 	built := map[string]*result{}
 	marks := dag.Directory()
 	if detached != nil {
 		marks = detached.Marks
-		for _, out := range detached.Outputs {
-			built[out] = &result{files: map[string]*dagger.File{}}
+		for i, out := range detached.Outputs {
+			built[out] = &result{dir: detached.Directories[i], files: map[string]*dagger.File{}}
 		}
 		for i, at := range detached.Paths {
 			built[path.Dir(at)].files[path.Base(at)] = detached.Files[i]
@@ -400,11 +426,21 @@ func (m *Replay) Schedule(
 		tolerate: req.Tolerate,
 		built:    built,
 	}
+	for _, t := range req.Tests {
+		w.reads = append(w.reads, t.Reads...)
+	}
 	results, err := w.run(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := &ReplayBuild{Directories: make([]*dagger.Directory, len(units)), Logs: dag.Directory()}
+	for out, r := range built {
+		results[out] = r
+	}
+	prepared, err := prepare(ctx, planner, runners, req.Tests, unpacked, results)
+	if err != nil {
+		return nil, err
+	}
+	out := &ReplayBuild{Directories: make([]*dagger.Directory, len(units)), Logs: dag.Directory(), Runners: prepared}
 	statuses := make([]*dagger.File, len(units))
 	for i, u := range units {
 		r := results[u.Out]
@@ -655,6 +691,102 @@ func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 		return nil, errors.New(shortest(failures))
 	}
 	return results, nil
+}
+
+// prepare gives each test target its container: its base with its command,
+// its generated inputs and what it reads of the build mounted, the build's
+// files read-only. Each file is keyed by its content, so a target whose
+// inputs came out unchanged has run already.
+func prepare(
+	ctx context.Context,
+	planner *dagger.Container,
+	bases []*dagger.Container,
+	tests []target,
+	unpacked map[string]*dagger.Directory,
+	results map[string]*result,
+) ([]*dagger.Container, error) {
+	// The commands and archives live in a few directories of the plan,
+	// each resolved once.
+	held := map[string]*dagger.Directory{}
+	for _, t := range tests {
+		for _, at := range []string{t.Script, t.View} {
+			if dir := path.Dir(at); at != "" && held[dir] == nil {
+				synced, err := planner.Directory(dir).Sync(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("test inputs: %w", err)
+				}
+				held[dir] = synced
+			}
+		}
+	}
+	planned := func(at string) (*dagger.File, error) {
+		return held[path.Dir(at)].File(path.Base(at)).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+	}
+	prepared := make([]*dagger.Container, len(tests))
+	errs := make([]error, len(tests))
+	var wg sync.WaitGroup
+	for i, t := range tests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctr := bases[i]
+			// A unit that read outside its inputs leaves the round to be
+			// built again: its targets are not run from this one.
+			for _, a := range t.Reads {
+				if r := results[a.Output]; r == nil {
+					errs[i] = fmt.Errorf("%s reads %s, which the plan does not build", t.Script, a.Output)
+					return
+				} else if r.outside {
+					prepared[i] = ctr
+					return
+				}
+			}
+			script, err := planned(t.Script)
+			if err != nil {
+				errs[i] = fmt.Errorf("%s: %w", t.Script, err)
+				return
+			}
+			ctr = ctr.WithMountedFile(t.Path, script)
+			if t.View != "" {
+				view, err := planned(t.View)
+				if err != nil {
+					errs[i] = fmt.Errorf("%s: %w", t.Script, err)
+					return
+				}
+				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+			}
+			for _, at := range t.Prebuilt {
+				dir := unpacked[at]
+				if dir == nil {
+					errs[i] = fmt.Errorf("%s: no archive for %s", t.Script, at)
+					return
+				}
+				ctr = ctr.WithMountedDirectory(at, dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true})
+			}
+			mounted := map[string]bool{}
+			for _, a := range t.Reads {
+				if mounted[a.Path] {
+					continue
+				}
+				mounted[a.Path] = true
+				r := results[a.Output]
+				f := r.files[a.Name]
+				if f == nil {
+					// A file no unit reads: a test binary, or a library a
+					// test loads when it runs.
+					f, err = r.dir.File(a.Name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+					if err != nil {
+						errs[i] = fmt.Errorf("%s: %w", t.Script, err)
+						return
+					}
+				}
+				ctr = ctr.WithMountedFile(a.Path, f, core.ContainerWithMountedFileOpts{ReadOnly: true})
+			}
+			prepared[i] = ctr
+		}()
+	}
+	wg.Wait()
+	return prepared, errors.Join(errs...)
 }
 
 type requestBody = request

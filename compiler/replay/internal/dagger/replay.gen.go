@@ -142,11 +142,16 @@ type ReplayScheduleOpts struct {
 	// What Detached returned for the plan's detached units, which the
 	// request then leaves out.
 	Detached *ReplayDetached
+	// Each test target's toolchain with its sources mounted, in request's
+	// order.
+	Runners []*Container
 }
 
 // Schedule runs the units of request, each in the container of bases at its
 // index, with its command and generated inputs read from planner, and
-// returns their outputs in the same order.
+// returns their outputs in the same order. It gives each test target of
+// request its container, in runners at its index, with what the target
+// reads of those outputs.
 func (r *Replay) Schedule(planner *Container, bases []*Container, sources *ReplaySources, request string, opts ...ReplayScheduleOpts) *ReplayBuild {
 	assertNotNil("planner", planner)
 	assertNotNil("sources", sources)
@@ -155,6 +160,10 @@ func (r *Replay) Schedule(planner *Container, bases []*Container, sources *Repla
 		// `detached` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Detached) {
 			q = q.Arg("detached", opts[i].Detached)
+		}
+		// `runners` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Runners) {
+			q = q.Arg("runners", opts[i].Runners)
 		}
 	}
 	q = q.Arg("planner", planner)
@@ -324,6 +333,38 @@ func (r *ReplayBuild) Marks() *Directory {
 	q := r.query.Select("marks")
 
 	return new(Directory).WithGraphQLQuery(q)
+}
+
+// Each test target's container, ready to run, in the request's order.
+func (r *ReplayBuild) Runners(ctx context.Context) ([]Container, error) {
+	q := r.query.Select("runners")
+
+	q = q.Select("id")
+
+	type runners struct {
+		Id ID
+	}
+
+	convert := func(fields []runners) []Container {
+		out := []Container{}
+
+		for i := range fields {
+			val := *loaded[*Container](q, fields[i].Id)
+			out = append(out, val)
+		}
+
+		return out
+	}
+	var response []runners
+
+	q = q.Bind(&response)
+
+	err := q.Execute(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return convert(response), nil
 }
 
 // ReplayDetached is what Detached leaves: the results of the third-party

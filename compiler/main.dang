@@ -77,25 +77,6 @@ type Compiler {
     if (u.external or (manifest + lint).isEmpty) { null } else { source.filter(include: manifest + lint) }
   }
 
-  let outputFile(outs: Map[Directory!]!, at: String!, name: String!, path: String!): CompilerInput! {
-    CompilerInput(directory: outs.get(at)!, name: name, path: path, deferred: at + "/.outside")
-  }
-
-  let compileInputs(u: RustUnit!, outs: Map[Directory!]!): [CompilerInput!]! {
-    (u.inputs + u.helpers).map { input => outputFile(outs, input.output, input.name, input.path) }
-  }
-
-  # Planning contributes files, never the parent container of an action.
-  let actionBase(script: String!, view: String!, path: String!, clippy: Boolean! = false): Container! {
-    let base = if (clippy) { clippyToolchain! } else { toolchain }
-    let command = base.withMountedFile(path, built.file(script).sync(keyByContent: true))
-    if (view == "") {
-      command
-    } else {
-      command.withMountedFile("/view/inputs.tar", built.file(view).sync(keyByContent: true))
-    }
-  }
-
   let withSources(
     from: Container!,
     u: RustUnit!,
@@ -121,6 +102,27 @@ type Compiler {
 
   # Building units
 
+  # The test binaries and doctests of the selected packages.
+  let testUnits(plan: RustPlan!, packages: [String!]!): [RustUnit!]! {
+    requiredUnits(plan, packages).filter { u =>
+      (packages.isEmpty or packages.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+    }
+  }
+
+  # What a test target's container mounts to run: a test binary with the
+  # libraries it loads and the binaries it starts; a doctest, compiled where
+  # it runs, with what a compile reads.
+  let testMounts(u: RustUnit!): {{script: String!, path: String!, view: String!, reads: [ArtifactInput!]!, prebuilt: [String!]!}}! {
+    let path = "/rec/" + unitID(u) + ".sh"
+    let none: [String!]! = []
+    if (u.kind == "doctest") {
+      {{script: u.script, path: path, view: u.view, reads: u.inputs + u.helpers, prebuilt: u.prebuilt}}
+    } else {
+      let binary = ArtifactInput(output: u.out, path: u.out + "/" + u.executable, name: u.executable)
+      {{script: u.runner, path: path, view: u.runtimeView, reads: [binary] + u.runtime + u.helpers, prebuilt: none}}
+    }
+  }
+
   # Visit dependents first to find the selected packages' transitive inputs.
   # Return those units in Cargo's dependency-first order for execution.
   let requiredUnits(plan: RustPlan!, packages: [String!]!): [RustUnit!]! {
@@ -138,36 +140,6 @@ type Compiler {
       }
       required
     }
-  }
-
-  let testTarget(
-    u: RustUnit!,
-    source: Directory!,
-    members: [String!]!,
-    extras: [String!]!,
-    outs: Map[Directory!]!,
-    prebuilt: Map[Directory!]!,
-    inherit: [String!]!,
-  ): TestTarget! {
-    let script = if (u.kind == "doctest") { u.script } else { u.runner }
-    let view = if (u.kind == "doctest") { u.view } else { u.runtimeView }
-    let path = "/rec/" + unitID(u) + ".sh"
-    let runner = withSources(actionBase(script, view, path), u, source, members, extras, inherit)
-    let prepared = if (u.kind == "doctest") {
-      # A doctest is compiled where it runs: it reads what a compile reads.
-      u.prebuilt.reduce(mountInputs(runner, compileInputs(u, outs))) { mounted, at =>
-        mounted.withMountedDirectory(at, prebuilt.get(at)!, readOnly: true)
-      }
-    } else {
-      let binary = outputFile(outs, u.out, u.executable, u.out + "/" + u.executable)
-      let files = (u.runtime + u.helpers).map { input => outputFile(outs, input.output, input.name, input.path) }
-      mountInputs(runner, [binary] + files)
-    }
-    let reads = if (u.kind == "doctest") { u.deps } else {
-      ([u.out] + (u.runtime + u.helpers).map { input => input.output }).uniq
-    }
-    TestTarget(package: u.package, id: unitID(u), runner: prepared,
-      command: ["bash", "/w/run.sh", u.package, path, u.runtimeTmp] + reads)
   }
 
   # What units read that neither they nor the workspace made. One cached
@@ -197,12 +169,15 @@ type Compiler {
   # One round of building: the helper's results, the units it scheduled in
   # their order, the detached units' results (null when they were scheduled
   # with the rest), and the reads outside each package the round was given.
+  # The same call gives each of targets, the test targets to run, its
+  # container.
   let buildUnits(
     plan: RustPlan!,
     source: Directory!,
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
+    targets: [RustUnit!]!,
   ): {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}! {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
@@ -216,13 +191,17 @@ type Compiler {
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
       withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
     }
+    let runners = targets.map { u =>
+      withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
+    }
     let request = JSON.encode({{
       jobs: scheduled.map { u => {{unit: u}} },
+      tests: targets.map { u => testMounts(u) },
       crates: plan.crates,
       prebuilt: plan.prebuilt,
       tolerate: tolerate,
     }}) :: String!
-    let build = replay.schedule(planner: built, bases: bases, sources: sourcesOf(plan), detached: detached, request: request)
+    let build = replay.schedule(planner: built, bases: bases, sources: sourcesOf(plan), detached: detached, runners: runners, request: request)
     {{build: build, scheduled: scheduled, detached: detached, extras: extras}}
   }
 
@@ -245,21 +224,6 @@ type Compiler {
       }
     }
     outs
-  }
-
-  # The prebuilt outputs the selected doctests read, by path: a doctest is
-  # compiled where it runs.
-  let prebuiltFor(plan: RustPlan!, targets: [RustUnit!]!): Map[Directory!]! {
-    let prebuilt: Map[Directory!]! = [:]
-    if (targets.any { u => u.kind == "doctest" and !u.prebuilt.isEmpty }) {
-      let unpacked = sourcesOf(plan).prebuilt.{{id}}
-      let at = 0
-      plan.prebuilt.each { output =>
-        prebuilt = prebuilt.with(output.path, replayDirectory(unpacked[at]!.id))
-        at += 1
-      }
-    }
-    prebuilt
   }
 
   # Reads outside a unit's package
@@ -334,8 +298,9 @@ type Compiler {
     extras: Map[[String!]!]!,
     tolerate: Boolean!,
     only: [String!]!,
+    targets: [RustUnit!]!,
   ): {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}! {
-    let result = buildUnits(plan, source, extras, tolerate, only)
+    let result = buildUnits(plan, source, extras, tolerate, only, targets)
     let found = if (tolerate) { result.build.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
     if (found.length == 0) {
       result
@@ -355,7 +320,7 @@ type Compiler {
           }
         }
       }
-      settledUnits(plan, source, next, grew, only)
+      settledUnits(plan, source, next, grew, only, targets)
     }
   }
 
@@ -363,13 +328,17 @@ type Compiler {
 
   # An action built per unit: the plan and the settled round's results. The
   # helper has run every unit by then; the report of the workspace's
-  # diagnostics is read from what it left.
+  # diagnostics is read from what it left. With tests, the round also
+  # prepares the selected packages' test targets.
   let unitsOf(
     only: [String!]! = [],
+    tests: Boolean! = false,
   ): {{plan: RustPlan!, result: {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
     let links = exec(toolchain.withMountedDirectory("/src", source), ["bash", "/w/links.sh"]).stdout
-    let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only)
+    let none: [RustUnit!]! = []
+    let targets = if (tests) { testUnits(plan, only) } else { none }
+    let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only, targets)
     if (denyWarnings) {
       let warnings = result.build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
       if (!warnings.isEmpty) {
@@ -405,20 +374,22 @@ type Compiler {
   }
 
   let testSet(packages: [String!]!): PreparedTests! {
-    let units = unitsOf(packages)
-    let result = units.result
-    result.build.marks.sync
-    let members = memberDirs(units.plan)
-    let noExtras: [String!]! = []
-    let selected = requiredUnits(units.plan, packages).filter { u =>
-      (packages.isEmpty or packages.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+    let units = unitsOf(packages, true)
+    units.result.build.marks.sync
+    # The helper's containers are selected by ID in one query, in the order
+    # the targets were given.
+    let runners = units.result.build.runners.{{id}}
+    let at = 0
+    let targets: [TestTarget!]! = []
+    testUnits(units.plan, packages).each { u =>
+      let reads = if (u.kind == "doctest") { u.deps } else {
+        ([u.out] + (u.runtime + u.helpers).map { input => input.output }).uniq
+      }
+      targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id),
+        command: ["bash", "/w/run.sh", u.package, "/rec/" + unitID(u) + ".sh", u.runtimeTmp] + reads)]
+      at += 1
     }
-    let outs = outputs(result)
-    let prebuilt = prebuiltFor(units.plan, selected)
-    let inherit = inheriting(source)
-    PreparedTests(targets: selected.map { u =>
-      testTarget(u, source, members, result.extras.get(packageDir(u)) ?? noExtras, outs, prebuilt, inherit)
-    })
+    PreparedTests(targets: targets)
   }
 
   pub prepareTests(packages: [String!]!): PreparedTests! {
