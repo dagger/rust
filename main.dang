@@ -108,16 +108,26 @@ type Rust {
       "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
       checksum: "sha256:a1a83af8cbd854af887b72ad196b1f4af58387815e21ced1000253a116a46e2a",
     )
-    # A module revision can change the README without changing any helper.
-    # Keep that revision out of every downstream compiler and test command.
-    let scripts = currentModule.source.directory("compiler/scripts")
-    let helpers = scripts.entries.reduce(directory) { files, name =>
-      files.withFile(name, scripts.file(name).sync(keyByContent: true))
-    }
     exec(base.withMountedFile("/tmp/make.deb", make), ["sh", "-c", "test \"$(dpkg --print-architecture)\" = amd64 && dpkg -i /tmp/make.deb"])
-      .withDirectory("/w", helpers)
       .withEnvVariable("CARGO_TARGET_DIR", "/t")
       .withEnvVariable("CARGO_INCREMENTAL", "0")
+  }
+
+  # The module's scripts, or those of them that are named, each keyed by its
+  # content: a module revision can change the README without changing any,
+  # and must leave every command that runs one cached.
+  let helpers(names: [String!]! = []): Directory! {
+    let scripts = currentModule.source.directory("compiler/scripts")
+    scripts.entries.filter { name => names.isEmpty or names.contains(name) }.reduce(directory) { files, name =>
+      files.withFile(name, scripts.file(name).sync(keyByContent: true))
+    }
+  }
+
+  # A toolchain with what the steps of a build run: a compiler, a build
+  # script, a test, the search for links. They hold none of the scripts
+  # Cargo plans with, so a change to one of those leaves every step cached.
+  let stepTools(rust: Container!): Container! {
+    rust.withDirectory("/w", helpers(["unit.sh", "script-run.sh", "run.sh", "links.sh"]))
   }
 
   # The toolchain a project selects with rust-toolchain(.toml), those files
@@ -180,7 +190,9 @@ type Rust {
   # The manifests with a stub at each Rust file's place: all Cargo needs to
   # resolve the workspace.
   let stubbedManifests(source: Directory!, rust: Container!): Container! {
+    # Every planning step is built on this one: it holds all the scripts.
     let staged = rust
+      .withDirectory("/w", helpers)
       .withWorkdir("/src")
       .withNewFile("/view/rust-files", rustFileNames(source))
       .withDirectory("/src", manifests(source))
@@ -314,14 +326,15 @@ type Rust {
   # A command's compiler, its layers built once.
   let planned(source: Directory!, kind: String!, packages: [String!]! = []): Compiler! {
     let selected = selectedToolchain(source)
-    let rust = equipped(selected)
-    let stubbed = stubbedManifests(source, rust)
+    let tools = equipped(selected)
+    let rust = stepTools(tools)
+    let stubbed = stubbedManifests(source, tools)
     let crates = metadata(stubbed).packages
     let passes = planning(source, rust, dependencySources(source, stubbed), crates, kind, everyPackage(packages, crates))
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
-    let lint = if (kind == "clippy") { equipped(selected, ["clippy"]).withWorkdir("/src") } else { null }
+    let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, denyWarnings: denyWarnings, workspaceMembers: members)
   }
