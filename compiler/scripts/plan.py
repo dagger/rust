@@ -13,7 +13,7 @@ import tarfile
 import tomllib
 
 from package_files import keeps, listed
-from plan_inputs import needs_source
+from plan_inputs import failed_sources, needs_source
 
 
 TARGET = Path("/t")
@@ -705,6 +705,10 @@ if __name__ == "__main__":
             begin(records)
         elif mode == "work":
             work(records, Path(options[0]))
+        elif mode == "failed":
+            failed = [Command.read(mark.with_suffix(".args")) for mark in sorted(records.glob("*.sh.failed"))]
+            named = failed_sources([command.package_dir for command in failed])
+            (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named))
         else:
             commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
             messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
