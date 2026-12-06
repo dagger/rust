@@ -261,8 +261,27 @@ type Rust {
   # and runs them over the stubs, in a step that only the manifests and the
   # lockfile decide. It archives what they leave, once, for the compilers
   # that read it.
-  let registryPass(found: Container!, kind: String!, packages: [String!]!): Container! {
-    exec(found, ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
+  #
+  # Cargo shares those units between commands: a test builds its
+  # dependencies as a build does, Clippy checks them as a check does, and a
+  # check runs most of a build's scripts. So a command's pass starts from
+  # the pass of the command it shares with, builds what that one lacks, and
+  # archives only that.
+  let registryPasses(
+    fetched: Container!,
+    kind: String!,
+    packages: [String!]!,
+  ): {{found: Container!, scripts: Boolean!, registry: Container!, archives: Directory!}}! {
+    let found = discovery(fetched, kind, packages)
+    let scripts = (found.file("/boot/required").size > 0) rescue false
+    let shared = if (scripts and kind != "build") {
+      registryPasses(fetched, if (kind == "clippy") { "check" } else { "build" }, packages)
+    } else { null }
+    let start = if (shared != null and shared!.scripts) { withScriptUnits(found, shared!.registry) } else { found }
+    let registry = exec(start, ["bash", "/w/plan.sh", kind, "scripts"] + cargoCommand(kind, packages))
+    let own = if (scripts) { registry.directory("/prebuilt") } else { directory }
+    {{found: found, scripts: scripts, registry: registry,
+      archives: if (shared == null) { own } else { shared!.archives.withDirectory("/", own) }}}
   }
 
   # The passes that see the workspace start from that pass itself, without
@@ -284,13 +303,11 @@ type Rust {
     kind: String!,
     packages: [String!]!,
   ): {{partial: Container!, plan: Container!, archives: Directory!}}! {
-    let found = discovery(fetched, kind, packages)
-    let scripts = (found.file("/boot/required").size > 0) rescue false
-    let registry = registryPass(found, kind, packages)
-    let deps = if (scripts) { carried(registry) } else { found }
+    let passes = registryPasses(fetched, kind, packages)
+    let deps = if (passes.scripts) { carried(passes.registry) } else { passes.found }
     # Cargo's normal build gives the other commands a common starting point
     # for build scripts. Only genuine Cargo units are carried across commands.
-    let build = if (kind == "build" or !scripts) { null } else { planning(source, fetched, crates, "build", packages) }
+    let build = if (kind == "build" or !passes.scripts) { null } else { planning(source, fetched, crates, "build", packages) }
     let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
     let files = if (workspaceScripts) { planFiles(source, crates) } else { directory }
     let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
@@ -319,7 +336,7 @@ type Rust {
     } else {
       partial
     }
-    {{partial: partial, plan: plan, archives: if (scripts) { registry.directory("/prebuilt") } else { directory }}}
+    {{partial: partial, plan: plan, archives: passes.archives}}
   }
 
   # A command's compiler, its layers built once.
