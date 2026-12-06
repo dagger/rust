@@ -179,6 +179,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     write("c/src/lib.rs", f"// run {RUN}\npub fn value() -> u32 {{\n    10\n}}\n")
     write("c/tests/c_it.rs", f"// run {RUN}\n#[test]\nfn ten() {{\n    assert_eq!(c::value(), 10);\n}}\n")
     write("app/src/main.rs", f'// run {RUN}\nfn main() {{\n    println!("{{}}", b::value());\n}}\n')
+    # A build script that declares nothing: Cargo runs it again when its own
+    # package changes, and no other.
+    write("app/build.rs", f"// run {RUN}\nfn main() {{}}\n")
     write("dagger.toml", "\n".join(["[modules.rust]", f"source = {json.dumps(str(module))}",
                                     "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}"]) + "\n")
     subprocess.run([str(args.cli), "generate", "--rust", "-y"], cwd=project, env=env, check=True,
@@ -192,6 +195,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("code in a crate nothing depends on (c)", lambda: append("c/src/lib.rs", "\npub fn more() {}\n"), set(), {"c"}),
         ("code in a crate others depend on (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), set(), {"a", "b", "app"}),
         ("a comment (b)", lambda: append("b/src/lib.rs", "// a note\n"), set(), {"b", "app"}),
+        ("code beside a build script that declares nothing (app)", lambda: append("app/src/main.rs", "// a note\n"), {"plan"}, {"app"}),
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
         ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
         ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b"}),

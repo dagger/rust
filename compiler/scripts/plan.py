@@ -511,7 +511,9 @@ if __name__ == "__main__":
                 bootstrap(commands, messages)
             else:
                 if options == ["partial"] and (wider := needs_source(messages)):
-                    print(f"Build script requires a wider view: {wider}", file=sys.stderr)
+                    script, named = wider
+                    print(f"Build script requires a wider view: {script}", file=sys.stderr)
+                    (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named or []))
                     sys.exit(2)
                 final_plan(records, commands, messages)
     except (Unsupported, KeyError, OSError, ValueError) as error:
