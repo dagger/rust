@@ -243,6 +243,19 @@ def archive_name(key):
     return str(key).replace("/", "-") + ".tar"
 
 
+def left_as_found(out, compiled, start=PASS_START):
+    """Whether a pass left a unit it started with as it was: Cargo neither
+    compiled it again (compiled is the mark of a real compile) nor ran its
+    build script again."""
+    if not start.is_file():
+        return False
+    since = start.stat().st_mtime_ns
+    directory = Path(out).parent
+    ran = next((p for p in (directory / "run/stdout", directory / "output") if p.is_file()), None)
+    marks = [mark for mark in (ran, compiled) if mark is not None and mark.exists()]
+    return bool(marks) and all(mark.stat().st_mtime_ns < since for mark in marks)
+
+
 def prebuilt_outputs(commands, start=PASS_START, target=TARGET, boot=BOOTSTRAP):
     """Output directories the pass over the registry alone built and
     archived, and this pass left as they were, each with its archive's name.
@@ -251,17 +264,13 @@ def prebuilt_outputs(commands, start=PASS_START, target=TARGET, boot=BOOTSTRAP):
     mounted, so this pass does not pack it again; one that Cargo rebuilt
     here travels with the plan like any other generated input."""
     listed = boot / "archived"
-    if not (listed.is_file() and start.is_file()):
+    if not listed.is_file():
         return {}
-    since = start.stat().st_mtime_ns
     compiled = {command.out: command.script.with_suffix(".sh.real") for command in commands}
     found = {}
     for key in listed.read_text().split():
-        directory = target / key
-        out = str(directory / "out")
-        ran = next((p for p in (directory / "run/stdout", directory / "output") if p.is_file()), None)
-        marks = [mark for mark in (ran, compiled.get(out)) if mark is not None and mark.exists()]
-        if marks and all(mark.stat().st_mtime_ns < since for mark in marks):
+        out = str(target / key / "out")
+        if left_as_found(out, compiled.get(out), start):
             found[out] = archive_name(key)
     return found
 

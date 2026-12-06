@@ -333,18 +333,32 @@ class BuildScriptInputs(unittest.TestCase):
 
             # The pass archives what a script generated and what it was
             # compiled from, and not the script's own executable.
-            script_cache.archive(records, root / "prebuilt", target)
+            start = root / "pass-start"
+            script_cache.archive(records, root / "prebuilt", target, start)
             names = sorted(path.name for path in (root / "prebuilt").iterdir())
             self.assertEqual(names, ["debug-build-cc-cc0123456789ab.tar", "debug-build-native-sys-run0123456789ab.tar"])
             with tarfile.open(root / "prebuilt" / names[1]) as tar:
                 member = str(run / "out/libnative.a").lstrip("/")
                 self.assertEqual(tar.extractfile(member).read(), b"native archive")
 
+            # A command's pass that started with those units, from another
+            # command's, packs none it left as it was, and one Cargo built
+            # again in it.
+            start.touch()
+            after = start.stat().st_mtime_ns + 10**9
+            os.utime(start, ns=(after, after))
+            script_cache.archive(records, root / "started", target, start)
+            self.assertEqual(list((root / "started").iterdir()), [])
+            marker = records / "cc.sh.real"
+            before = marker.stat().st_mtime_ns
+            os.utime(marker, ns=(after + 1, after + 1))
+            script_cache.archive(records, root / "started", target, start)
+            self.assertEqual([path.name for path in (root / "started").iterdir()], [names[0]])
+            os.utime(marker, ns=(before, before))
+
             # A pass that starts from this one reads those units from the
             # archives, as long as it leaves them as they were.
             script_cache.carry(records, target, boot)
-            start = root / "pass-start"
-            start.touch()
             commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
             archived = lambda: prebuilt_outputs(commands, start, target, boot)
             self.assertEqual(archived(), {str(run / "out"): names[1], str(library / "out"): names[0]})
