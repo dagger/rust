@@ -417,12 +417,12 @@ type Compiler {
         command: ["bash", "/w/run.sh", u.package, "/rec/" + unitID(u) + ".sh", u.runtimeTmp] + reads)]
       at += 1
     }
-    PreparedTests(targets: targets)
+    PreparedTests(targets: targets, source: source)
   }
 
   pub prepareTests(packages: [String!]!): PreparedTests! {
     if (packages.length > 1) {
-      testSet(packages) rescue PreparedTests(retryIndividually: true, targets: [])
+      testSet(packages) rescue PreparedTests(retryIndividually: true, targets: [], source: source)
     } else {
       testSet(packages)
     }

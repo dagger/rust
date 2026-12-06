@@ -8,13 +8,27 @@ type TestTarget {
 type PreparedTests {
   retryIndividually: Boolean! = false
   let targets: [TestTarget!]!
+  """The whole workspace, for a target that fails with its package alone."""
+  let source: Directory!
 
+  # A target runs with its package's files, so that a change anywhere else
+  # leaves its result cached. A test may read any file of the workspace,
+  # though, and nothing says which before it runs: a target that fails is
+  # run again with all of it, and that run is the verdict.
   pub run(package: String = null): Void {
-    let results = targets.filter { target => package == null or target.package == package }.map { target =>
-      let ran = target.runner.withExec(target.command, disableDaggerInDagger: true, noInit: true)
-      ran.file("/res/" + target.id + ".test")
+    let selected = targets.filter { target => package == null or target.package == package }
+    let outcomes = directory.withFiles(".", selected.map { target =>
+      target.runner.withExec(target.command, disableDaggerInDagger: true, noInit: true, expect: ReturnType.ANY)
+        .file("/res/" + target.id + ".test")
+    })
+    # run.sh leaves a failed target's status in its outcome.
+    let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
+      hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
     }
-    directory.withFiles(".", results).sync
+    directory.withFiles(".", selected.filter { target => failed.contains(target.id) }.map { target =>
+      target.runner.withMountedDirectory("/src", source).withExec(target.command, disableDaggerInDagger: true, noInit: true)
+        .file("/res/" + target.id + ".test")
+    }).sync
     null
   }
 }
