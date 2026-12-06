@@ -29,8 +29,13 @@ type Tests {
   # overlay-on-overlay) and each test isolates its own projects.
   # A distinct network keeps the inner engine's container DNS from colliding
   # with the outer engine's default 10.87.0.0/16 network.
+  # The engine is told how much its cache may hold. Left to its default it
+  # keeps a fifth of the disk free, and on a host fuller than that it prunes
+  # between two commands of a test: what the second then finds cached says
+  # nothing about the module.
   let engine(name: String!): Service! {
     container.from("registry.dagger.io/engine:" + engineVersion)
+      .withNewFile("/etc/dagger/engine.json", "{\"gc\": {\"maxUsedSpace\": \"50GB\", \"reservedSpace\": \"10GB\"}}\n")
       .withMountedCache("/var/lib/dagger", cacheVolume("dagger-rust-tests-" + name + "-" + engineVersion), sharing: CacheSharingMode.LOCKED)
       .withExposedPort(1234)
       .asService(args: ["--addr", "tcp://0.0.0.0:1234", "--network-name", "dgrust", "--network-cidr", "10.88.0.0/16"], useEntrypoint: true, insecureRootCapabilities: true)
