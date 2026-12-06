@@ -559,7 +559,11 @@ func runScripts(
 				fail(err)
 				return
 			}
-			if ran[i].archive, err = step.File("/res/out.tar").Sync(ctx, byContent); err != nil {
+			// A file's content key covers its path. The archive is keyed under
+			// the name the plan gives it, as each later call reads it: what
+			// mounts the script's output is then the same step in all of them.
+			named := dag.Directory().WithFile(s.Key+".tar", step.File("/res/out.tar"))
+			if ran[i].archive, err = named.File(s.Key+".tar").Sync(ctx, byContent); err != nil {
 				fail(err)
 			}
 		}()
