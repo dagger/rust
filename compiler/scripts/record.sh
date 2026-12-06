@@ -69,10 +69,15 @@ printf '%s\0' "$kind" "$PWD" "$prog" "$@" > "$f.args"
       if [[ "$k" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then printf 'export %s=%q\n' "$k" "${kv#*=}"; else printf 'ENVX+=(%q)\n' "$kv"; fi;;
   esac; done
   printf 'exec env "${ENVX[@]}" %q' "$prog"; printf ' %q' "$@"; echo; } > "$f"
-# Only build-script prerequisites are compiled during planning. Rustdoc
-# and test execution are recorded for their own actions.
+# Rustdoc and test execution are recorded for their own actions.
 [ "$kind" = rustc ] || exit 0
-if [ -f /boot/required ]; then
+# A unit that a step built from this very command is given to Cargo as
+# built: what a build script of the workspace is compiled from.
+built="/built/${f##*/}"; built="${built%.sh}"; given=false
+if [ -f "$built.sum" ] && [ "$(sha256sum < "$f" | cut -d' ' -f1)" = "$(< "$built.sum")" ]; then given=true; fi
+# Only what such a script still lacks is compiled during planning, in the
+# passes that see the workspace.
+if ! $given && [ -f /boot/required ]; then
   required=$(< /boot/required)
   if [[ $'\n'$required$'\n' == *$'\n'"$outdir"$'\n'* ]]; then
     : > "$f.real"
@@ -96,12 +101,27 @@ done
 # layouts before the placeholders can be used for any real compilation.
 mkdir -p "$outdir"
 printf '%s/%s%s.d: %s\n\n%s:\n' "$outdir" "$crate" "$extra" "$root" "$root" > "$outdir/$crate$extra.d"
+if $given; then
+  # Cargo checks before each pass the files a compiler said it read. The
+  # step's own list names what only the step held: the placeholder's stays.
+  for file in "$built"/*; do
+    case "$file" in *.d) ;; *) ln -sf "$file" "$outdir"/;; esac
+  done
+  : > "$f.served"
+  exit 0
+fi
 case ",$emit," in *,metadata,*) : > "$outdir/lib$crate$extra.rmeta";; esac
 case ",$emit," in *,link,*)
   if $harness; then types=bin; fi
   for t in ${types:-bin}; do
     case "$t" in
-      bin) printf '#!/bin/sh\nexit 0\n' > "$outdir/$crate$extra"; chmod +x "$outdir/$crate$extra";;
+      bin)
+        # Cargo runs a build script: script.sh stands in for it.
+        case "$crate" in
+          build_script_*) printf '#!/bin/sh\nexec bash /w/script.sh "$0" "$@"\n' > "$outdir/$crate$extra";;
+          *) printf '#!/bin/sh\nexit 0\n' > "$outdir/$crate$extra";;
+        esac
+        chmod +x "$outdir/$crate$extra";;
       lib|rlib) : > "$outdir/lib$crate$extra.rlib";;
       proc-macro|dylib|cdylib) : > "$outdir/lib$crate$extra.so";;
       staticlib) : > "$outdir/lib$crate$extra.a";;

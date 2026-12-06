@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -18,8 +19,13 @@ TARGET = Path("/t")
 SOURCE = Path("/src")
 CARGO_HOME = Path(os.environ.get("CARGO_HOME", "/usr/local/cargo"))
 BOOTSTRAP = Path("/boot")
-# Written when a pass starts: what is newer, the pass made itself.
-PASS_START = Path("/tmp/pass-start")
+# What each build script printed when it ran in a step of its own, by the
+# key of the run (script.sh).
+ANSWERS = Path("/answers")
+# The output directories of units that steps built, for a pass to give Cargo
+# in place of compiling them (record.sh), each beside the recorded command
+# it was built from.
+BUILT = Path("/built")
 
 
 class Unsupported(ValueError):
@@ -74,6 +80,47 @@ class Command:
     def links(self):
         return self.kind == "rustdoc" or any("link" in modes.split(",") for modes in values(self.args, "--emit"))
 
+    @property
+    def external(self):
+        """A registry or Git crate's."""
+        return not self.package_dir.is_relative_to(SOURCE)
+
+
+@dataclass
+class Run:
+    """One run of a build script, as script.sh recorded Cargo starting it."""
+    command: Command
+    key: str
+
+    @classmethod
+    def read(cls, path):
+        return cls(Command.read(path), path.with_suffix(".key").read_text().strip())
+
+    @property
+    def name(self):
+        return self.command.script.stem
+
+    @property
+    def out(self):
+        return self.command.env["OUT_DIR"]
+
+    @property
+    def compiled(self):
+        """The output directory of the unit that compiles the script."""
+        return str(Path(self.command.program).parent)
+
+    @property
+    def served(self):
+        """Cargo's last start of it got the answer."""
+        return self.command.script.with_suffix(".sh.served").exists()
+
+    def answered(self, answers=ANSWERS):
+        return (answers / self.key).is_file()
+
+
+def script_runs(records):
+    return [Run.read(path) for path in sorted((records / "scripts").glob("*.args"))]
+
 
 def command_outputs(commands):
     outputs = {}
@@ -108,34 +155,166 @@ def ancestors(command, outputs):
             yield out
 
 
-def bootstrap(commands, messages):
-    outputs = command_outputs(commands)
-    build_scripts = [m for m in messages if m["reason"] == "compiler-artifact"
-                     and "custom-build" in m["target"]["kind"]]
-    required = set()
-    pending = []
-    for message in build_scripts:
-        matches = {str(Path(p).parent) for p in message["filenames"]} & outputs.keys()
-        if len(matches) != 1:
-            raise Unsupported(f"unrecognized build script output for {message['package_id']}")
-        pending.extend(matches)
+def begin(records, boot=BOOTSTRAP, answers=ANSWERS, built=BUILT):
+    """Before Cargo runs in a pass that only plans. The first one checks the
+    configuration and searches the dependency sources; a later one has Cargo
+    ask again for what came since: a build script's answer, a unit a step
+    built."""
+    if not (boot / "launcher-readers").exists():
+        check_config()
+        boot.mkdir(exist_ok=True)
+        find_launcher_readers(boot)
+    for run in script_runs(records):
+        if run.answered(answers) and not run.served:
+            shutil.rmtree(Path(run.out).parent, ignore_errors=True)
+    for given in built.glob("*.sum"):
+        script = records / (given.stem + ".sh")
+        if not script.with_suffix(".sh.served").exists():
+            shutil.rmtree(Path(Command.read(script.with_suffix(".sh.args")).out).parent, ignore_errors=True)
+
+
+def closure(outs, outputs):
+    """Those output directories with every one their units read, directly or
+    through another."""
+    seen, pending = set(), list(outs)
     while pending:
         out = pending.pop()
-        if out in required:
-            continue
-        required.add(out)
-        pending.extend(ancestors(outputs[out], outputs))
-    BOOTSTRAP.mkdir(exist_ok=True)
-    (BOOTSTRAP / "required").write_text("".join(f"{p}\n" for p in sorted(required)))
-    runs = sorted({m["out_dir"] for m in messages if m["reason"] == "build-script-executed"})
-    (BOOTSTRAP / "script-runs").write_text("".join(f"{p}\n" for p in runs))
-    if any(Path(message["manifest_path"]).is_relative_to(SOURCE) for message in build_scripts):
-        (BOOTSTRAP / "workspace-scripts").touch()
+        if out not in seen:
+            seen.add(out)
+            pending.extend(ancestors(outputs[out], outputs))
+    return seen
+
+
+def holding(outputs, own):
+    """The output directories of the units for which own holds, as it does
+    for every unit they read, directly or through another."""
+    reads = {out: set(ancestors(command, outputs)) for out, command in outputs.items()}
+    held = set()
+    try:
+        for out in TopologicalSorter(reads).static_order():
+            if own(outputs[out]) and reads[out] <= held:
+                held.add(out)
+    except CycleError as error:
+        raise Unsupported("a cycle in the recorded dependency graph") from error
+    return held
+
+
+def wave(records, commands, messages, boot=BOOTSTRAP, answers=ANSWERS):
+    """Say what a pass that only plans leaves to do before the next one.
+
+    Cargo ran no build script: script.sh stood in for each, recorded how
+    Cargo started it, and printed the script's answer where it had one. A
+    script whose inputs are final can run now, in a step of its own keyed by
+    what it reads: the third-party ones do, each with the units its binary
+    is compiled from, and the next pass gives Cargo what they printed.
+
+    When none is left to run that way, the scripts still waiting are the
+    workspace's and those that read it. Cargo builds and runs them itself in
+    the passes that see the workspace. The third-party crates they are
+    compiled from are built in steps too, and one more pass has Cargo take
+    them as built, so that what depends on them is settled before the
+    workspace is seen. The scripts themselves are listed for the passes that
+    see it. With no script waiting at all, this pass is the plan."""
+    outputs = command_outputs(commands)
+    runs = script_runs(records)
+    for run in runs:
+        if run.compiled not in outputs:
+            raise Unsupported(f"unrecognized build script {run.command.program}")
+    waiting = {run.out: run for run in runs if not run.answered(answers)}
+    # The units whose command Cargo will not change: no script still waiting
+    # feeds the unit or one it reads. Cargo passes what a script prints to
+    # its package's compiles, and its link paths to all that depend on them.
+    final = holding(outputs, lambda command: command.env.get("OUT_DIR") not in waiting)
+    # The units that read nothing of the workspace.
+    alone = holding(outputs, lambda command: command.external)
+    settled = final & alone
+    ready = []
+    for run in waiting.values():
+        fed = [command for command in outputs.values() if command.env.get("OUT_DIR") == run.out]
+        # A script is told what its package's direct dependencies' scripts
+        # declared (DEP_*): those have answered first.
+        told = all(outputs[dep].env.get("OUT_DIR") not in waiting
+                   for command in fed for dep in ancestors(command, outputs))
+        kept = (answers / (run.key + ".pass")).exists()
+        if run.command.external and run.compiled in settled and told and not kept:
+            ready.append(run)
+    if not waiting:
+        final_plan(records, commands, messages, answers)
+        (records / "wave.json").write_text(json.dumps(dict(supported=True, scripts=[], serve=[], units=[], crates=[])))
+        return
+    asked = set()
+    if not ready:
+        required = closure([run.compiled for run in waiting.values()], outputs)
+        # Cargo runs a script as soon as it has its executable: a waiting
+        # one is compiled where it runs, in a pass that sees the workspace.
+        served = (required & settled) - {run.compiled for run in waiting.values()}
+        asked = {out for out in served if not outputs[out].script.with_suffix(".sh.served").exists()}
+        if not asked:
+            note_required(required - served, outputs, runs, boot)
+            # Cargo holds a placeholder for each of these as built: without
+            # it, the passes that see the workspace build them.
+            for out in required - served:
+                shutil.rmtree(Path(out).parent, ignore_errors=True)
+            # A script that still waits has not run: its stand-in did. Without
+            # what that left, Cargo runs the script, or takes a run of it that
+            # another command's passes give.
+            for run in waiting.values():
+                shutil.rmtree(Path(run.out).parent, ignore_errors=True)
+    prebuilt = {run.out: run.key + ".tar" for run in runs if run.out not in waiting}
+    selected = closure([run.compiled for run in ready] + sorted(asked), outputs)
+    units, crates, _ = describe(records, commands, messages, prebuilt, selected)
+    ordered = in_order(units)
+    scripts = []
+    for run in ready:
+        sources, reads, view = script_reads(records, run, outputs, crates)
+        scripts.append(dict(
+            name=run.name, key=run.key, command=run.command.script.read_text(), out=run.out,
+            dir=str(run.command.package_dir),
+            program=artifact_input(run.compiled, Path(run.command.program).name, run.command.program),
+            sources=sources, prebuilt=reads, view=view))
+    serve = [dict(out=out, name=outputs[out].script.stem, recorded=recorded(outputs[out].script.read_text()))
+             for out in sorted(asked)]
+    (records / "wave.json").write_text(json.dumps(dict(
+        supported=True, scripts=scripts, serve=serve, units=ordered,
+        crates=[crates[path] for path in sorted(crates)])))
+
+
+def note_required(required, outputs, runs, boot=BOOTSTRAP):
+    """Tell the passes that see the workspace what Cargo builds for real in
+    them: the units the waiting build scripts are compiled from."""
+    boot.mkdir(exist_ok=True)
+    (boot / "required").write_text("".join(f"{out}\n" for out in sorted(required)))
+    (boot / "script-runs").write_text("".join(f"{out}\n" for out in sorted(run.out for run in runs)))
+    scripts = {run.compiled for run in runs}
+    if any(not outputs[out].external for out in scripts & required):
+        (boot / "workspace-scripts").touch()
     # A build-script dependency may read any of its own Rust sources.
-    if any(outputs[out].package_dir.is_relative_to(SOURCE) and not
-           next(values(outputs[out].args, "--crate-name"), "").startswith("build_script_") for out in required):
-        (BOOTSTRAP / "needs-source").touch()
-    find_launcher_readers()
+    if any(not outputs[out].external and out not in scripts for out in required):
+        (boot / "needs-source").touch()
+
+
+def script_reads(records, run, outputs, crates):
+    """What a build script's step mounts to run: its package's source, and
+    for each direct dependency of the package that has a build script, that
+    script's output directory and the dependency's source, where what the
+    script declared (DEP_*) may lead."""
+    locked = locked_archives()
+    roots, reads = {registry_root(run.command.package_dir)}, set()
+    for command in outputs.values():
+        if command.env.get("OUT_DIR") != run.out:
+            continue
+        for dep in ancestors(command, outputs):
+            if fed := outputs[dep].env.get("OUT_DIR"):
+                reads.add(fed)
+                roots.add(registry_root(outputs[dep].package_dir))
+    sources, unpinned = [], set()
+    for root in sorted(roots):
+        if archived := crate_archive(root, locked):
+            crates[str(root)] = archived
+            sources.append(str(root))
+        else:
+            unpinned.add(root)
+    return sources, sorted(reads), archive(records, unpinned)
 
 
 def work(records, stamp):
@@ -154,8 +333,11 @@ def work(records, stamp):
         compiled.append(f"{origin}:{command.env.get('CARGO_PKG_NAME', '?')}{script}")
     ran = []
     messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
+    # A script that ran in a step of its own did not run here: script.sh
+    # printed its answer.
+    answered = {run.out for run in script_runs(records) if run.served}
     for message in messages:
-        if message["reason"] != "build-script-executed":
+        if message["reason"] != "build-script-executed" or message["out_dir"] in answered:
             continue
         out = Path(message["out_dir"]).parent
         stdout = next((p for p in (out / "run/stdout", out / "output") if p.is_file()), None)
@@ -238,46 +420,14 @@ def detach(records, ordered, crates, prebuilt):
     (records / "detached.json").write_text(json.dumps(plan, sort_keys=True))
 
 
-def archive_name(key):
-    """The archive of a unit's output directory, given the unit's place in the target."""
-    return str(key).replace("/", "-") + ".tar"
-
-
-def left_as_found(out, compiled, start=PASS_START):
-    """Whether a pass left a unit it started with as it was: Cargo neither
-    compiled it again (compiled is the mark of a real compile) nor ran its
-    build script again."""
-    if not start.is_file():
-        return False
-    since = start.stat().st_mtime_ns
-    directory = Path(out).parent
-    ran = next((p for p in (directory / "run/stdout", directory / "output") if p.is_file()), None)
-    marks = [mark for mark in (ran, compiled) if mark is not None and mark.exists()]
-    return bool(marks) and all(mark.stat().st_mtime_ns < since for mark in marks)
-
-
-def prebuilt_outputs(commands, start=PASS_START, target=TARGET, boot=BOOTSTRAP):
-    """Output directories the pass over the registry alone built and
-    archived, and this pass left as they were, each with its archive's name.
-
-    A compiler reads such a directory from the archive, unpacked once and
-    mounted, so this pass does not pack it again; one that Cargo rebuilt
-    here travels with the plan like any other generated input."""
-    listed = boot / "archived"
-    if not listed.is_file():
-        return {}
-    compiled = {command.out: command.script.with_suffix(".sh.real") for command in commands}
-    found = {}
-    for key in listed.read_text().split():
-        out = str(target / key / "out")
-        if left_as_found(out, compiled.get(out), start):
-            found[out] = archive_name(key)
-    return found
-
-
-def compiler_inputs(command, outputs, files):
+def compiler_inputs(command, outputs, files, prebuilt=()):
+    """What a compiler reads of the target directory: the files of other
+    units, by output directory; the paths this pass generated; and the build
+    script output directories that steps of their own left (prebuilt), which
+    hold nothing while Cargo plans."""
     edges = {}
     generated = set()
+    reads = set()
     for role, path in paths(command):
         parent = str(path.parent if role == "file" else path)
         if parent == command.out:
@@ -296,12 +446,14 @@ def compiler_inputs(command, outputs, files):
                 raise Unsupported(f"the plan does not own {path}")
             edges.setdefault(parent, set()).update(names)
         elif path.is_relative_to(TARGET):
+            if out := next((str(p) for p in (path, *path.parents) if str(p) in prebuilt), None):
+                reads.add(out)
+                continue
             if not path.exists() and role in ("file", "generated"):
                 raise Unsupported(f"missing planned input {path}")
             if path.is_dir() or path.is_file():
                 generated.add(path)
-    return edges, generated
-
+    return edges, generated, reads
 
 def registry_root(directory):
     for base in (CARGO_HOME / "registry/src", CARGO_HOME / "git/checkouts"):
@@ -335,19 +487,17 @@ def launcher_readers(boot=BOOTSTRAP):
 
 
 def without_launcher(command, readers):
-    """Rewrite a dependency's recorded command without the launcher's variables.
+    """A dependency's recorded command without the launcher's variables.
 
     The same crate compiled by the same compiler then has one command under
     check and under Clippy, so the second reuses the first. A crate whose
     source names one of the variables keeps them all.
     """
+    text = command.script.read_text()
     if any(reader.is_relative_to(command.package_dir) for reader in readers):
-        return
+        return text
     prefixes = tuple(f"export {name}=" for name in LAUNCHER)
-    lines = command.script.read_text().splitlines(keepends=True)
-    kept = [line for line in lines if not line.startswith(prefixes)]
-    if kept != lines:
-        command.script.write_text("".join(kept))
+    return "".join(line for line in text.splitlines(keepends=True) if not line.startswith(prefixes))
 
 
 def locked_archives():
@@ -371,39 +521,35 @@ def artifact_input(output, name, path=None):
     return dict(output=output, name=name, path=path or str(Path(output) / name))
 
 
-def final_plan(records, commands, messages):
+def describe(records, commands, messages, prebuilt, selected=None):
+    """Each recorded compiler command as a unit: its command, the files of
+    other units it reads and what it mounts. All of the plan's units, tests
+    included, or with selected the units of those output directories alone,
+    which are then build scripts and what they are compiled from.
+
+    Returns the units by output directory, the crates.io sources they mount
+    by path, and the build script output directories they read."""
     outputs = command_outputs(commands)
     artifacts = [m for m in messages if m["reason"] == "compiler-artifact"]
-    scripts = [m for m in artifacts if "custom-build" in m["target"]["kind"]]
-    script_outputs = set()
-    for message in scripts:
-        built = {str(Path(p).parent) for p in message["filenames"]} & outputs.keys()
-        if len(built) != 1 or not outputs[next(iter(built))].script.with_suffix(".sh.real").exists():
-            raise Unsupported(f"build script {message['package_id']} needed an unprepared compiler action")
-        script_outputs.update(built)
+    # The plan runs no build script: each has run by the time it is made.
+    scripts = {str(Path(p).parent) for m in artifacts if "custom-build" in m["target"]["kind"] for p in m["filenames"]}
+    chosen = [command for command in commands if command.kind != "run" and
+              (command.out not in scripts if selected is None else command.out in selected)]
     files = {out: {p.name for p in Path(out).iterdir()
-                   if p.is_file() and not p.name.endswith(".d")} for out in outputs}
-    tests = {str(Path(m["executable"]).parent): Path(m["executable"])
-             for m in artifacts if m["executable"] and (m["profile"]["test"] or "test" in m["target"]["kind"])}
+                   if p.is_file() and not p.name.endswith(".d")} for out in outputs if Path(out).is_dir()}
+    tests = {} if selected is not None else {
+        str(Path(m["executable"]).parent): Path(m["executable"])
+        for m in artifacts if m["executable"] and (m["profile"]["test"] or "test" in m["target"]["kind"])}
     runners = {str(Path(c.program).resolve()): c for c in commands if c.kind == "run"}
     bins = {}
     units = {}
-    # A build script that names a launcher variable is compiled and run by
-    # Cargo itself during planning; only the package's other sources decide.
-    entry_points = {Path(m["target"]["src_path"]) for m in scripts}
-    readers = [path for path in launcher_readers() if path not in entry_points]
+    readers = launcher_readers()
     locked = locked_archives()
     crates = {}
-    prebuilt = prebuilt_outputs(commands)
     mounted = set()
-    for command in commands:
-        if command.kind == "run" or command.out in script_outputs:
-            continue
-        external = not command.package_dir.is_relative_to(SOURCE)
-        if external and command.script.with_suffix(".sh.real").exists():
-            continue
-        if external and command.kind == "rustc" and Path(command.program).name != "clippy-driver":
-            without_launcher(command, readers)
+    for command in chosen:
+        external = command.external
+        text = command.script.read_text()
         out = command.out
         package = command.env["CARGO_PKG_NAME"]
         name = next(values(command.args, "--crate-name"))
@@ -423,21 +569,19 @@ def final_plan(records, commands, messages):
                 if published.is_file():
                     finals.append(dict(path=str(published), name=file))
                     bins[str(published)] = out, file
-        units[out or command.script.name] = dict(name=name, package=package, script=str(command.script),
-                                                 command=command.script.read_text(),
-                                                 dir=str(command.package_dir), out=out, kind=kind,
-                                                 finals=finals, external=external,
-                                                 clippy=Path(command.program).name == "clippy-driver")
-    for command in commands:
+        plain = external and command.kind == "rustc" and Path(command.program).name != "clippy-driver"
+        units[out or command.script.name] = dict(
+            name=name, package=package, script=str(command.script),
+            command=without_launcher(command, readers) if plain else text,
+            recorded=recorded(text),
+            dir=str(command.package_dir), out=out, kind=kind, finals=finals, external=external,
+            clippy=Path(command.program).name == "clippy-driver")
+    for command in chosen:
         key = command.out or command.script.name
-        if key not in units:
-            continue
         unit = units[key]
-        edges, generated = compiler_inputs(command, outputs, files)
-        compiled_edges = {p: n for p, n in edges.items() if p in units}
-        for path, names in edges.items():
-            if path not in units:
-                generated.update(Path(path) / name for name in names)
+        edges, generated, reads = compiler_inputs(command, outputs, files, prebuilt)
+        if missing := sorted(edges.keys() - units.keys()):
+            raise Unsupported(f"{unit['name']} reads {missing[0]}, which the plan does not build")
         sources = []
         if unit["external"]:
             # A crates.io source is mounted from its own checksummed archive,
@@ -449,12 +593,6 @@ def final_plan(records, commands, messages):
                 sources = [str(root)]
             else:
                 generated.add(root)
-        # What the registry pass archived is mounted whole from there.
-        reads = set()
-        for path in sorted(generated):
-            if out := next((str(p) for p in (path, *path.parents) if str(p) in prebuilt), None):
-                reads.add(out)
-                generated.discard(path)
         mounted |= reads
         helpers = []
         for name, path in sorted(command.env.items()):
@@ -465,10 +603,11 @@ def final_plan(records, commands, messages):
             out, filename = bins[path]
             if out != key:
                 helpers.append(artifact_input(out, filename, path))
-        unit.update(deps=sorted(compiled_edges.keys() | {h["output"] for h in helpers}),
-                    inputs=[artifact_input(p, f) for p, names in sorted(compiled_edges.items()) for f in sorted(names)],
+        unit.update(deps=sorted(edges.keys() | {h["output"] for h in helpers}),
+                    inputs=[artifact_input(p, f) for p, names in sorted(edges.items()) for f in sorted(names)],
                     helpers=helpers, sources=sources, prebuilt=sorted(reads),
-                    view=archive(records, generated), runner="", executable="", runtime=[], runtimeView="", runtimeTmp="")
+                    view=archive(records, generated), runner="", executable="", runtime=[], runtimeView="",
+                    runtimePrebuilt=[], runtimeTmp="")
         if unit["kind"] == "test":
             executable = tests[command.out]
             runner = runners.pop(str(executable.resolve()), None)
@@ -479,26 +618,54 @@ def final_plan(records, commands, messages):
                 raise Unsupported("Cargo supplied a test temporary directory outside the target tree")
             dynamic = []
             runtime = set()
+            loaded = set()
             if out_dir := command.env.get("OUT_DIR"):
-                runtime.add(Path(out_dir))
+                (loaded if out_dir in prebuilt else runtime).add(out_dir if out_dir in prebuilt else Path(out_dir))
             if unit["external"]:
                 runtime.add(registry_root(command.package_dir))
             for search in runner.env.get("LD_LIBRARY_PATH", "").split(os.pathsep):
                 path = Path(search)
-                if search in compiled_edges:
+                if search in edges:
                     dynamic.extend(artifact_input(search, f) for f in sorted(files[search]) if ".so" in f)
+                elif out := next((str(p) for p in (path, *path.parents) if str(p) in prebuilt), None):
+                    loaded.add(out)
                 elif search and path.is_relative_to(TARGET) and path.is_dir():
                     runtime.update(f for f in path.iterdir() if ".so" in f.name)
-            unit.update(runner=str(runner.script), executable=executable.name,
-                        runtime=dynamic, runtimeView=archive(records, runtime), runtimeTmp=tmp)
-    if runners:
+            mounted |= loaded
+            unit.update(runner=str(runner.script), executable=executable.name, runtime=dynamic,
+                        runtimeView=archive(records, runtime), runtimePrebuilt=sorted(loaded), runtimeTmp=tmp)
+    if selected is None and runners:
         raise Unsupported("Cargo ran targets that were absent from the recorded plan")
+    return units, crates, mounted
 
+
+def recorded(text):
+    """What names a compiler command as Cargo recorded it: a pass knows by
+    it the unit a step built."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def in_order(units):
+    """The units, each after the units it reads."""
     graph = TopologicalSorter({key: unit["deps"] for key, unit in units.items()})
     try:
-        ordered = [units[key] for key in graph.static_order()]
+        return [units[key] for key in graph.static_order()]
     except CycleError as error:
         raise Unsupported("a cycle in the recorded dependency graph") from error
+
+
+def final_plan(records, commands, messages, answers=ANSWERS):
+    """Write the plan: every unit, once each build script has run. A script
+    ran in a step of its own, and Cargo got its answer, or Cargo built and
+    ran it in this pass."""
+    outputs = command_outputs(commands)
+    runs = script_runs(records)
+    for run in runs:
+        if not run.answered(answers) and not outputs[run.compiled].script.with_suffix(".sh.real").exists():
+            raise Unsupported(f"the build script of {run.command.env.get('CARGO_PKG_NAME')} did not run")
+    prebuilt = {run.out: run.key + ".tar" for run in runs if run.answered(answers)}
+    units, crates, mounted = describe(records, commands, messages, prebuilt)
+    ordered = in_order(units)
     detach(records, ordered, crates, prebuilt)
     (records / "plan.json").write_text(json.dumps({
         "supported": True, "units": ordered, "crates": [crates[path] for path in sorted(crates)],
@@ -509,15 +676,15 @@ if __name__ == "__main__":
     mode, root, *options = sys.argv[1:]
     records = Path(root)
     try:
-        if mode == "config":
-            check_config()
+        if mode == "begin":
+            begin(records)
         elif mode == "work":
             work(records, Path(options[0]))
         else:
             commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
             messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
-            if mode == "bootstrap":
-                bootstrap(commands, messages)
+            if mode == "wave":
+                wave(records, commands, messages)
             else:
                 if options == ["partial"] and (wider := needs_source(messages)):
                     script, named = wider

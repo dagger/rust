@@ -1,17 +1,15 @@
 """Check the planner's file boundaries without compiling a project."""
 
 import json
-import os
 from pathlib import Path
 import sys
-import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
 import plan
-from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, prebuilt_outputs
+from plan import Command, Unsupported, command_outputs, compiler_inputs, detach
 import plan_inputs
 from plan_inputs import needs_source
 import script_cache
@@ -29,19 +27,28 @@ class PlannerInputs(unittest.TestCase):
 
     def test_metadata_consumers_key_metadata_and_macros(self):
         command = self.command("--emit=dep-info,metadata", "-L", f"dependency={self.lib}")
-        files, generated = compiler_inputs(command, self.outputs, self.lib_files)
+        files, generated, prebuilt = compiler_inputs(command, self.outputs, self.lib_files)
         self.assertEqual(files, {self.lib: {"liblibrary.rmeta", "libmacro.so"}})
-        self.assertFalse(generated)
+        self.assertFalse(generated or prebuilt)
 
     def test_link_consumers_key_archives_and_macros(self):
         command = self.command("--emit=dep-info,link", "-L", f"dependency={self.lib}")
-        files, _ = compiler_inputs(command, self.outputs, self.lib_files)
+        files, _, _ = compiler_inputs(command, self.outputs, self.lib_files)
         self.assertEqual(files, {self.lib: {"liblibrary.rlib", "libmacro.so"}})
 
     def test_extern_reads_the_file_named_by_cargo(self):
         command = self.command("--emit=dep-info,metadata", "--extern", f"library={self.lib}/liblibrary.rlib")
-        files, _ = compiler_inputs(command, self.outputs, self.lib_files)
+        files, _, _ = compiler_inputs(command, self.outputs, self.lib_files)
         self.assertEqual(files, {self.lib: {"liblibrary.rlib"}})
+
+    def test_a_build_script_output_directory_is_read_from_its_step(self):
+        # The directory holds nothing while Cargo plans: the script ran in a
+        # step of its own, and the compiler mounts what it left there.
+        out = "/t/debug/build/native-sys/run/out"
+        command = Command(Path("command.sh"), "rustc", Path("/src"), "rustc",
+                          ["-L", f"native={out}/lib"], {"OUT_DIR": out})
+        files, generated, prebuilt = compiler_inputs(command, self.outputs, self.lib_files, {out: "key.tar"})
+        self.assertEqual((files, generated, prebuilt), ({}, set(), {out}))
 
     def test_shared_outputs_are_rejected(self):
         with self.assertRaisesRegex(Unsupported, "output directory"):
@@ -183,11 +190,13 @@ class BuildScriptInputs(unittest.TestCase):
             (boot / "script-runs").write_text(f"{run}\n")
             cache = root / "index"
             script_cache.index(records, cache, target)
+            # A run is Cargo's own only where Cargo compiled the script: one
+            # that script.sh stood in for gives nothing to another command.
             messages[0]["filenames"] = [str(placeholder / "build_script_build")]
             (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
-            invalid = root / "invalid"
-            script_cache.index(records, invalid, target)
-            self.assertEqual(list(invalid.iterdir()), [])
+            stood_in = root / "stood-in"
+            script_cache.index(records, stood_in, target)
+            self.assertEqual(sorted(path.name for path in (stood_in / "debug/build/pkg").iterdir()), ["script", "unused"])
             previous = root / "previous"
             target.rename(previous)
             received = root / "received"
@@ -203,7 +212,7 @@ class BuildScriptInputs(unittest.TestCase):
             script_cache.restore(cache, received, previous, target, boot)
             self.assertFalse((compiled.parent / compiled.parent.name).exists())
 
-    def test_a_pass_over_stubs_gives_only_third_party_units(self):
+    def test_a_pass_that_lacked_sources_gives_only_third_party_units(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             target, records, workspace = root / "t", root / "records", root / "src"
@@ -227,146 +236,14 @@ class BuildScriptInputs(unittest.TestCase):
             (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
             (records / "cargo-complete").touch()
             kept = lambda cache: sorted(path.parent.name for path in cache.glob("debug/build/*/*"))
-            with patch.object(script_cache, "SOURCE", workspace):
+            with patch.object(script_cache, "SOURCE", workspace), patch.object(plan, "SOURCE", workspace):
                 script_cache.index(records, root / "seen", target)
-                # The pass ran over stubs: the workspace's script was not its own.
-                (records / "registry-only").touch()
-                script_cache.index(records, root / "stubbed", target)
+                # The pass did not see the workspace as it is: its script's
+                # units were not built from it.
+                (records / "needs-source").touch()
+                script_cache.index(records, root / "narrow", target)
             self.assertEqual(kept(root / "seen"), ["dep", "own"])
-            self.assertEqual(kept(root / "stubbed"), ["dep"])
-
-    def test_the_workspace_passes_start_from_the_registry_pass(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            target, records, boot, workspace = root / "t", root / "records", root / "boot", root / "src"
-            for directory in (records, boot, workspace):
-                directory.mkdir()
-            messages = []
-
-            def recorded(name, directory, real, script=False):
-                unit = target / "debug/build" / name / "0123456789abcdef"
-                (unit / "out").mkdir(parents=True)
-                (unit / "fingerprint").mkdir()
-                base = records / (name + ".sh")
-                base.touch()
-                crate = "build_script_build" if script else name
-                base.with_suffix(".sh.args").write_bytes(
-                    f"rustc\0/src\0rustc\0--crate-name\0{crate}\0--out-dir\0{unit / 'out'}\0".encode())
-                base.with_suffix(".sh.env").write_bytes(f"CARGO_MANIFEST_DIR={directory}\0".encode())
-                if real:
-                    base.with_suffix(".sh.real").touch()
-                if script:
-                    messages.append(dict(reason="compiler-artifact", package_id=name,
-                                         manifest_path=str(directory / "Cargo.toml"),
-                                         filenames=[str(unit / "out/build_script_build")],
-                                         target={"kind": ["custom-build"]}))
-                return unit
-
-            script = recorded("dep-script", Path("/registry/dep"), real=True, script=True)
-            library = recorded("dep", Path("/registry/dep"), real=False)
-            own = recorded("own", workspace, real=False)
-            ran = target / "debug/build/own/run0123456789abc"
-            (ran / "out").mkdir(parents=True)
-            messages.append(dict(reason="build-script-executed", package_id=f"path+file://{workspace}#own@0.1.0",
-                                 out_dir=str(ran / "out")))
-            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
-            for marker in ("cargo-complete", "registry-only"):
-                (records / marker).touch()
-            with patch.object(script_cache, "SOURCE", workspace):
-                script_cache.carry(records, target, boot)
-                # The third-party units stay, built or only recorded: Cargo
-                # finds them done. What was recorded of the workspace over
-                # stubs is gone, so the next pass records it as it is.
-                self.assertTrue((script / "fingerprint").is_dir() and (library / "fingerprint").is_dir())
-                self.assertFalse(own.exists() or ran.exists())
-                self.assertEqual(sorted(path.name for path in records.iterdir()),
-                                 ["dep-script.sh", "dep-script.sh.args", "dep-script.sh.env", "dep-script.sh.real",
-                                  "dep.sh", "dep.sh.args", "dep.sh.env"])
-                # Nothing reads a build script's executable from an archive.
-                self.assertEqual((boot / "archived").read_text(), "")
-                # A pass that did not finish gives nothing to start from.
-                script_cache.carry(records, target, boot)
-                self.assertEqual(list(target.iterdir()) + list(records.iterdir()), [])
-
-    def test_the_registry_pass_archives_what_compilers_read_of_its_outputs(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            target, records, boot = root / "t", root / "records", root / "boot"
-            records.mkdir()
-            boot.mkdir()
-            messages = []
-
-            def built(package, crate, generated=None):
-                """A unit Cargo compiled for real; with generated, a build
-                script and the directory its run filled."""
-                unit = target / "debug/build" / package / (crate + "0123456789ab")
-                (unit / "out").mkdir(parents=True)
-                (unit / "fingerprint").mkdir()
-                (unit / "out" / f"lib{crate}.rlib").write_bytes(b"compiled")
-                base = records / (crate + ".sh")
-                base.touch()
-                base.with_suffix(".sh.args").write_bytes(
-                    f"rustc\0/registry\0rustc\0--crate-name\0{crate}\0--out-dir\0{unit / 'out'}\0".encode())
-                base.with_suffix(".sh.env").write_bytes(f"CARGO_MANIFEST_DIR=/registry/{package}\0".encode())
-                base.with_suffix(".sh.real").touch()
-                if generated is None:
-                    return unit
-                messages.append(dict(reason="compiler-artifact", package_id=package,
-                                     manifest_path=f"/registry/{package}/Cargo.toml",
-                                     filenames=[str(unit / "out" / crate)], target={"kind": ["custom-build"]}))
-                run = target / "debug/build" / package / "run0123456789ab"
-                (run / "out").mkdir(parents=True)
-                (run / "fingerprint").mkdir()
-                (run / "run").mkdir()
-                (run / "run/stdout").write_text("cargo::rustc-link-lib=static=native\n")
-                (run / "out/libnative.a").write_bytes(generated)
-                messages.append(dict(reason="build-script-executed", package_id=package, out_dir=str(run / "out")))
-                return run
-
-            run = built("native-sys", "build_script_build", generated=b"native archive")
-            library = built("cc", "cc")
-            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
-            for marker in ("cargo-complete", "registry-only"):
-                (records / marker).touch()
-            (boot / "required").write_text(f"{library / 'out'}\n")
-            (boot / "script-runs").write_text(f"{run / 'out'}\n")
-
-            # The pass archives what a script generated and what it was
-            # compiled from, and not the script's own executable.
-            start = root / "pass-start"
-            script_cache.archive(records, root / "prebuilt", target, start)
-            names = sorted(path.name for path in (root / "prebuilt").iterdir())
-            self.assertEqual(names, ["debug-build-cc-cc0123456789ab.tar", "debug-build-native-sys-run0123456789ab.tar"])
-            with tarfile.open(root / "prebuilt" / names[1]) as tar:
-                member = str(run / "out/libnative.a").lstrip("/")
-                self.assertEqual(tar.extractfile(member).read(), b"native archive")
-
-            # A command's pass that started with those units, from another
-            # command's, packs none it left as it was, and one Cargo built
-            # again in it.
-            start.touch()
-            after = start.stat().st_mtime_ns + 10**9
-            os.utime(start, ns=(after, after))
-            script_cache.archive(records, root / "started", target, start)
-            self.assertEqual(list((root / "started").iterdir()), [])
-            marker = records / "cc.sh.real"
-            before = marker.stat().st_mtime_ns
-            os.utime(marker, ns=(after + 1, after + 1))
-            script_cache.archive(records, root / "started", target, start)
-            self.assertEqual([path.name for path in (root / "started").iterdir()], [names[0]])
-            os.utime(marker, ns=(before, before))
-
-            # A pass that starts from this one reads those units from the
-            # archives, as long as it leaves them as they were.
-            script_cache.carry(records, target, boot)
-            commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
-            archived = lambda: prebuilt_outputs(commands, start, target, boot)
-            self.assertEqual(archived(), {str(run / "out"): names[1], str(library / "out"): names[0]})
-            # Cargo ran the script again in this pass: its output is this
-            # pass's own, and travels with the plan.
-            later = start.stat().st_mtime_ns + 10**9
-            os.utime(run / "run/stdout", ns=(later, later))
-            self.assertEqual(archived(), {str(library / "out"): names[0]})
+            self.assertEqual(kept(root / "narrow"), ["dep"])
 
     def test_workspace_links_metadata_blocks_reuse_from_a_partial_tree(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -376,6 +253,151 @@ class BuildScriptInputs(unittest.TestCase):
             with patch.object(script_cache, "SOURCE", workspace):
                 self.assertTrue(script_cache.registry_needs_workspace({"fixture": manifest}, []))
 
+
+
+class Waves(unittest.TestCase):
+    """What each pass over stubs leaves to do before the next (wave.json).
+
+    A third-party package (sys) has a build script; another (high) has one
+    that is told what the first declared; the workspace's package (own) has
+    one compiled from a third-party crate (helper)."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.records, self.boot, self.answers = root / "rec", root / "boot", root / "answers"
+        self.target, self.source, self.home = root / "t", root / "src", root / "cargo"
+        for directory in (self.records / "scripts", self.boot, self.answers, self.source):
+            directory.mkdir(parents=True)
+        for name, value in (("TARGET", self.target), ("SOURCE", self.source), ("CARGO_HOME", self.home)):
+            patcher = patch.object(plan, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # Each third-party crate is one the lockfile pins: its source is
+        # mounted from the crate's own archive.
+        locked = {f"{name}-1.0.0": dict(name=name, version="1.0.0", checksum=name) for name in ("sys", "high", "helper")}
+        for name, value in (("launcher_readers", []), ("locked_archives", locked)):
+            patcher = patch.object(plan, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.messages = []
+        registry = self.home / "registry/src/index.crates.io-0"
+        self.sys_script = self.compile("sys", registry / "sys-1.0.0", script=True)
+        self.sys_run = self.started("sys", registry / "sys-1.0.0", self.sys_script, key="1" * 32)
+        self.sys = self.compile("sys", registry / "sys-1.0.0", generated=self.sys_run)
+        self.high_script = self.compile("high", registry / "high-1.0.0", script=True)
+        self.high_run = self.started("high", registry / "high-1.0.0", self.high_script, key="2" * 32)
+        self.high = self.compile("high", registry / "high-1.0.0", generated=self.high_run, reads=[self.sys])
+        self.helper = self.compile("helper", registry / "helper-1.0.0")
+        self.own_script = self.compile("own", self.source, script=True, reads=[self.helper])
+        self.own_run = self.started("own", self.source, self.own_script, key="3" * 32)
+        self.own = self.compile("own", self.source, generated=self.own_run, reads=[self.high])
+
+    def compile(self, package, directory, script=False, generated=None, reads=()):
+        """A compiler command Cargo recorded, and the placeholder it left."""
+        crate = "build_script_build" if script else package
+        out = self.target / "debug/build" / package / (crate + "-hash") / "out"
+        out.mkdir(parents=True)
+        (out / (crate if script else f"lib{crate}.rlib")).touch()
+        args = ["rustc", str(directory), "rustc", "--crate-name", crate, "--emit=dep-info,link", "--out-dir", str(out)]
+        for dep in reads:
+            args += ["--extern", f"{Path(dep).parent.parent.name}={dep}/lib{Path(dep).parent.parent.name}.rlib"]
+        env = {"CARGO_MANIFEST_DIR": str(directory), "CARGO_PKG_NAME": package}
+        if generated:
+            env["OUT_DIR"] = generated
+        base = self.records / f"{package}-{crate}.sh"
+        base.write_text(f"rustc {crate}\n")
+        base.with_suffix(".sh.args").write_bytes("".join(f"{a}\0" for a in args).encode())
+        base.with_suffix(".sh.env").write_bytes("".join(f"{k}={v}\0" for k, v in env.items()).encode())
+        if script:
+            self.messages.append(dict(reason="compiler-artifact", package_id=package,
+                                      manifest_path=str(directory / "Cargo.toml"),
+                                      filenames=[str(out / crate)], executable=None, profile={"test": False},
+                                      target={"kind": ["custom-build"]}))
+        return str(out)
+
+    def started(self, package, directory, compiled, key):
+        """A build script as script.sh recorded Cargo starting it."""
+        out = self.target / "debug/build" / package / "run-hash" / "out"
+        out.mkdir(parents=True)
+        base = self.records / "scripts" / f"{package}-run-hash.sh"
+        base.write_text(f"run {package}\n")
+        base.with_suffix(".sh.args").write_bytes(f"script\0{directory}\0{compiled}/build_script_build\0".encode())
+        base.with_suffix(".sh.env").write_bytes(f"CARGO_MANIFEST_DIR={directory}\0OUT_DIR={out}\0".encode())
+        base.with_suffix(".sh.key").write_text(key + "\n")
+        return str(out)
+
+    def wave(self):
+        commands = [Command.read(path) for path in sorted(self.records.glob("*.args"))]
+        plan.wave(self.records, commands, self.messages, self.boot, self.answers)
+        return json.loads((self.records / "wave.json").read_text())
+
+    def test_a_script_runs_once_those_it_is_told_of_have_answered(self):
+        first = self.wave()
+        # The script of high is told what the script of sys declares, and
+        # the workspace's is not run in a step: only sys can run.
+        self.assertEqual([s["name"] for s in first["scripts"]], ["sys-run-hash"])
+        self.assertEqual([u["out"] for u in first["units"]], [self.sys_script])
+        self.assertEqual(first["scripts"][0]["program"],
+                         dict(output=self.sys_script, name="build_script_build",
+                              path=self.sys_script + "/build_script_build"))
+        self.assertFalse(first["serve"])
+        (self.answers / ("1" * 32)).write_text("cargo::rustc-cfg=probed\n")
+        second = self.wave()
+        self.assertEqual([s["name"] for s in second["scripts"]], ["high-run-hash"])
+        self.assertEqual(second["scripts"][0]["prebuilt"], [self.sys_run])
+        self.assertEqual([u["out"] for u in second["units"]], [self.high_script])
+
+    def test_what_a_workspace_script_is_compiled_from_is_built_in_steps(self):
+        for key in ("1" * 32, "2" * 32):
+            (self.answers / key).write_text("")
+        asked = self.wave()
+        # Only the workspace's script waits: a step builds the third-party
+        # crate it is compiled from, and the next pass gives it to Cargo.
+        self.assertFalse(asked["scripts"])
+        self.assertEqual([g["out"] for g in asked["serve"]], [self.helper])
+        self.assertEqual(asked["serve"][0]["recorded"], plan.recorded("rustc helper\n"))
+        self.assertEqual([u["out"] for u in asked["units"]], [self.helper])
+        self.assertFalse((self.boot / "required").exists())
+        (self.records / "helper-helper.sh.served").touch()
+        last = self.wave()
+        self.assertEqual((last["scripts"], last["serve"], last["units"]), ([], [], []))
+        # The passes that see the workspace build the script itself, and
+        # Cargo holds no placeholder for it.
+        self.assertEqual((self.boot / "required").read_text(), self.own_script + "\n")
+        self.assertTrue((self.boot / "workspace-scripts").exists())
+        self.assertFalse((self.boot / "needs-source").exists())
+        self.assertFalse(Path(self.own_script).exists() or Path(self.own_run).exists())
+        self.assertTrue(Path(self.helper).exists())
+
+    def test_a_script_left_to_the_workspace_passes_is_not_asked_again(self):
+        # The script of sys failed in its step, or watches the workspace.
+        # Cargo compiles and runs it where it sees the workspace, and then
+        # the script of high, which is told what it declares.
+        (self.answers / ("1" * 32 + ".pass")).write_text("workspace\n")
+        (self.records / "helper-helper.sh.served").touch()
+        left = self.wave()
+        self.assertEqual((left["scripts"], left["serve"]), ([], []))
+        self.assertEqual((self.boot / "required").read_text(),
+                         "".join(f"{out}\n" for out in sorted([self.own_script, self.sys_script, self.high_script])))
+
+    def test_with_every_script_answered_the_pass_is_the_plan(self):
+        # A workspace without a build script of its own.
+        for path in [*self.records.glob("own-*"), *self.records.glob("scripts/own-*")]:
+            path.unlink()
+        for key in ("1" * 32, "2" * 32):
+            (self.answers / key).write_text("")
+        done = self.wave()
+        self.assertEqual((done["scripts"], done["serve"], done["units"]), ([], [], []))
+        planned = json.loads((self.records / "plan.json").read_text())
+        by_out = {unit["out"]: unit for unit in planned["units"]}
+        # The plan runs no script and compiles none: each library mounts
+        # what its script's step archived.
+        self.assertEqual(sorted(by_out), sorted([self.sys, self.high, self.helper]))
+        self.assertEqual(by_out[self.high]["prebuilt"], [self.high_run])
+        self.assertEqual(planned["prebuilt"], [dict(path=self.high_run, archive="2" * 32 + ".tar"),
+                                               dict(path=self.sys_run, archive="1" * 32 + ".tar")])
 
 
 class BuildScriptSources(unittest.TestCase):

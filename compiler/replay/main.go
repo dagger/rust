@@ -59,6 +59,16 @@ type ReplayDetached struct {
 	Outside bool
 }
 
+// ReplayWaves is what Waves leaves for the rust module.
+type ReplayWaves struct {
+	// Cargo's last planning pass: the plan itself, or the start of the
+	// passes that see the workspace.
+	Pass *dagger.Container
+	// The output directory of each build script that ran in a step of its
+	// own, archived under the name the plan gives it.
+	Archives *dagger.Directory
+}
+
 // artifact is a file of another unit's output that a unit reads.
 type artifact struct {
 	Output string `json:"output"`
@@ -79,8 +89,8 @@ type unit struct {
 	// Sources are the registry source directories the unit reads, each
 	// mounted from its own archive.
 	Sources []string `json:"sources"`
-	// Prebuilt are the output directories of the registry pass the unit
-	// reads, each mounted from its own archive.
+	// Prebuilt are the build script output directories the unit reads, each
+	// mounted from its own archive.
 	Prebuilt []string `json:"prebuilt"`
 	// External is set for a registry or Git crate.
 	External bool `json:"external"`
@@ -99,13 +109,53 @@ type crate struct {
 	Path     string `json:"path"`
 }
 
-// prebuiltOutput is an output directory the registry pass built and archived:
-// what a third-party build script generated, or what it was compiled from.
+// prebuiltOutput is the output directory of a build script that ran in a
+// step of its own: what the script generated.
 type prebuiltOutput struct {
 	// Where Cargo put the directory.
 	Path string `json:"path"`
-	// The archive's name among the pass's archives.
+	// The archive's name among the scripts' archives.
 	Archive string `json:"archive"`
+}
+
+// script is one run of a build script, as Cargo started it while planning.
+type script struct {
+	// Name is what the run's files are called, and Key what tells this run
+	// from any other: Cargo's command for it, environment included.
+	Name string `json:"name"`
+	Key  string `json:"key"`
+	// Command is that command, Out the script's output directory and Dir
+	// its package's.
+	Command string `json:"command"`
+	Out     string `json:"out"`
+	Dir     string `json:"dir"`
+	// Program is the script's executable: a file of the unit that compiles it.
+	Program artifact `json:"program"`
+	// Sources are the registry source directories the run reads, Prebuilt
+	// the output directories of other scripts, and View the plan's archive
+	// of the sources no crates.io archive holds.
+	Sources  []string `json:"sources"`
+	Prebuilt []string `json:"prebuilt"`
+	View     string   `json:"view"`
+}
+
+// given is a unit a planning pass takes as built: its output directory, the
+// name of its files, and the checksum of the command Cargo recorded for it.
+type given struct {
+	Out      string `json:"out"`
+	Name     string `json:"name"`
+	Recorded string `json:"recorded"`
+}
+
+// wavePlan is what one planning pass leaves to do before the next, as
+// plan.py writes it: the build scripts that can run now, the units a later
+// pass takes as built, and the units both are compiled from.
+type wavePlan struct {
+	Supported bool     `json:"supported"`
+	Units     []unit   `json:"units"`
+	Crates    []crate  `json:"crates"`
+	Scripts   []script `json:"scripts"`
+	Serve     []given  `json:"serve"`
 }
 
 type job struct {
@@ -122,7 +172,7 @@ type target struct {
 	View string `json:"view"`
 	// Reads are the files of the build's units the target reads.
 	Reads []artifact `json:"reads"`
-	// Prebuilt are the output directories of the registry pass it reads.
+	// Prebuilt are the build script output directories it reads.
 	Prebuilt []string `json:"prebuilt"`
 }
 
@@ -171,6 +221,25 @@ type result struct {
 	// files are the output files other units read, by name, each keyed by
 	// its content; for an outside unit, its marker alone.
 	files map[string]*dagger.File
+	// later guards files once the unit is done, for the walks after its own.
+	later sync.Mutex
+}
+
+// file is a file of a finished unit's output, keyed by its content. The
+// unit's walk published what its own units read; a later walk that reads
+// another file gets it here, once.
+func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
+	r.later.Lock()
+	defer r.later.Unlock()
+	if f := r.files[name]; f != nil {
+		return f, nil
+	}
+	f, err := r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+	if err != nil {
+		return nil, err
+	}
+	r.files[name] = f
+	return f, nil
 }
 
 // Ready answers once the helper is built: an engine that has built it
@@ -201,16 +270,16 @@ func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
 }
 
 // Sources is what units read that neither they nor the workspace made: the
-// unpacked source of each crate in crates, and each output directory in
-// prebuilt that the registry pass archived in archives, both JSON lists,
-// in their order. Each is a step keyed by its archive's content, so every
-// plan that reads it shares it, and no unit asks the plan for it.
+// unpacked source of each crate in crates, and each build script output
+// directory in prebuilt, archived in archives, both JSON lists, in their
+// order. Each is a step keyed by its archive's content, so every plan that
+// reads it shares it, and no unit asks the plan for it.
 func (m *Replay) Sources(
 	ctx context.Context,
 	// The toolchain, which unpacks the archives.
 	toolchain *dagger.Container,
 	crates string,
-	// The registry pass's archives of what it built.
+	// The archives of what build scripts generated.
 	// +optional
 	archives *dagger.Directory,
 	// +optional
@@ -245,10 +314,17 @@ func unpackCrates(toolchain *dagger.Container, crates []crate) []*dagger.Directo
 	return dirs
 }
 
-// unpackOutputs is each prebuilt output directory, in their order. The pass
-// that made an archive runs again when a manifest changes, and mostly
-// leaves the same files: each is keyed by its content, so what read it
-// stays cached.
+// unpackOutput is a build script's output directory, from its archive keyed
+// by content: a script that ran again and left the same files leaves what
+// read them cached.
+func unpackOutput(toolchain *dagger.Container, file *dagger.File, at string) *dagger.Directory {
+	return toolchain.
+		WithMountedFile("/tmp/prebuilt.tar", file).
+		WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xf /tmp/prebuilt.tar -C /unpacked"}, bare).
+		Directory("/unpacked" + at)
+}
+
+// unpackOutputs is each prebuilt output directory, in their order.
 func unpackOutputs(ctx context.Context, toolchain *dagger.Container, archives *dagger.Directory, built []prebuiltOutput) ([]*dagger.Directory, error) {
 	outs := make([]*dagger.Directory, len(built))
 	errs := make([]error, len(built))
@@ -262,10 +338,7 @@ func unpackOutputs(ctx context.Context, toolchain *dagger.Container, archives *d
 				errs[i] = fmt.Errorf("%s: %w", p.Path, err)
 				return
 			}
-			outs[i] = toolchain.
-				WithMountedFile("/tmp/prebuilt.tar", file).
-				WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xf /tmp/prebuilt.tar -C /unpacked"}, bare).
-				Directory("/unpacked" + p.Path)
+			outs[i] = unpackOutput(toolchain, file, p.Path)
 		}()
 	}
 	wg.Wait()
@@ -280,6 +353,218 @@ type ReplaySources struct {
 	Prebuilt []*dagger.Directory
 }
 
+// maxWaves bounds the planning passes of one command: each but the last two
+// answers at least one build script, and no dependency graph has chains of
+// build scripts that long.
+const maxWaves = 64
+
+// Waves plans a command with Cargo, running each third-party build script
+// in a step of its own. Cargo plans over stubs and runs no script: a
+// stand-in records how Cargo starts each one, and prints the script's
+// answer once it has run. A pass says which scripts can run next (plan.py);
+// they run here, each keyed by what it reads, with the units their binaries
+// are compiled from, and the next pass gives Cargo what they printed. A
+// change to the lockfile therefore runs the passes again, and only the
+// scripts and units it reaches.
+//
+// The build scripts of the workspace, and those that read it, are left to
+// the passes that see the workspace: the last pass here has Cargo take as
+// built the third-party units they are compiled from.
+func (m *Replay) Waves(
+	ctx context.Context,
+	// The toolchain: each unit's and each script's container before its
+	// inputs are mounted.
+	toolchain *dagger.Container,
+	// The container Cargo plans in: the workspace's manifests over stubs,
+	// with the sources of its dependencies.
+	planner *dagger.Container,
+	// The command of a planning pass.
+	command []string,
+) (*ReplayWaves, error) {
+	answers, archives := dag.Directory(), dag.Directory()
+	unpacked := map[string]*dagger.Directory{}
+	built := map[string]*result{}
+	pass := planner
+	for range maxWaves {
+		pass = pass.WithMountedDirectory("/answers", answers).WithExec(command, bare)
+		body, err := pass.File("/rec/actions/wave.json").Contents(ctx)
+		if err != nil {
+			return nil, execFailure(err)
+		}
+		var p wavePlan
+		if err := json.Unmarshal([]byte(body), &p); err != nil {
+			return nil, fmt.Errorf("planning pass: %w", err)
+		}
+		if !p.Supported || len(p.Scripts)+len(p.Serve) == 0 {
+			return &ReplayWaves{Pass: pass, Archives: archives}, nil
+		}
+		for i, dir := range unpackCrates(toolchain, p.Crates) {
+			if unpacked[p.Crates[i].Path] == nil {
+				unpacked[p.Crates[i].Path] = dir
+			}
+		}
+		// The units the scripts are compiled from, less those a wave before
+		// built. Each script runs as soon as its own executable is built.
+		var units []unit
+		for _, u := range p.Units {
+			if built[u.Out] == nil {
+				units = append(units, u)
+			}
+		}
+		planned := pass
+		w := &walk{
+			units:    units,
+			base:     func(int) *dagger.Container { return toolchain },
+			views:    func(dir string) *dagger.Directory { return planned.Directory(dir) },
+			unpacked: unpacked,
+			tolerate: true,
+			built:    built,
+		}
+		for _, s := range p.Scripts {
+			w.reads = append(w.reads, s.Program)
+		}
+		results, err := w.start(ctx)
+		if err != nil {
+			return nil, err
+		}
+		ran, err := runScripts(ctx, toolchain, pass, p.Scripts, unpacked, func(out string) (*result, error) {
+			if r, ok := results[out]; ok {
+				return finished(r, out)
+			}
+			return finished(built[out], out)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := failure(units, results); err != nil {
+			return nil, err
+		}
+		for out, r := range results {
+			built[out] = r
+		}
+		for i, s := range p.Scripts {
+			if ran[i].archive == nil {
+				// Left to the passes that see the workspace.
+				answers = answers.WithNewFile(s.Key+".pass", ran[i].status)
+				continue
+			}
+			answers = answers.WithNewFile(s.Key, ran[i].printed)
+			archives = archives.WithFile(s.Key+".tar", ran[i].archive)
+			unpacked[s.Out] = unpackOutput(toolchain, ran[i].archive, s.Out)
+		}
+		for _, g := range p.Serve {
+			r, err := finished(built[g.Out], g.Out)
+			if err != nil {
+				return nil, err
+			}
+			pass = pass.
+				WithMountedDirectory("/built/"+g.Name, r.dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true}).
+				WithNewFile("/built/"+g.Name+".sum", g.Recorded)
+		}
+	}
+	return nil, errors.New("planning did not settle: a pass kept asking for build scripts")
+}
+
+// finished waits for a unit that a build script or a planning pass needs,
+// and returns its result. Such a unit reads nothing of the workspace.
+func finished(r *result, out string) (*result, error) {
+	if r == nil {
+		return nil, fmt.Errorf("the plan does not build %s", out)
+	}
+	<-r.done
+	if r.err != nil {
+		return nil, r.err
+	}
+	if r.outside {
+		return nil, fmt.Errorf("%s: a third-party unit read the workspace", out)
+	}
+	return r, nil
+}
+
+// scriptRun is what a build script's step left: what the script printed and
+// the archive of its output directory, or with no archive the status that
+// leaves it to the passes that see the workspace.
+type scriptRun struct {
+	printed string
+	archive *dagger.File
+	status  string
+}
+
+// runScripts runs each build script in a step of its own, once its
+// executable is built: the toolchain with the executable, its package's
+// source and what it reads of other scripts mounted read-only, keyed by
+// their content.
+func runScripts(
+	ctx context.Context,
+	toolchain *dagger.Container,
+	pass *dagger.Container,
+	scripts []script,
+	unpacked map[string]*dagger.Directory,
+	// built waits for a unit and returns its result.
+	built func(out string) (*result, error),
+) ([]scriptRun, error) {
+	readOnly := dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true}
+	byContent := core.FileSyncOpts{KeyByContent: true}
+	ran := make([]scriptRun, len(scripts))
+	errs := make([]error, len(scripts))
+	var wg sync.WaitGroup
+	for i, s := range scripts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fail := func(err error) { errs[i] = fmt.Errorf("build script %s: %w", s.Name, err) }
+			ctr := toolchain.WithNewFile("/rec/"+s.Name+".sh", s.Command)
+			if s.View != "" {
+				view, err := pass.Directory(path.Dir(s.View)).File(path.Base(s.View)).Sync(ctx, byContent)
+				if err != nil {
+					fail(err)
+					return
+				}
+				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+			}
+			for _, at := range append(append([]string{}, s.Sources...), s.Prebuilt...) {
+				dir := unpacked[at]
+				if dir == nil {
+					fail(fmt.Errorf("no archive for %s", at))
+					return
+				}
+				ctr = ctr.WithMountedDirectory(at, dir, readOnly)
+			}
+			compiled, err := built(s.Program.Output)
+			if err != nil {
+				fail(err)
+				return
+			}
+			program, err := compiled.file(ctx, s.Program.Name)
+			if err != nil {
+				fail(err)
+				return
+			}
+			step := ctr.
+				WithMountedFile(s.Program.Path, program, core.ContainerWithMountedFileOpts{ReadOnly: true}).
+				WithExec([]string{"bash", "/w/script-run.sh", "/rec/" + s.Name + ".sh", s.Out, s.Dir}, bare)
+			status, err := step.File("/res/status").Contents(ctx)
+			if err != nil {
+				fail(execFailure(err))
+				return
+			}
+			if status = strings.TrimSpace(status); status != "0" {
+				ran[i].status = status
+				return
+			}
+			if ran[i].printed, err = step.File("/res/stdout").Contents(ctx); err != nil {
+				fail(err)
+				return
+			}
+			if ran[i].archive, err = step.File("/res/out.tar").Sync(ctx, byContent); err != nil {
+				fail(err)
+			}
+		}()
+	}
+	wg.Wait()
+	return ran, errors.Join(errs...)
+}
+
 // Detached builds the third-party units that read nothing of the workspace:
 // those of plan, the file plan.py writes them in. The call is keyed by the
 // content of that file, which no edit to the workspace changes, so a
@@ -289,7 +574,7 @@ func (m *Replay) Detached(
 	ctx context.Context,
 	// The toolchain: each unit's container before its inputs are mounted.
 	toolchain *dagger.Container,
-	// The registry pass's archives of what it built.
+	// The archives of what build scripts generated.
 	archives *dagger.Directory,
 	// The units, what they mount and the files read from them.
 	plan *dagger.File,
@@ -480,6 +765,39 @@ type walk struct {
 // run builds every unit and returns their results by output directory, or
 // the failure at the bottom of the first failed chain.
 func (w *walk) run(ctx context.Context) (map[string]*result, error) {
+	results, err := w.start(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := failure(w.units, results); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// failure waits for the units and returns the failure at the bottom of the
+// first failed chain, if one failed.
+func failure(units []unit, results map[string]*result) error {
+	var failures []string
+	for _, u := range units {
+		r := results[u.Out]
+		<-r.done
+		if r.err != nil {
+			failures = append(failures, r.err.Error())
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	// Report each failure once: the unit that failed, not every dependent
+	// that waited on it.
+	sort.Strings(failures)
+	return errors.New(shortest(failures))
+}
+
+// start starts every unit and returns their results by output directory,
+// each done when its unit is.
+func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 	results := map[string]*result{}
 	consumers := map[string][]string{}
 	publish := map[string]map[string]bool{}
@@ -527,11 +845,8 @@ func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 	first := firstSlots(w.units, results, heights, limit)
 	slots := newGate(limit - len(first))
 
-	var wg sync.WaitGroup
 	for i, u := range w.units {
-		wg.Add(1)
 		go func() {
-			defer wg.Done()
 			r := results[u.Out]
 			defer close(r.done)
 			id := u.name()
@@ -605,9 +920,9 @@ func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 					continue
 				}
 				mounted[at] = true
-				f := dr.files[name]
-				if f == nil {
-					r.err = fmt.Errorf("%s: %s did not publish %s", id, a.Output, name)
+				f, err := dr.file(ctx, name)
+				if err != nil {
+					r.err = fmt.Errorf("%s: %w", id, err)
 					return
 				}
 				if dr.outside || named[name] {
@@ -675,20 +990,6 @@ func (w *walk) run(ctx context.Context) (map[string]*result, error) {
 				r.files[name] = files[k]
 			}
 		}()
-	}
-	wg.Wait()
-
-	var failures []string
-	for _, u := range w.units {
-		if r := results[u.Out]; r.err != nil {
-			failures = append(failures, r.err.Error())
-		}
-	}
-	if len(failures) > 0 {
-		// Report each failure once: the unit that failed, not every
-		// dependent that waited on it.
-		sort.Strings(failures)
-		return nil, errors.New(shortest(failures))
 	}
 	return results, nil
 }
