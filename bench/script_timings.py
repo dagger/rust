@@ -12,7 +12,7 @@ def enable_reports(module):
     # execute real scripts: the workspace's own.
     script = module / "compiler/scripts/plan.sh"
     text = script.read_text()
-    start = 'if ! RUSTC_WRAPPER=/w/record.sh cargo "$@"'
+    start = 'if ! RUSTC_WRAPPER=/w/record cargo "$@"'
     if text.count(start) != 1:
         raise ValueError("Cannot locate the planner's real Cargo invocation")
     timing = 'time python3 -B /w/plan.py "$1" "$REC" "$coverage"'

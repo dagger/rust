@@ -187,12 +187,21 @@ type Rust {
   # need the sources. A command therefore builds its layers once (planned),
   # and each step takes the layers beneath it as values.
 
+  # What Cargo runs in place of every compiler while it plans, once per unit
+  # and per pass: a program, compiled with the project's own toolchain in a
+  # step that its source alone keys.
+  let recorder(rust: Container!): File! {
+    exec(rust.withMountedDirectory("/recorder", helpers(["record.rs"])),
+      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/record", "/recorder/record.rs"]).file("/tmp/record")
+  }
+
   # The manifests with a stub at each Rust file's place: all Cargo needs to
   # resolve the workspace.
   let stubbedManifests(source: Directory!, rust: Container!): Container! {
     # Every planning step is built on this one: it holds all the scripts.
     let staged = rust
       .withDirectory("/w", helpers)
+      .withFile("/w/record", recorder(rust))
       .withWorkdir("/src")
       .withNewFile("/view/rust-files", rustFileNames(source))
       .withDirectory("/src", manifests(source))
