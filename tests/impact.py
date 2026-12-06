@@ -44,6 +44,8 @@ env = {k: v for k, v in os.environ.items() if k not in {
 } and not k.startswith("OTEL_")}
 env.update(DAGGER_ENGINE=args.engine, DAGGER_NO_NAG="1", XDG_CONFIG_HOME=str(args.output / "config"))
 EVERY = {"a", "b", "c", "app"}
+# The fixture's crates that read each crate, directly or through another.
+READERS = {"a": {"b", "app"}, "b": {"app"}}
 # Every run's sources and edits are its own: on an engine that has run this
 # test before, identical ones would be cache hits, and nothing would run.
 RUN = os.urandom(6).hex()
@@ -83,8 +85,9 @@ def changed_paths(project):
 
 
 def beyond_cargo(what, ran, cargo, changed):
-    """The work the module did that Cargo did not, each with the reason it is
-    accepted. Any other difference fails: it is work nobody decided on."""
+    """The differences between the work the module did and Cargo's, each with
+    the reason it is accepted. Any other difference fails: it is work nobody
+    decided on, or a change the module missed."""
     done = {("compile:" + name, "graph") for name in ran["compiled"]}
     done |= {("compile:" + item.split(":", 1)[1], item.split(":", 1)[0]) for item in ran["plan_compiled"]}
     done |= {("run:" + item.split(":", 1)[1], item.split(":", 1)[0]) for item in ran["plan_ran"]}
@@ -102,7 +105,16 @@ def beyond_cargo(what, ran, cargo, changed):
         else:
             raise AssertionError((what, "the module did work Cargo does not", item, origin,
                                   "Cargo did", sorted(cargo), "changed", changed))
-        accepted.append(f"{item} ({reason})")
+        accepted.append(f"beyond Cargo: {item} ({reason})")
+    # The other way round is accepted only for what reads a crate the module
+    # did build again: the crate came out unchanged, so its readers stayed
+    # cached where Cargo, which goes by time, built them again. Anything else
+    # Cargo did alone is a change the module did not see.
+    rebuilt = {item.split(":")[1] for item, _ in done}
+    for item in sorted(cargo - {item.replace("-", "_") for item, _ in done}):
+        through = sorted(crate for crate in rebuilt if item.split(":")[1] in READERS.get(crate, ()))
+        assert through, (what, "Cargo did work the module did not", item, "changed", changed)
+        accepted.append(f"spared: {item} ({through[0]} came out unchanged)")
     return accepted
 
 
@@ -141,6 +153,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     write(".gitignore", "target\n")
     write("README.md", f"impact fixture {RUN}\n")
+    write("clippy.toml", "# The workspace's Clippy configuration.\n")
     write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "app"]\nresolver = "2"\n')
     for name, needs in (("a", []), ("b", ["a"]), ("c", []), ("app", ["b"])):
         build = 'build = "tooling/generate.rs"\n' if name == "b" else ""
@@ -219,7 +232,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         cargo_work(project, "build")
         print(f"PASS build  {what:42} layers {sorted(layers) or '-'}  crates {sorted(compiled) or '-'}", flush=True)
         for difference in extra:
-            print(f"     beyond Cargo: {difference}", flush=True)
+            print(f"     {difference}", flush=True)
         (project / "dagger.toml").write_text("\n".join(["[modules.rust]", f"source = {json.dumps(str(module))}",
                                                          "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}"]) + "\n")
 
@@ -245,7 +258,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         cargo_work(project, "test")
         print(f"PASS tests  {what:42} ran {sorted(tested) or '-'}", flush=True)
         for difference in extra:
-            print(f"     beyond Cargo: {difference}", flush=True)
+            print(f"     {difference}", flush=True)
 
     # Warm a single package and an overlapping pair. A new test in c must
     # run for either selection containing c. Switching back to a previously
@@ -304,6 +317,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("unrelated file", "release-notes.txt", {"plan"}, set()),
         ("leaf crate", "c/src/lib.rs", set(), {"c"}),
         ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
+        # Clippy reads the workspace's clippy.toml for every member.
+        ("Clippy's configuration", "clippy.toml", {"plan"}, {"clippy": EVERY}),
     ]
     checks = ("check", "clippy", "fmt")
     # Cargo is the reference for the commands that compile.
@@ -313,11 +328,14 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         if kind in compared:
             cargo_work(project, kind)
         for what, path, layers, compiled in edits:
+            if isinstance(compiled, dict):
+                compiled = compiled.get(kind, set())
             file = project / path if path else None
             original = file.read_bytes() if file and file.exists() else None
             if file:
                 file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_bytes((original or b"") + b"\n// impact probe\n")
+                comment = b"//" if path.endswith(".rs") else b"#"
+                file.write_bytes((original or b"") + b"\n" + comment + b" impact probe\n")
             ran = trace(project, kind)
             extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project)) if kind in compared else []
             if kind == "fmt":
@@ -335,6 +353,6 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 cargo_work(project, kind)
             print(f"PASS {kind:6} {what}", flush=True)
             for difference in extra:
-                print(f"     beyond Cargo: {difference}", flush=True)
+                print(f"     {difference}", flush=True)
 
 print("All cache impact checks passed", flush=True)
