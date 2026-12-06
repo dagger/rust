@@ -106,10 +106,12 @@ func (r ReplayBuild) MarshalJSON() ([]byte, error) {
 		Directories []*dagger.Directory
 		Marks       *dagger.Directory
 		Logs        *dagger.Directory
+		Runners     []*dagger.Container
 	}
 	concrete.Directories = r.Directories
 	concrete.Marks = r.Marks
 	concrete.Logs = r.Logs
+	concrete.Runners = r.Runners
 	return json.Marshal(&concrete)
 }
 
@@ -118,6 +120,7 @@ func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
 		Directories []*dagger.Directory
 		Marks       *dagger.Directory
 		Logs        *dagger.Directory
+		Runners     []*dagger.Container
 	}
 	err := json.Unmarshal(bs, &concrete)
 	if err != nil {
@@ -126,6 +129,7 @@ func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
 	r.Directories = concrete.Directories
 	r.Marks = concrete.Marks
 	r.Logs = concrete.Logs
+	r.Runners = concrete.Runners
 	return nil
 }
 
@@ -263,6 +267,13 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg detached", err))
 				}
 			}
+			var runners []*core.Container
+			if inputArgs["runners"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["runners"]), &runners)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg runners", err))
+				}
+			}
 			var request string
 			if inputArgs["request"] != nil {
 				err = json.Unmarshal([]byte(inputArgs["request"]), &request)
@@ -270,7 +281,7 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg request", err))
 				}
 			}
-			return (*Replay).Schedule(&parent, ctx, planner, bases, sources, detached, request)
+			return (*Replay).Schedule(&parent, ctx, planner, bases, sources, detached, runners, request)
 		case "Sources":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)

@@ -88,26 +88,6 @@ type RustPlan {
   prebuilt: [PrebuiltOutput!]!
 }
 
-type CompilerInput {
-  let directory: Directory!
-  let name: String!
-  let path: String!
-  let deferred: String!
-
-  # If a producer is waiting for an outside source, carry its marker at the
-  # expected path so its consumers wait too.
-  let mount: {{path: String!, file: File!}}! {
-    {{path: path, file: directory.file(name).sync(keyByContent: true)}} rescue
-      {{path: deferred, file: directory.file(".outside").sync(keyByContent: true)}}
-  }
-}
-
-let mountInputs(from: Container!, inputs: [CompilerInput!]!): Container! {
-  inputs.{{mount}}.reduce(from) { mounted, input =>
-    mounted.withMountedFile(input.mount.path, input.mount.file)
-  }
-}
-
 # A helper result is selected by ID in one query and loaded back here.
 let replayDirectory(id: ID!): Directory! {
   case (node(id: id)) {
@@ -116,9 +96,9 @@ let replayDirectory(id: ID!): Directory! {
   }
 }
 
-let replayFile(id: ID!): File! {
+let replayContainer(id: ID!): Container! {
   case (node(id: id)) {
-    file: File! => file
-    else => raise "Expected a compiler output file"
+    ctr: Container! => ctr
+    else => raise "Expected a test target's container"
   }
 }
