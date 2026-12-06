@@ -135,6 +135,37 @@ def bootstrap(commands, messages):
         (BOOTSTRAP / "needs-source").touch()
 
 
+def work(records, stamp):
+    """Print what this pass did beyond asking Cargo for its commands: the
+    units it compiled for build scripts and the build scripts it ran, each
+    marked as the workspace's or a third party's. The tests hold every kind
+    of change to this list: work done here is in no other count."""
+    since = stamp.stat().st_mtime_ns
+    compiled = []
+    for marker in records.glob("*.sh.real"):
+        if marker.stat().st_mtime_ns < since:
+            continue
+        command = Command.read(marker.with_suffix("").with_suffix(".sh.args"))
+        origin = "workspace" if command.package_dir.is_relative_to(SOURCE) else "registry"
+        script = ":script" if next(values(command.args, "--crate-name"), "").startswith("build_script_") else ""
+        compiled.append(f"{origin}:{command.env.get('CARGO_PKG_NAME', '?')}{script}")
+    ran = []
+    messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
+    for message in messages:
+        if message["reason"] != "build-script-executed":
+            continue
+        out = Path(message["out_dir"]).parent
+        stdout = next((p for p in (out / "run/stdout", out / "output") if p.is_file()), None)
+        if stdout is None or stdout.stat().st_mtime_ns < since:
+            continue
+        identity = message["package_id"]
+        tail = identity.rsplit("#", 1)[-1]
+        name = tail.split("@")[0] if "@" in tail else identity.rsplit("#", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+        ran.append(f"{'workspace' if identity.startswith('path+') else 'registry'}:{name}")
+    print(f"rust planner work: compiled=[{','.join(sorted(set(compiled)))}] ran=[{','.join(sorted(set(ran)))}]",
+          file=sys.stderr)
+
+
 def check_config():
     for directory in (SOURCE / ".cargo", CARGO_HOME, Path("/.cargo")):
         config = next((directory / name for name in ("config", "config.toml") if (directory / name).is_file()), None)
@@ -393,6 +424,8 @@ if __name__ == "__main__":
     try:
         if mode == "config":
             check_config()
+        elif mode == "work":
+            work(records, Path(options[0]))
         else:
             commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
             messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]

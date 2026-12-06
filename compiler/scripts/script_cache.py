@@ -42,7 +42,9 @@ def index(records, cache, target=TARGET):
     scripts = [m for m in messages if m["reason"] == "compiler-artifact" and "custom-build" in m["target"]["kind"]]
     manifests = {m["package_id"]: Path(m["manifest_path"]) for m in scripts}
     runs = [m for m in messages if m["reason"] == "build-script-executed" and m["package_id"] in manifests]
-    widening = (records / "needs-source").exists()
+    # A pass that did not see the workspace as it is gives only the units of
+    # third-party packages: one that needs a wider view, or one over stubs.
+    widening = (records / "needs-source").exists() or (records / "registry-only").exists()
     if widening and registry_needs_workspace(manifests, runs):
         return
     selected = {}
