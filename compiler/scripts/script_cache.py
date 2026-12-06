@@ -8,7 +8,7 @@ import sys
 import tarfile
 import tomllib
 
-from plan import BOOTSTRAP, SOURCE, TARGET, Command, archive_name, stable, values
+from plan import BOOTSTRAP, PASS_START, SOURCE, TARGET, Command, archive_name, left_as_found, stable, values
 from plan_inputs import rerun_directives
 
 
@@ -93,12 +93,17 @@ def archived(records, target=TARGET):
         yield out
 
 
-def archive(records, archives, target=TARGET):
+def archive(records, archives, target=TARGET, start=PASS_START):
     """Pack each of those directories. A compiler that reads one mounts it
     unpacked, the way it mounts a crate's source, so no later pass packs
-    these files again."""
+    these files again. Nor does this one pack what it started with, from
+    another command's pass, and left as it was: that pass archived it."""
     archives.mkdir(parents=True, exist_ok=True)
+    scripts = genuine(records, target)
     for out in archived(records, target):
+        script = scripts[out]
+        if left_as_found(out, script and Path(str(script) + ".real"), start):
+            continue
         with tarfile.open(archives / archive_name(unit(out, target)), "w") as tar:
             tar.add(out, arcname=out.lstrip("/"), filter=stable)
 
