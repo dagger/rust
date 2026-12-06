@@ -458,10 +458,10 @@ def main():
     definition = "type Rust {"
     debug = '''
   pub contractPlan(ws: Workspace!, packages: [String!]! = []): Directory! {
-    planLayer(projectSource(ws), "test", packages).directory("/rec/actions")
+    planned(projectSource(ws), "test", packages).built.directory("/rec/actions")
   }
   pub contractScriptLogs(ws: Workspace!, kind: String!): Directory! {
-    planLayer(projectSource(ws), kind).directory("/t").filter(include: ["**/run/stderr"])
+    planned(projectSource(ws), kind).built.directory("/t").filter(include: ["**/run/stderr"])
   }
 '''
     main_file.write_text(main_file.read_text().replace(definition, definition + debug, 1))

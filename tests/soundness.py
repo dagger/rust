@@ -246,7 +246,7 @@ def run_project():
     shutil.copytree(module / "compiler", inspected / "compiler")
     debug = '''
   pub contractArtifacts(ws: Workspace!): Directory! {
-    assert("This workspace needs ordinary Cargo for builds") { plansPerCrate(projectSource(ws), "build") }
+    assert("This workspace needs ordinary Cargo for builds") { compile(projectSource(ws), "build") != null }
     artifacts(ws)
   }
 '''
