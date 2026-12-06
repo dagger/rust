@@ -6,10 +6,11 @@ and test steps that ran, and how much engine traffic it took. Where Cargo's
 own timing report exists for the same command, it is the reference: a command
 that ran more compiler steps than fresh Cargo ran units is a reuse failure.
 
-  python3 bench/reuse.py RUN [--report /path/to/wcprof-report] [--max-compiles N]
+  python3 bench/reuse.py RUN [--report /path/to/wcprof-report] [--max-compiles N] [--max-plan SECONDS]
 
-Exits 1 on a reuse failure, or when a command ran more compiler steps than
---max-compiles allows (for a replayed commit, where Cargo left no report).
+Exits 1 on a reuse failure, when a command ran more compiler steps than
+--max-compiles allows (for a replayed commit, where Cargo left no report), or
+when a command after the first revision planned for longer than --max-plan.
 """
 import argparse
 import glob
@@ -100,6 +101,8 @@ def main():
     parser.add_argument("run")
     parser.add_argument("--report")
     parser.add_argument("--max-compiles", type=int)
+    parser.add_argument("--max-plan", type=float, metavar="SECONDS",
+                        help="fail when a command after the first revision spends longer than this planning")
     args = parser.parse_args()
     report = find_report(args.report)
     seconds = {}
@@ -117,7 +120,9 @@ def main():
         print(f"== {name} (round {round_})")
         print(f"{'command':26} {'dagger':>8} {'cargo':>8} {'cargo inc':>9} {'compiles':>8} {'cargo units':>11} {'plans':>5} {'tests':>5} {'clients':>7} {'calls':>7}  |"
               f" {'fixed':>5} {'plan':>5} {'glue':>5} {'walk':>5} {'compile':>7} {'tests':>5}")
+        first = None
         for window in map(json.loads, open(windows)):
+            first = first or window["scenario"].split()[0]
             dump = os.path.join(project, window["log"].replace(".log", ".wcprof"))
             if not os.path.isfile(dump):
                 continue
@@ -135,6 +140,10 @@ def main():
             verdict = ""
             if units is not None and counts["compiles"] > units:
                 verdict = "  <-- more than Cargo"
+                failed = True
+            if (args.max_plan is not None and where and where["plan"] > args.max_plan
+                    and window["scenario"].split()[0] != first):
+                verdict = "  <-- planning over the limit"
                 failed = True
             if args.max_compiles is not None and counts["compiles"] > args.max_compiles:
                 verdict = "  <-- over the limit"
