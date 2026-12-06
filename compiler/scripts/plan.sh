@@ -10,7 +10,7 @@ mkdir -p "$REC" /t
 : > /tmp/pass-start
 report() { python3 -B /w/plan.py work "$REC" /tmp/pass-start || true; }
 unsupported() {
-  printf '{"supported":false,"units":[],"crates":[]}\n' > "$REC/plan.json"
+  printf '{"supported":false,"units":[],"crates":[],"prebuilt":[]}\n' > "$REC/plan.json"
   exit 0
 }
 project() {
@@ -31,11 +31,14 @@ fi
 if [ "$coverage" = scripts ]; then
   # Third-party build scripts read nothing of the workspace. Cargo compiles
   # and runs them here over the stubs, so that a pass which sees the sources
-  # finds them done: they are not built again when a source changes.
+  # finds them done: they are not built again when a source changes. What
+  # they leave is archived here, once, for the compilers that read it.
+  mkdir -p /prebuilt
   [ -f /boot/required ] || exit 0
   RUSTC_WRAPPER=/w/record.sh cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl" || exit 0
   touch "$REC/cargo-complete" "$REC/registry-only"
   report
+  python3 -B /w/script_cache.py archive "$REC" /prebuilt
   exit 0
 fi
 [ -f /boot/required ] || unsupported

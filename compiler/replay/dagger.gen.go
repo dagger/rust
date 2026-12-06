@@ -92,20 +92,24 @@ func (r *ReplayOutput) UnmarshalJSON(bs []byte) error {
 func (r ReplaySources) MarshalJSON() ([]byte, error) {
 	var concrete struct {
 		Directories []*dagger.Directory
+		Prebuilt    []*dagger.Directory
 	}
 	concrete.Directories = r.Directories
+	concrete.Prebuilt = r.Prebuilt
 	return json.Marshal(&concrete)
 }
 
 func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
 	var concrete struct {
 		Directories []*dagger.Directory
+		Prebuilt    []*dagger.Directory
 	}
 	err := json.Unmarshal(bs, &concrete)
 	if err != nil {
 		return err
 	}
 	r.Directories = concrete.Directories
+	r.Prebuilt = concrete.Prebuilt
 	return nil
 }
 
@@ -209,7 +213,21 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg crates", err))
 				}
 			}
-			return (*Replay).Sources(&parent, toolchain, crates)
+			var archives *core.Directory
+			if inputArgs["archives"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["archives"]), &archives)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg archives", err))
+				}
+			}
+			var prebuilt string
+			if inputArgs["prebuilt"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["prebuilt"]), &prebuilt)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg prebuilt", err))
+				}
+			}
+			return (*Replay).Sources(&parent, ctx, toolchain, crates, archives, prebuilt)
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}

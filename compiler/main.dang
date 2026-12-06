@@ -4,6 +4,9 @@ type Compiler {
   toolchain: Container!
   clippyToolchain: Container
   built: Container!
+  # Archives of what the pass over the registry alone built, by the name the
+  # plan gives each.
+  archives: Directory!
   source: Directory!
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
@@ -108,13 +111,23 @@ type Compiler {
     }
   }
 
-  let testTarget(u: RustUnit!, source: Directory!, members: [String!]!, extras: [String!]!, outs: Map[Directory!]!): TestTarget! {
+  let testTarget(
+    u: RustUnit!,
+    source: Directory!,
+    members: [String!]!,
+    extras: [String!]!,
+    outs: Map[Directory!]!,
+    prebuilt: Map[Directory!]!,
+  ): TestTarget! {
     let script = if (u.kind == "doctest") { u.script } else { u.runner }
     let view = if (u.kind == "doctest") { u.view } else { u.runtimeView }
     let path = "/rec/" + unitID(u) + ".sh"
     let runner = withSources(actionBase(script, view, path), u, source, members, extras)
     let prepared = if (u.kind == "doctest") {
-      mountInputs(runner, compileInputs(u, outs))
+      # A doctest is compiled where it runs: it reads what a compile reads.
+      u.prebuilt.reduce(mountInputs(runner, compileInputs(u, outs))) { mounted, at =>
+        mounted.withMountedDirectory(at, prebuilt.get(at)!, readOnly: true)
+      }
     } else {
       let binary = outputFile(outs, u.out, u.executable, u.out + "/" + u.executable)
       let files = (u.runtime + u.helpers).map { input => outputFile(outs, input.output, input.name, input.path) }
@@ -150,11 +163,13 @@ type Compiler {
     let request = JSON.encode({{
       jobs: compiles.map { u => {{unit: u}} },
       crates: plan.crates,
+      prebuilt: plan.prebuilt,
       tolerate: tolerate,
     }}) :: String!
-    # One cached call gives every crate's source: asking per crate would
-    # have the engine look each one up on every command.
-    let sources = replay.sources(toolchain: toolchain, crates: JSON.encode(plan.crates) :: String!)
+    # One cached call gives every crate's source and every prebuilt output:
+    # asking for each would have the engine look it up on every command.
+    let sources = replay.sources(toolchain: toolchain, crates: JSON.encode(plan.crates) :: String!,
+      archives: archives, prebuilt: JSON.encode(plan.prebuilt) :: String!)
     let outputs = replay.schedule(planner: built, bases: bases, sources: sources, request: request).{{directory.{{id}}, status.{{id}}, log.{{id}}}}
     let outs: Map[Directory!]! = [:]
     let logs: Map[File!]! = [:]
@@ -167,9 +182,19 @@ type Compiler {
       if (denyWarnings and !u.external) { logs = logs.with(unitID(u), replayFile(result.log.id)) }
       index += 1
     }
-    let tests = required.filter { u =>
+    let selected = required.filter { u =>
       run and (only.isEmpty or only.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
-    }.map { u => testTarget(u, source, members, extras.get(packageDir(u)) ?? noExtras, outs) }
+    }
+    let prebuilt: Map[Directory!]! = [:]
+    if (selected.any { u => u.kind == "doctest" and !u.prebuilt.isEmpty }) {
+      let unpacked = sources.prebuilt.{{id}}
+      let at = 0
+      plan.prebuilt.each { output =>
+        prebuilt = prebuilt.with(output.path, replayDirectory(unpacked[at]!.id))
+        at += 1
+      }
+    }
+    let tests = selected.map { u => testTarget(u, source, members, extras.get(packageDir(u)) ?? noExtras, outs, prebuilt) }
     {{outs: outs, marks: directory.withFiles(".", marks), tests: tests, logs: logs}}
   }
 

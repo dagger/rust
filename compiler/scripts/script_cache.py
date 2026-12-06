@@ -5,9 +5,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 
-from plan import BOOTSTRAP, SOURCE, TARGET, Command
+from plan import BOOTSTRAP, SOURCE, TARGET, Command, archive_name, stable, values
 from plan_inputs import rerun_directives
 
 
@@ -34,10 +35,12 @@ def registry_needs_workspace(manifests, runs):
     return False
 
 
-def index(records, cache, target=TARGET):
-    cache.mkdir(parents=True)
+def genuine(records, target=TARGET):
+    """The units a pass built for real that another may start from: each
+    output directory, with the recorded command of a compile and None for a
+    build script's run. Empty when the pass gives nothing usable."""
     if not (records / "cargo-complete").is_file():
-        return
+        return {}
     messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
     scripts = [m for m in messages if m["reason"] == "compiler-artifact" and "custom-build" in m["target"]["kind"]]
     manifests = {m["package_id"]: Path(m["manifest_path"]) for m in scripts}
@@ -46,7 +49,7 @@ def index(records, cache, target=TARGET):
     # third-party packages: one that needs a wider view, or one over stubs.
     widening = (records / "needs-source").exists() or (records / "registry-only").exists()
     if widening and registry_needs_workspace(manifests, runs):
-        return
+        return {}
     selected = {}
     real = set()
     for marker in records.glob("*.sh.real"):
@@ -58,21 +61,45 @@ def index(records, cache, target=TARGET):
     # A successful Cargo invocation can still have run a recording stub if
     # its graph changed after discovery. Such a run is never a usable result.
     if any(not any(str(Path(p).parent) in real for p in m["filenames"]) for m in scripts):
-        return
+        return {}
     for m in runs:
         if not widening or not manifests[m["package_id"]].is_relative_to(SOURCE):
             selected[m["out_dir"]] = None
+    return {out: script for out, script in selected.items()
+            if (key := unit(out, target)) is not None and (target / key / "fingerprint").is_dir()}
+
+
+def index(records, cache, target=TARGET):
+    cache.mkdir(parents=True)
+    selected = genuine(records, target)
+    if selected and (records / "registry-only").exists():
+        # What the pass over the registry alone gives is archived too
+        # (archive): a unit restored from here can be read from there.
+        (cache / ".archived").touch()
     for out, script in selected.items():
-        key = unit(out, target)
-        if key is None or not (target / key / "fingerprint").is_dir():
-            continue
         # The target itself stays in the producer's immutable filesystem.
-        destination = cache / key
+        destination = cache / unit(out, target)
         destination.mkdir(parents=True)
         if script is not None:
             for suffix in ("", ".args", ".env", ".real"):
                 src = Path(str(script) + suffix)
                 shutil.copyfile(src, destination / src.name)
+
+
+def archive(records, archives, target=TARGET):
+    """Pack each output directory the pass over the registry alone built:
+    what third-party build scripts generated and what they were compiled
+    from. A compiler that reads one mounts it unpacked, the way it mounts a
+    crate's source, so no later pass packs these files again."""
+    archives.mkdir(parents=True, exist_ok=True)
+    for out, script in genuine(records, target).items():
+        if script is not None:
+            name = next(values(Command.read(script.with_suffix(".sh.args")).args, "--crate-name"), "")
+            if name.startswith("build_script_"):
+                # Only Cargo runs a build script's executable.
+                continue
+        with tarfile.open(archives / archive_name(unit(out, target)), "w") as tar:
+            tar.add(out, arcname=out.lstrip("/"), filter=stable)
 
 
 def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
@@ -94,11 +121,16 @@ def restore(cache, records, previous, target=TARGET, boot=BOOTSTRAP):
             subprocess.run(["cp", "-a", "--reflink=auto", previous / key, dest], check=True)
             for file in saved.glob("*.sh*"):
                 shutil.copyfile(file, records / file.name)
+            if (cache / ".archived").is_file():
+                with (boot / "archived").open("a") as archived:
+                    archived.write(f"{key}\n")
 
 
 if __name__ == "__main__":
     mode, records, cache = sys.argv[1:]
     if mode == "index":
         index(Path(records), Path(cache))
+    elif mode == "archive":
+        archive(Path(records), Path(cache))
     else:
         restore(Path(cache), Path(records), Path("/view/script-target"))
