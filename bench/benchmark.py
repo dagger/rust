@@ -77,17 +77,25 @@ HISTORIES = {
         "d374369121043fa3e15ff860fb7315b0b313c01c",
         "411e0f62356ab93ebf316431ef9e8967897c3ddb",
     ]),
-    # The parent and child Mr. Boxington's own benchmark pins for its commit
-    # scenario (benchmarks/real_world.py in jdx/mr-boxington).
+    # hk and aube: the parent and child Mr. Boxington's own benchmark pins
+    # for its commit scenario (benchmarks/real_world.py in jdx/mr-boxington).
     "hk": ("https://github.com/jdx/hk", "", [], [
         "27bb615768b85c9ac88e2abf8895219b44462871",
         "fc29ead1456ba7c1f62826c284126410a4014b00",
+    ]),
+    "aube": ("https://github.com/jdx/aube", "", [], [
+        "48b859b13cf05663f622e55426ea3902162bd5b7",
+        "478121b5d9475b9ef710022009d6cebf6bd573a3",
     ]),
     "nushell": ("https://github.com/nushell/nushell", "", ["nu-command"], [
         "269abfc8fa1e2f6d78d4df4bf1b1e46dc1f09cd5",
         "35d9ec179bb8dd8dbf7112fa7deab19c21d02fe8",
     ]),
 }
+
+# The Debian packages a project's build needs beyond the image. Cargo's
+# container installs them before any timing; the module is given their names.
+SYSTEM_PACKAGES = {"aube": ["cmake"]}
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--cli", type=Path, required=True)
@@ -257,12 +265,27 @@ def history_base(source, name):
     return clone, trees
 
 
+def disk_pressure():
+    """The share of the last ten seconds, in percent, that some task spent waiting for a disk."""
+    try:
+        return float(re.search(r"avg10=([0-9.]+)", Path("/proc/pressure/io").read_text()).group(1))
+    except (OSError, AttributeError):
+        return 0.0
+
+
 def settle(limit=1.5, patience=1800):
-    """Wait for a quiet machine: a timing taken beside other work measures that work too."""
+    """Wait for a quiet machine: a timing taken beside other work measures that work too.
+
+    The disk is part of the machine. An engine that has just unpacked its
+    images, and a round that has just deleted its engines, leave the kernel
+    writing for a minute or two, and the next command waits behind it.
+    """
+    os.sync()
     waited = 0
-    while os.getloadavg()[0] > limit and waited < patience:
+    while (os.getloadavg()[0] > limit or disk_pressure() > 1) and waited < patience:
         if not waited:
-            print(f"Waiting for the machine to go quiet (load {os.getloadavg()[0]:.1f})", flush=True)
+            print(f"Waiting for the machine to go quiet (load {os.getloadavg()[0]:.1f}, "
+                  f"disk pressure {disk_pressure():.0f}%)", flush=True)
         time.sleep(15)
         waited += 15
     return round(os.getloadavg()[0], 2)
@@ -338,11 +361,13 @@ for round_no in range(args.rounds):
             git(source, "fetch", "--quiet", "--depth", "1", str(checkout(name).resolve()), PROJECTS[name][1])
             git(source, "checkout", "--quiet", "--detach", "FETCH_HEAD")
         locked = (source / "Cargo.lock").exists()
+        system_packages = SYSTEM_PACKAGES.get(name, [])
         def use_module(path, fallback=False):
             (source / "dagger.toml").write_text(
                 f"[modules.rust]\nsource = {json.dumps(str(path))}\n"
                 f"[modules.rust.settings]\nimage = {json.dumps(IMAGE)}\n"
-                + ("locked = true\n" if locked else "") + ("perCrate = false\n" if fallback else ""))
+                + ("locked = true\n" if locked else "") + ("perCrate = false\n" if fallback else "")
+                + (f"extraPackages = {json.dumps(system_packages)}\n" if system_packages else ""))
 
         use_module(module)
         flags = "--workspace" + (" --locked" if locked else "")
@@ -443,6 +468,9 @@ for round_no in range(args.rounds):
             sh("docker", "cp", str(Path(__file__).with_name("command.py").resolve()), f"{cargo}:/tmp/bench-command.py")
             sh("docker", "cp", f"{source}/.", f"{cargo}:/src")
             sh("docker", "exec", cargo, "rm", "-rf", "/src/.git", "/src/dagger.toml")
+            if system_packages:
+                sh("docker", "exec", cargo, "sh", "-c", "apt-get update -qq && apt-get install -y -qq --no-install-recommends "
+                   + " ".join(system_packages) + " > /dev/null")
             if not locked and not args.history:
                 # Resolve once so each timed tool sees the same versions.
                 # Keep the resolver's registry cache outside the timed Cargo home.
@@ -462,11 +490,18 @@ for round_no in range(args.rounds):
             sh("git", "init", "--quiet", str(prime))
             (prime / "dagger.toml").write_text("")
             (prime / "prime.graphql").write_text('{container{from(address:' + json.dumps(IMAGE) + '){sync}}}\n')
+            # An engine prunes its cache when the disk it is on runs low,
+            # between two commands of a run as well. These engines live for
+            # one project: they keep all they build, so that what a command
+            # finds cached is the module's doing and not the disk's.
+            settings = work / "engine.json"
+            settings.write_text(json.dumps({"gc": {"enabled": False}}) + "\n")
             for engine_name, client in zip(engines, clients):
                 profiling = ["--debugaddr", "127.0.0.1:6060", "--wcprof"] if args.wcprof else []
                 sh("docker", "run", "--detach", "--privileged", "--name", engine_name, "--publish", "127.0.0.1::1234",
-                   "--mount", f"type=volume,src={engine_name},dst=/var/lib/dagger", ENGINE, "--addr", "tcp://0.0.0.0:1234",
-                   *profiling)
+                   "--mount", f"type=volume,src={engine_name},dst=/var/lib/dagger",
+                   "--mount", f"type=bind,src={settings.resolve()},dst=/etc/dagger/engine.json,readonly",
+                   ENGINE, "--addr", "tcp://0.0.0.0:1234", *profiling)
                 port = json.loads(sh("docker", "inspect", engine_name))[0]["NetworkSettings"]["Ports"]["1234/tcp"][0]["HostPort"]
                 client["DAGGER_ENGINE"] = f"tcp://127.0.0.1:{port}"
                 for attempt in range(60):
@@ -483,6 +518,9 @@ for round_no in range(args.rounds):
                 if helper.is_dir():
                     subprocess.run([str(args.cli), "-m", str(helper), "api", "call", "ready"], cwd=prime, env=client,
                                    capture_output=True, check=True)
+            # Starting the engines wrote gigabytes: the first command is not
+            # timed beside them.
+            settle()
 
             if args.cold_action or args.command_sequence:
                 actions = args.command_sequence or [args.cold_action]
