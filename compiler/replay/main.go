@@ -57,6 +57,9 @@ type unit struct {
 	// Sources are the registry source directories the unit reads, each
 	// mounted from its own archive.
 	Sources []string `json:"sources"`
+	// Prebuilt are the output directories of the registry pass the unit
+	// reads, each mounted from its own archive.
+	Prebuilt []string `json:"prebuilt"`
 }
 
 // crate is a crates.io package source, as Cargo.lock pins it.
@@ -67,14 +70,24 @@ type crate struct {
 	Path     string `json:"path"`
 }
 
+// prebuiltOutput is an output directory the registry pass built and archived:
+// what a third-party build script generated, or what it was compiled from.
+type prebuiltOutput struct {
+	// Where Cargo put the directory.
+	Path string `json:"path"`
+	// The archive's name among the pass's archives.
+	Archive string `json:"archive"`
+}
+
 type job struct {
 	Unit unit `json:"unit"`
 }
 
 type request struct {
-	Jobs     []job   `json:"jobs"`
-	Crates   []crate `json:"crates"`
-	Tolerate bool    `json:"tolerate"`
+	Jobs     []job            `json:"jobs"`
+	Crates   []crate          `json:"crates"`
+	Prebuilt []prebuiltOutput `json:"prebuilt"`
+	Tolerate bool             `json:"tolerate"`
 }
 
 // bare runs an exec as its command alone: no unit calls Dagger or needs an
@@ -126,13 +139,21 @@ func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
 	return dir, nil
 }
 
-// Sources is the unpacked source of each crate in crates, a JSON list, in
-// its order. Each is a step keyed by the archive's checksum, so every plan
-// that locks the version shares it, and no unit asks the plan for it.
+// Sources is what units read that neither they nor the workspace made: the
+// unpacked source of each crate in crates, and each output directory in
+// prebuilt that the registry pass archived in archives, both JSON lists,
+// in their order. Each is a step keyed by its archive's content, so every
+// plan that reads it shares it, and no unit asks the plan for it.
 func (m *Replay) Sources(
+	ctx context.Context,
 	// The toolchain, which unpacks the archives.
 	toolchain *dagger.Container,
 	crates string,
+	// The registry pass's archives of what it built.
+	// +optional
+	archives *dagger.Directory,
+	// +optional
+	prebuilt string,
 ) (*ReplaySources, error) {
 	var list []crate
 	if err := json.Unmarshal([]byte(crates), &list); err != nil {
@@ -145,13 +166,46 @@ func (m *Replay) Sources(
 			WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xzf /tmp/crate.tar.gz -C /unpacked"}, bare).
 			Directory("/unpacked/" + c.Name + "-" + c.Version)
 	}
-	return &ReplaySources{Directories: dirs}, nil
+	var built []prebuiltOutput
+	if prebuilt != "" {
+		if err := json.Unmarshal([]byte(prebuilt), &built); err != nil {
+			return nil, fmt.Errorf("prebuilt: %w", err)
+		}
+	}
+	// The pass that made an archive runs again when a manifest changes, and
+	// mostly leaves the same files: each is keyed by its content, so what
+	// read it stays cached.
+	outs := make([]*dagger.Directory, len(built))
+	errs := make([]error, len(built))
+	var wg sync.WaitGroup
+	for i, p := range built {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			file, err := archives.File(p.Archive).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+			if err != nil {
+				errs[i] = fmt.Errorf("%s: %w", p.Path, err)
+				return
+			}
+			outs[i] = toolchain.
+				WithMountedFile("/tmp/prebuilt.tar", file).
+				WithExec([]string{"sh", "-c", "mkdir /unpacked && tar -xf /tmp/prebuilt.tar -C /unpacked"}, bare).
+				Directory("/unpacked" + p.Path)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &ReplaySources{Directories: dirs, Prebuilt: outs}, nil
 }
 
 // ReplaySources is what Sources returns, for Schedule.
 type ReplaySources struct {
 	// Each crate's source directory, in the order they were asked for.
 	Directories []*dagger.Directory
+	// Each prebuilt output directory, in the order they were asked for.
+	Prebuilt []*dagger.Directory
 }
 
 // Schedule runs the units of request, each in the container of bases at its
@@ -179,9 +233,17 @@ func (m *Replay) Schedule(
 	if len(req.Crates) != len(sources.Directories) {
 		return nil, fmt.Errorf("%d crates for %d sources", len(req.Crates), len(sources.Directories))
 	}
+	if len(req.Prebuilt) != len(sources.Prebuilt) {
+		return nil, fmt.Errorf("%d prebuilt outputs for %d sources", len(req.Prebuilt), len(sources.Prebuilt))
+	}
+	// What a unit mounts read-only, by the path Cargo gives it: crate
+	// sources and prebuilt outputs.
 	unpacked := map[string]*dagger.Directory{}
 	for i, c := range req.Crates {
 		unpacked[c.Path] = sources.Directories[i]
+	}
+	for i, p := range req.Prebuilt {
+		unpacked[p.Path] = sources.Prebuilt[i]
 	}
 	results := map[string]*result{}
 	consumers := map[string][]string{}
@@ -267,7 +329,7 @@ func (m *Replay) Schedule(
 			if view != nil {
 				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
 			}
-			for _, src := range u.Sources {
+			for _, src := range append(append([]string{}, u.Sources...), u.Prebuilt...) {
 				dir := unpacked[src]
 				if dir == nil {
 					r.err = fmt.Errorf("%s: no archive for %s", id, src)

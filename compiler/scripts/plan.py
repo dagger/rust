@@ -18,6 +18,8 @@ TARGET = Path("/t")
 SOURCE = Path("/src")
 CARGO_HOME = Path(os.environ.get("CARGO_HOME", "/usr/local/cargo"))
 BOOTSTRAP = Path("/boot")
+# Written when a pass starts: what is newer, the pass made itself.
+PASS_START = Path("/tmp/pass-start")
 
 
 class Unsupported(ValueError):
@@ -182,6 +184,13 @@ def check_config():
         raise Unsupported("the toolchain supplies a custom compiler or runner")
 
 
+def stable(info):
+    """An archive entry without what differs from one run to the next."""
+    info.uid = info.gid = info.mtime = 0
+    info.uname = info.gname = ""
+    return info
+
+
 def archive(records, inputs):
     """One canonical archive per projected directory view, shared by its users."""
     if not inputs:
@@ -194,15 +203,38 @@ def archive(records, inputs):
     if file.exists():
         return str(file)
 
-    def stable(info):
-        info.uid = info.gid = info.mtime = 0
-        info.uname = info.gname = ""
-        return info
-
     with tarfile.open(file, "w") as tar:
         for path in names:
             tar.add(path, arcname=path.lstrip("/"), filter=stable)
     return str(file)
+
+
+def archive_name(key):
+    """The archive of a unit's output directory, given the unit's place in the target."""
+    return str(key).replace("/", "-") + ".tar"
+
+
+def prebuilt_outputs(commands, start=PASS_START, target=TARGET, boot=BOOTSTRAP):
+    """Output directories the pass over the registry alone built and
+    archived, and this pass left as they were, each with its archive's name.
+
+    A compiler reads such a directory from the archive, unpacked once and
+    mounted, so this pass does not pack it again; one that Cargo rebuilt
+    here travels with the plan like any other generated input."""
+    listed = boot / "archived"
+    if not (listed.is_file() and start.is_file()):
+        return {}
+    since = start.stat().st_mtime_ns
+    compiled = {command.out: command.script.with_suffix(".sh.real") for command in commands}
+    found = {}
+    for key in listed.read_text().split():
+        directory = target / key
+        out = str(directory / "out")
+        ran = next((p for p in (directory / "run/stdout", directory / "output") if p.is_file()), None)
+        marks = [mark for mark in (ran, compiled.get(out)) if mark is not None and mark.exists()]
+        if marks and all(mark.stat().st_mtime_ns < since for mark in marks):
+            found[out] = archive_name(key)
+    return found
 
 
 def compiler_inputs(command, outputs, files):
@@ -318,6 +350,8 @@ def final_plan(records, commands, messages):
     readers = [path for path in launcher_readers() if path not in entry_points]
     locked = locked_archives()
     crates = {}
+    prebuilt = prebuilt_outputs(commands)
+    mounted = set()
     for command in commands:
         if command.kind == "run" or command.out in script_outputs:
             continue
@@ -371,6 +405,13 @@ def final_plan(records, commands, messages):
                 sources = [str(root)]
             else:
                 generated.add(root)
+        # What the registry pass archived is mounted whole from there.
+        reads = set()
+        for path in sorted(generated):
+            if out := next((str(p) for p in (path, *path.parents) if str(p) in prebuilt), None):
+                reads.add(out)
+                generated.discard(path)
+        mounted |= reads
         helpers = []
         for name, path in sorted(command.env.items()):
             if not name.startswith("CARGO_BIN_EXE_"):
@@ -382,7 +423,7 @@ def final_plan(records, commands, messages):
                 helpers.append(artifact_input(out, filename, path))
         unit.update(deps=sorted(compiled_edges.keys() | {h["output"] for h in helpers}),
                     inputs=[artifact_input(p, f) for p, names in sorted(compiled_edges.items()) for f in sorted(names)],
-                    helpers=helpers, sources=sources,
+                    helpers=helpers, sources=sources, prebuilt=sorted(reads),
                     view=archive(records, generated), runner="", executable="", runtime=[], runtimeView="", runtimeTmp="")
         if unit["kind"] == "test":
             executable = tests[command.out]
@@ -414,8 +455,9 @@ def final_plan(records, commands, messages):
         ordered = [units[key] for key in graph.static_order()]
     except CycleError as error:
         raise Unsupported("a cycle in the recorded dependency graph") from error
-    (records / "plan.json").write_text(json.dumps({"supported": True, "units": ordered,
-                                                 "crates": [crates[path] for path in sorted(crates)]}))
+    (records / "plan.json").write_text(json.dumps({
+        "supported": True, "units": ordered, "crates": [crates[path] for path in sorted(crates)],
+        "prebuilt": [dict(path=path, archive=prebuilt[path]) for path in sorted(mounted)]}))
 
 
 if __name__ == "__main__":

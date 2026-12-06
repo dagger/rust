@@ -1,14 +1,16 @@
 """Check the planner's file boundaries without compiling a project."""
 
 import json
+import os
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
-from plan import Command, Unsupported, command_outputs, compiler_inputs
+from plan import Command, Unsupported, command_outputs, compiler_inputs, prebuilt_outputs
 from plan_inputs import needs_source
 import script_cache
 from trace_steps import trace_steps
@@ -167,6 +169,76 @@ class BuildScriptInputs(unittest.TestCase):
                 script_cache.index(records, root / "stubbed", target)
             self.assertEqual(kept(root / "seen"), ["dep", "own"])
             self.assertEqual(kept(root / "stubbed"), ["dep"])
+
+    def test_the_registry_pass_archives_what_compilers_read_of_its_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target, records, boot = root / "t", root / "records", root / "boot"
+            records.mkdir()
+            boot.mkdir()
+            messages = []
+
+            def built(package, crate, generated=None):
+                """A unit Cargo compiled for real; with generated, a build
+                script and the directory its run filled."""
+                unit = target / "debug/build" / package / (crate + "0123456789ab")
+                (unit / "out").mkdir(parents=True)
+                (unit / "fingerprint").mkdir()
+                (unit / "out" / f"lib{crate}.rlib").write_bytes(b"compiled")
+                base = records / (crate + ".sh")
+                base.touch()
+                base.with_suffix(".sh.args").write_bytes(
+                    f"rustc\0/registry\0rustc\0--crate-name\0{crate}\0--out-dir\0{unit / 'out'}\0".encode())
+                base.with_suffix(".sh.env").write_bytes(f"CARGO_MANIFEST_DIR=/registry/{package}\0".encode())
+                base.with_suffix(".sh.real").touch()
+                if generated is None:
+                    return unit
+                messages.append(dict(reason="compiler-artifact", package_id=package,
+                                     manifest_path=f"/registry/{package}/Cargo.toml",
+                                     filenames=[str(unit / "out" / crate)], target={"kind": ["custom-build"]}))
+                run = target / "debug/build" / package / "run0123456789ab"
+                (run / "out").mkdir(parents=True)
+                (run / "fingerprint").mkdir()
+                (run / "run").mkdir()
+                (run / "run/stdout").write_text("cargo::rustc-link-lib=static=native\n")
+                (run / "out/libnative.a").write_bytes(generated)
+                messages.append(dict(reason="build-script-executed", package_id=package, out_dir=str(run / "out")))
+                return run
+
+            run = built("native-sys", "build_script_build", generated=b"native archive")
+            library = built("cc", "cc")
+            (records / "cargo.jsonl").write_text("\n".join(map(json.dumps, messages)))
+            for marker in ("cargo-complete", "registry-only"):
+                (records / marker).touch()
+            (boot / "required").write_text(f"{library / 'out'}\n")
+            (boot / "script-runs").write_text(f"{run / 'out'}\n")
+
+            # The pass archives what a script generated and what it was
+            # compiled from, and not the script's own executable.
+            script_cache.archive(records, root / "prebuilt", target)
+            names = sorted(path.name for path in (root / "prebuilt").iterdir())
+            self.assertEqual(names, ["debug-build-cc-cc0123456789ab.tar", "debug-build-native-sys-run0123456789ab.tar"])
+            with tarfile.open(root / "prebuilt" / names[1]) as tar:
+                member = str(run / "out/libnative.a").lstrip("/")
+                self.assertEqual(tar.extractfile(member).read(), b"native archive")
+
+            # A pass that starts from those units reads them from the
+            # archives, as long as it leaves them as they were.
+            script_cache.index(records, root / "index", target)
+            previous = root / "previous"
+            target.rename(previous)
+            (root / "received").mkdir()
+            script_cache.restore(root / "index", root / "received", previous, target, boot)
+            start = root / "pass-start"
+            start.touch()
+            commands = [Command.read(path) for path in sorted((root / "received").glob("*.args"))]
+            archived = lambda: prebuilt_outputs(commands, start, target, boot)
+            self.assertEqual(archived(), {str(run / "out"): names[1], str(library / "out"): names[0]})
+            # Cargo ran the script again in this pass: its output is this
+            # pass's own, and travels with the plan.
+            later = start.stat().st_mtime_ns + 10**9
+            os.utime(run / "run/stdout", ns=(later, later))
+            self.assertEqual(archived(), {str(library / "out"): names[0]})
 
     def test_workspace_links_metadata_blocks_reuse_from_a_partial_tree(self):
         with tempfile.TemporaryDirectory() as temp:
