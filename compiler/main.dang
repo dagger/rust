@@ -8,6 +8,8 @@ type Compiler {
   # generated, by the name the plan gives each.
   archives: Directory!
   source: Directory!
+  nonRust: Directory!
+  manifests: Directory!
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
 
@@ -49,21 +51,23 @@ type Compiler {
   # Mount packages a unit reads from besides its own (extras), from a tree.
   # The root package goes first so that the others sit on top of it, and
   # under them all what the unit reads of the workspace whatever its package
-  # (beneath). Compiles mount sources read-only so Dagger does not copy and
-  # snapshot them as exec outputs; tests mount them writable in case a test
-  # writes under its package directory.
-  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null, readOnly: Boolean! = true): Container! {
+  # (beneath). Compiles mount leaf package directories read-only so Dagger
+  # does not copy and snapshot them as exec outputs; a mount at /src stays
+  # writable only when sub-mounts must create mountpoint stubs beneath it.
+  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null, readOnly: Boolean! = true, hasSubmounts: Boolean! = false): Container! {
     let root = if (extras.contains(".")) { rootPackage(tree, members) } else { null }
     let ground = if (root == null) { beneath } else if (beneath == null) { root } else { root!.withDirectory("/", beneath!) }
-    let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!, readOnly: readOnly) }
+    let submounts = hasSubmounts or extras.any { dir => dir != "." }
+    let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!, readOnly: readOnly and !submounts) }
     extras.reduce(rooted) { mounted, dir =>
       if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir), readOnly: readOnly) }
     }
   }
 
   # The packages whose manifest inherits from the workspace's, by directory.
-  let inheriting(source: Directory!): [String!]! {
-    source.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
+  # Searches the manifests directory alone so Rust edits leave it cached.
+  let inheriting: [String!]! {
+    manifests.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
       hit.filePath.split("/").dropLast(1).join("/")
     }.uniq
   }
@@ -72,11 +76,20 @@ type Compiler {
   # inherits from the workspace's manifest reads it: a derive macro looks a
   # dependency's name up there. Clippy reads its configuration from the
   # package's directory or the nearest one above it, so a workspace's
-  # clippy.toml governs every member.
-  let above(source: Directory!, u: RustUnit!, inherit: [String!]!): Directory {
-    let manifest = if (inherit.contains(packageDir(u))) { ["Cargo.toml"] } else { [] }
-    let lint = if (u.clippy) { ["**/clippy.toml", "**/.clippy.toml"] } else { [] }
-    if (u.external or (manifest + lint).isEmpty) { null } else { source.filter(include: manifest + lint) }
+  # clippy.toml governs every member. Both are sliced from non-Rust views so
+  # Rust edits leave them cached and avoid re-filtering the workspace tree.
+  let above(u: RustUnit!, inherit: [String!]!, rootManifest: Directory!, lintConfig: Directory): Directory {
+    let needManifest = !u.external and inherit.contains(packageDir(u))
+    let needLint = !u.external and u.clippy and lintConfig != null
+    if (!needManifest and !needLint) {
+      null
+    } else if (needManifest and needLint) {
+      rootManifest.withDirectory("/", lintConfig!)
+    } else if (needManifest) {
+      rootManifest
+    } else {
+      lintConfig
+    }
   }
 
   # A unit's own package as its extras name it: "." for the root package.
@@ -99,19 +112,21 @@ type Compiler {
     members: [String!]!,
     extras: [String!]!,
     inherit: [String!]!,
+    rootManifest: Directory!,
+    lintConfig: Directory = null,
     runs: Boolean! = false,
   ): Container! {
     let others = extras.filter { dir => dir != ownPackage(u) }
     let readOnly = !runs
     if (u.external) {
-      withExtras(from, source, members, others, above(source, u, inherit), readOnly)
+      withExtras(from, source, members, others, above(u, inherit, rootManifest, lintConfig), readOnly)
     } else if (packageDir(u) == "") {
       # The root package's directory holds the others': a mount there takes
       # the place of every mount under it, so it goes beneath them. It holds
       # what a unit reads above its package too.
       withExtras(from, source, members, others, packageSources(source, u, members, !runs and listed(u, extras)), readOnly)
     } else {
-      withExtras(from, source, members, others, above(source, u, inherit), readOnly)
+      withExtras(from, source, members, others, above(u, inherit, rootManifest, lintConfig), readOnly, true)
         .withMountedDirectory(u.dir, packageSources(source, u, members, !runs and listed(u, extras)), readOnly: readOnly)
     }
   }
@@ -220,13 +235,15 @@ type Compiler {
     let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
     # One call into the compiled helper schedules every compile: a unit
     # starts when the units it reads are done and a slot is free.
-    let inherit = inheriting(source)
+    let inherit = inheriting
+    let rootManifest = manifests.filter(include: ["Cargo.toml"])
+    let lintConfig = if (clippyToolchain != null) { nonRust.filter(include: ["**/clippy.toml", "**/.clippy.toml"]) } else { null }
     let bases = scheduled.map { u =>
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
-      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
+      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig)
     }
     let runners = targets.map { u =>
-      withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, true)
+      withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true)
     }
     let request = JSON.encode({{
       jobs: scheduled.map { u => {{unit: u, listed: listed(u, extras.get(packageDir(u)) ?? noExtras)}} },
@@ -377,7 +394,7 @@ type Compiler {
     tests: Boolean! = false,
   ): {{plan: RustPlan!, result: {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
-    let links = exec(toolchain.withMountedDirectory("/src", source), ["bash", "/w/links.sh"]).stdout
+    let links = exec(toolchain.withMountedDirectory("/src", source, readOnly: true), ["bash", "/w/links.sh"]).stdout
     let none: [RustUnit!]! = []
     let targets = if (tests) { testUnits(plan, only) } else { none }
     let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only, targets)
