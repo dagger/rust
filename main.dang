@@ -357,8 +357,11 @@ type Rust {
   # a pass before it named.
   # Cargo identifies build-script entry points, including custom manifest paths.
   # Keep a nested script's directory together so rustc can resolve its modules.
+  # The view is the files but the Rust sources, which every pass shares, with
+  # the pass's own Rust files added: a filter copies and hashes all it keeps,
+  # and a workspace's other files can be large (test fixtures, data).
   let planFiles(source: Directory!, crates: [CargoPackage!]!, named: [String!]! = []): Directory! {
-    let exclusions = crates.reduce(["**/*.rs"] + named) { patterns, package =>
+    let given = crates.reduce(named) { patterns, package =>
       package.targets.filter { t => t.kind.contains("custom-build") }.reduce(patterns) { view, t =>
         let path = t.src_path.trimPrefix("/src/")
         let parent = path.split("/").dropLast(1).join("/")
@@ -369,7 +372,8 @@ type Rust {
         }
       }
     }
-    source.filter(exclude: exclusions)
+    source.filter(exclude: ["**/*.rs"])
+      .withDirectory(".", source.filter(include: given.map { pattern => pattern.trimPrefix("!") }))
   }
 
   # The build scripts Cargo built and ran itself in one command's passes,
