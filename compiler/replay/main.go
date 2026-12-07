@@ -164,10 +164,11 @@ type wavePlan struct {
 
 type job struct {
 	Unit unit `json:"unit"`
-	// Incremental says the unit keeps incremental state, and Changed that
-	// its sources differ from the base's (Schedule's seeds).
-	Incremental bool `json:"incremental"`
-	Changed     bool `json:"changed"`
+	// Incremental says the unit keeps incremental state. Changed says, for
+	// each tree above the lowest of Schedule's seeds (the seed trees, then
+	// the workspace), whether its sources there differ from the tree below.
+	Incremental bool   `json:"incremental"`
+	Changed     []bool `json:"changed"`
 	// Listed says the unit's package is mounted as its manifest lists its
 	// files: a failure may be for a file the list leaves out (unit.sh).
 	Listed bool `json:"listed"`
@@ -751,9 +752,10 @@ func (m *Replay) Schedule(
 	// order.
 	// +optional
 	runners []*dagger.Container,
-	// Each unit's toolchain with its sources as they are at the base: the
-	// commit its incremental state starts from. In request's order; none
-	// without a base.
+	// Each unit's toolchain with its sources as they are at each tree its
+	// incremental state starts from, lowest first: the base commit, then
+	// HEAD where it differs. Every tree's units in request's order, one tree
+	// after another; none without a base.
 	// +optional
 	seeds []*dagger.Container,
 	// The units, the test targets and what they read, as JSON.
@@ -766,8 +768,13 @@ func (m *Replay) Schedule(
 	if len(req.Jobs) != len(bases) {
 		return nil, fmt.Errorf("%d units for %d containers", len(req.Jobs), len(bases))
 	}
-	if len(seeds) > 0 && len(seeds) != len(bases) {
+	if len(bases) > 0 && len(seeds)%len(bases) != 0 {
 		return nil, fmt.Errorf("%d units for %d seed containers", len(req.Jobs), len(seeds))
+	}
+	for _, j := range req.Jobs {
+		if len(bases) > 0 && len(j.Changed) != len(seeds)/len(bases) {
+			return nil, fmt.Errorf("%s: changed at %d levels of %d", j.Unit.name(), len(j.Changed), len(seeds)/len(bases))
+		}
 	}
 	if len(req.Tests) != len(runners) {
 		return nil, fmt.Errorf("%d test targets for %d containers", len(req.Tests), len(runners))
@@ -814,9 +821,10 @@ func (m *Replay) Schedule(
 		built:       built,
 		incremental: func(i int) bool { return req.Jobs[i].Incremental },
 	}
-	if len(seeds) > 0 {
-		w.seed = func(i int) *dagger.Container { return seeds[i] }
-		w.changed = func(i int) bool { return req.Jobs[i].Changed }
+	if n := len(units); n > 0 {
+		w.levels = len(seeds) / n
+		w.seed = func(level, i int) *dagger.Container { return seeds[level*n+i] }
+		w.changed = func(level, i int) bool { return req.Jobs[i].Changed[level-1] }
 	}
 	for _, t := range req.Tests {
 		w.reads = append(w.reads, t.Reads...)
@@ -873,11 +881,14 @@ type walk struct {
 	// incremental says the unit at an index keeps incremental state, as
 	// Cargo has the workspace's own crates do. Nil for none.
 	incremental func(i int) bool
-	// seed is the container of the unit at an index with its sources as
-	// they are at the base, and changed says they differ from those. Nil
-	// where there is no base.
-	seed    func(i int) *dagger.Container
-	changed func(i int) bool
+	// levels is how many trees below the workspace a unit's incremental
+	// state starts from, each from the compile at the one below it: the
+	// base commit, then HEAD. seed is the container of the unit at an index
+	// with its sources as they are at a level, from 0, the lowest; changed
+	// says they differ at a level, from 1, from the level below.
+	levels  int
+	seed    func(level, i int) *dagger.Container
+	changed func(level, i int) bool
 
 	// What start sets up for its units: who starts with a slot, the slots,
 	// each unit's priority, the files each publishes, and every result.
@@ -1020,45 +1031,54 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				return
 			}
 
-			// A unit compiled with incremental state whose inputs differ from
-			// the base's starts from the state of its compile there: the step
-			// an earlier build ran on those inputs, so it is cached. Any other
-			// unit is compiled as it is at the base, its output that one's.
-			incremental := w.incremental != nil && w.incremental(i)
-			seeded := incremental && w.seed != nil && !skipped && (moved || w.changed(i))
-			if seeded {
-				r.base = w.produce(ctx, i, deps, view)
-				// Its compile at the base read the same files of the
-				// workspace, and every unit it reads is as it was there: the
-				// compiler would make the same crate, and it is that one.
-				if r.base != nil && !moved && w.unread(ctx, i, r.base) {
-					b := r.base
-					r.dir, r.status, r.log, r.files, r.state = b.dir, b.status, b.log, b.files, b.state
-					r.base = nil
-					return
-				}
-			}
-			ctr, state := w.base(i), "-"
-			if incremental {
-				state = stateDir
-			}
-			if r.base != nil {
-				ctr = ctr.WithMountedDirectory(stateDir, r.base.state)
-			}
-			w.execute(ctx, i, ctr, deps, view, state, skipped, r)
-			if r.err != nil || !seeded {
-				r.moved = moved && !incremental
-				return
-			}
-			if r.base == nil {
-				r.moved = true
-				return
-			}
-			r.kept = w.kept(ctx, u, r, r.base)
-			r.moved = len(r.kept) < len(w.publish[u.Out])
+			w.compile(ctx, w.levels, i, deps, view, skipped, moved, r)
 		}()
 	}
 	return results, nil
+}
+
+// compile fills r with unit i compiled at a level, reading the results of
+// that level in deps; moved says what it reads of them differs from the
+// level below. A unit compiled with incremental state starts from its
+// compile at the level below, the step an earlier build ran there, so it is
+// cached: the unit is that compile itself where its own sources are as they
+// were there and every unit it reads is as it was, and is compiled from
+// that compile's state where they are not.
+func (w *walk) compile(ctx context.Context, level, i int, deps map[string]*result, view *dagger.File, skipped, moved bool, r *result) {
+	u := w.units[i]
+	incremental := w.incremental != nil && w.incremental(i)
+	if incremental && level > 0 && !skipped {
+		changed := moved || w.changed(level, i)
+		r.base = w.below(ctx, level, i, deps, view)
+		// Unchanged, or changed only in files its compile below did not
+		// read, with every unit it reads as it was there: the compiler
+		// would make the same crate, and it is that one.
+		if b := r.base; b != nil && !moved && (!changed || w.unread(ctx, level, i, b)) {
+			r.dir, r.status, r.log, r.files, r.state = b.dir, b.status, b.log, b.files, b.state
+			return
+		}
+	}
+	ctr, state := w.at(level, i), "-"
+	if incremental {
+		state = stateDir
+	}
+	if r.base != nil {
+		ctr = ctr.WithMountedDirectory(stateDir, r.base.state)
+	}
+	w.execute(ctx, i, ctr, deps, view, state, skipped, r)
+	switch {
+	case r.err != nil:
+	case !incremental:
+		// Compiled the same at every level, it differs from its compile
+		// below where what it reads does.
+		r.moved = moved
+	case level == 0 || skipped:
+	case r.base == nil:
+		r.moved = true
+	default:
+		r.kept = w.kept(ctx, u, r, r.base)
+		r.moved = len(r.kept) < len(w.publish[u.Out])
+	}
 }
 
 // stateDir is where a unit compiled with incremental state keeps it: in its
@@ -1189,24 +1209,39 @@ func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps m
 	}
 }
 
-// produce is unit i compiled as at the base, with incremental state: its
-// sources there, and of each unit it reads the base's output where that
-// differs. Nil where there is none: a unit it reads has no base compile, or
-// this one failed or read outside its inputs. It never fails the walk; a
-// unit without one is compiled without a seed.
-func (w *walk) produce(ctx context.Context, i int, deps map[string]*result, view *dagger.File) *result {
+// at is the container of unit i at a level: a seed tree's, or the
+// workspace's above them.
+func (w *walk) at(level, i int) *dagger.Container {
+	if level == w.levels {
+		return w.base(i)
+	}
+	return w.seed(level, i)
+}
+
+// below is unit i compiled at the level below level, with incremental state:
+// its sources there, and of each unit it reads, given at level, that one's
+// compile there. Nil where there is none: a unit it reads differs there and
+// has no compile there, or this one failed or read outside its inputs. It
+// never fails the walk; a unit without one is compiled without a seed.
+func (w *walk) below(ctx context.Context, level, i int, deps map[string]*result, view *dagger.File) *result {
+	read := map[string][]string{}
+	for _, a := range reads(w.units[i]) {
+		read[a.Output] = append(read[a.Output], a.Name)
+	}
 	from := map[string]*result{}
+	moved := false
 	for out, dr := range deps {
-		if dr.moved {
-			if dr.base == nil {
-				return nil
-			}
+		switch {
+		case dr.base != nil:
 			dr = dr.base
+		case dr.moved:
+			return nil
 		}
+		moved = moved || dr.movedFor(read[out])
 		from[out] = dr
 	}
 	r := &result{}
-	w.execute(ctx, i, w.seed(i), from, view, stateDir, false, r)
+	w.compile(ctx, level-1, i, from, view, false, moved, r)
 	if r.err != nil || r.outside {
 		return nil
 	}
@@ -1217,7 +1252,7 @@ func (w *walk) produce(ctx context.Context, i int, deps map[string]*result, view
 // read differs here: the files its dep-info lists, as Cargo takes them for
 // the crate's fingerprint. A change to any other file of its package, such
 // as its README, then leaves the crate as it was.
-func (w *walk) unread(ctx context.Context, i int, base *result) bool {
+func (w *walk) unread(ctx context.Context, level, i int, base *result) bool {
 	u := w.units[i]
 	listings, err := base.dir.Glob(ctx, "*.d")
 	if err != nil || len(listings) == 0 {
@@ -1238,7 +1273,7 @@ func (w *walk) unread(ctx context.Context, i int, base *result) bool {
 	if len(read) == 0 {
 		return false
 	}
-	here, there := w.base(i), w.seed(i)
+	here, there := w.at(level, i), w.at(level-1, i)
 	same := true
 	var mu sync.Mutex
 	var wg sync.WaitGroup

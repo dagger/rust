@@ -145,9 +145,10 @@ type ReplayScheduleOpts struct {
 	// Each test target's toolchain with its sources mounted, in request's
 	// order.
 	Runners []*Container
-	// Each unit's toolchain with its sources as they are at the base: the
-	// commit its incremental state starts from. In request's order; none
-	// without a base.
+	// Each unit's toolchain with its sources as they are at each tree its
+	// incremental state starts from, lowest first: the base commit, then
+	// HEAD where it differs. Every tree's units in request's order, one tree
+	// after another; none without a base.
 	Seeds []*Container
 }
 

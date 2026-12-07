@@ -8,9 +8,10 @@ type Compiler {
   # generated, by the name the plan gives each.
   archives: Directory!
   source: Directory!
-  # The workspace as it is at the commit its crates' incremental state
-  # starts from (baseSource in main.dang); null without one.
-  base: Directory
+  # The workspace as it is at each commit its crates' incremental state
+  # starts from, each from the compile at the one before (baseSources in
+  # main.dang): the base commit, then HEAD. Empty without one.
+  bases: [Directory!]! = []
   # Whether the workspace's crates keep incremental state: in a Git
   # checkout, where a later commit can start from it.
   keepState: Boolean! = false
@@ -47,7 +48,7 @@ type Compiler {
 
   # A package's directory of a tree, keyed by the files it holds. The
   # directory as read is keyed by where it was read from as well: the same
-  # files read from the workspace and from a commit's tree (baseSource in
+  # files read from the workspace and from a commit's tree (baseSources in
   # main.dang) would give a crate two compiles, where its compile at the
   # base is to be the one an earlier build ran.
   let packageDirectory(tree: Directory!, dir: String!): Directory! {
@@ -143,7 +144,7 @@ type Compiler {
   # Incremental state
 
   # A crate of the workspace keeps incremental state, as Cargo has it do, in
-  # a Git checkout: a later commit starts from it (baseSource). Elsewhere it
+  # a Git checkout: a later commit starts from it (baseSources). Elsewhere it
   # would cost what it saves: a compile with it names its objects at random,
   # so its library comes out new every time, and a binary that links it is
   # linked again. Its build script is compiled without: the planning passes
@@ -157,15 +158,28 @@ type Compiler {
     if (dir == ".") { rootPackage(tree, members) } else { packageDirectory(tree, dir) }
   }
 
-  # The packages, "." for the root, whose files differ from the base's.
-  let movedPackages(members: [String!]!): [String!]! {
-    if (base == null) {
-      []
-    } else {
-      (["."] + members).filter { dir =>
-        (packageTree(source, dir, members).digest != packageTree(base!, dir, members).digest) rescue true
+  # For each tree above the lowest base (the other bases, then the source),
+  # what of it differs from the tree below: the packages, "." for the root,
+  # and whether Clippy's configuration does, which a Clippy unit reads above
+  # its package (above). The workspace's manifest it reads there is the same
+  # in every tree (base.sh).
+  let movedPackages(members: [String!]!): [{{packages: [String!]!, lint: Boolean!}}!]! {
+    let lint = ["**/clippy.toml", "**/.clippy.toml"]
+    let moved: [{{packages: [String!]!, lint: Boolean!}}!]! = []
+    let below: Directory = null
+    (bases + [source]).each { tree =>
+      if (below != null) {
+        let under = below!
+        moved += [{{
+          packages: (["."] + members).filter { dir =>
+            (packageTree(tree, dir, members).digest != packageTree(under, dir, members).digest) rescue true
+          },
+          lint: (tree.filter(include: lint).digest != under.filter(include: lint).digest) rescue true,
+        }}]
       }
+      below = tree
     }
+    moved
   }
 
   # A unit's file name without its extension: what names its marks.
@@ -262,21 +276,21 @@ type Compiler {
     # One call into the compiled helper schedules every compile: a unit
     # starts when the units it reads are done and a slot is free.
     let inherit = inheriting(source)
-    let bases = scheduled.map { u =>
+    let containers = scheduled.map { u =>
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
       withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
     }
     let runners = targets.map { u =>
       withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, true)
     }
-    # Each unit as it is compiled at the base: the same container over the
-    # base's tree. A crate whose packages differ from the base's starts from
-    # the state of that compile.
+    # Each unit as it is compiled at each base: the same container over the
+    # base's tree. A crate whose packages differ from a base's starts from
+    # the state of its compile there.
     let none: [Container!]! = []
-    let seeds = if (base == null) { none } else {
-      scheduled.map { u =>
+    let seeds = bases.reduce(none) { all, tree =>
+      all + scheduled.map { u =>
         let toolchainOf = if (u.clippy) { clippyToolchain! } else { toolchain }
-        withSources(toolchainOf, u, base!, members, extras.get(packageDir(u)) ?? noExtras, inherit)
+        withSources(toolchainOf, u, tree, members, extras.get(packageDir(u)) ?? noExtras, inherit)
       }
     }
     let moved = movedPackages(members)
@@ -285,14 +299,14 @@ type Compiler {
         let read = [ownPackage(u)] + (extras.get(packageDir(u)) ?? noExtras)
         let keeps = keepsState(u)
         {{unit: u, listed: listed(u, extras.get(packageDir(u)) ?? noExtras), incremental: keeps,
-          changed: keeps and read.any { dir => moved.contains(dir) }}}
+          changed: moved.map { level => keeps and (read.any { dir => level.packages.contains(dir) } or (u.clippy and level.lint)) }}}
       },
       tests: targets.map { u => testMounts(u) },
       crates: plan.crates,
       prebuilt: plan.prebuilt,
       tolerate: tolerate,
     }}) :: String!
-    let build = replay.schedule(planner: built, bases: bases, sources: sourcesOf(plan), detached: detached, runners: runners, seeds: seeds, request: request)
+    let build = replay.schedule(planner: built, bases: containers, sources: sourcesOf(plan), detached: detached, runners: runners, seeds: seeds, request: request)
     {{build: build, scheduled: scheduled, detached: detached, extras: extras}}
   }
 
