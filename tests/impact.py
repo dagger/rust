@@ -221,18 +221,18 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("code beside a build script that includes a source (d)", lambda: append("d/src/lib.rs", "// a note\n"), set(), {"d"}),
         ("the source a build script includes (d)", lambda: append("d/src/schema.rs", "// a note\n"), {"plan"}, {"d"}),
         ("a library a build script is compiled from (e)", lambda: append("e/src/lib.rs", "\npub fn more() {}\n"), {"plan"}, {"e"}),
-        ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
-        ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
+        ("the top-level README.md", lambda: append("README.md", "more\n"), set(), set()),
+        ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), set(), {"b"}),
         # A package whose manifest lists its files is those files: its
         # compiler reads no other, and Cargo compiles nothing either.
-        ("a file its package's manifest leaves out (a)", lambda: append("a/docs/guide.md", "more\n"), {"plan"}, set()),
-        ("a new file its package's manifest leaves out (a)", lambda: write("a/notes.txt", "x\n"), {"plan"}, set()),
+        ("a file its package's manifest leaves out (a)", lambda: append("a/docs/guide.md", "more\n"), set(), set()),
+        ("a new file its package's manifest leaves out (a)", lambda: write("a/notes.txt", "x\n"), set(), set()),
         # Cargo keeps a package's readme whatever the list says.
-        ("the README.md of a package that lists its files (a)", lambda: append("a/README.md", "more\n"), {"plan"}, {"a"}),
+        ("the README.md of a package that lists its files (a)", lambda: append("a/README.md", "more\n"), set(), {"a"}),
         ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b"}),
         # The cases a commit that adds a test or a data file brings.
-        ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), {"plan"}, {"b"}),
-        ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), {"plan"}, set()),
+        ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), set(), {"b"}),
+        ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), set(), set()),
         ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
         # The dependencies are planned over the roots of the workspace's
         # targets. A file that is none, a module at most, leaves that plan
@@ -370,13 +370,13 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     edits = [
         ("unchanged", None, set(), set()),
         ("ignored output", "target/check-probe.txt", set(), set()),
-        ("workspace README", "README.md", {"plan"}, set()),
-        ("unrelated file", "release-notes.txt", {"plan"}, set()),
+        ("workspace README", "README.md", set(), set()),
+        ("unrelated file", "release-notes.txt", set(), set()),
         ("leaf crate", "c/src/lib.rs", set(), {"c"}),
         ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
         ("library a build script is compiled from", "e/src/lib.rs", {"plan"}, {"e"}),
         # Clippy reads the workspace's clippy.toml for every member.
-        ("Clippy's configuration", "clippy.toml", {"plan"}, {"clippy": EVERY}),
+        ("Clippy's configuration", "clippy.toml", set(), {"clippy": EVERY}),
     ]
     checks = ("check", "clippy", "fmt")
     # Cargo is the reference for the commands that compile.

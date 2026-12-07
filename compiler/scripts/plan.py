@@ -14,7 +14,7 @@ import tarfile
 import tomllib
 
 from package_files import keeps, listed
-from plan_inputs import dep_inputs, needs_source, required_sources, stubs_read
+from plan_inputs import dep_inputs, narrow_needed, needs_source, required_sources, stubs_read
 
 
 TARGET = Path("/t")
@@ -774,6 +774,13 @@ if __name__ == "__main__":
                 (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named or []))
         elif mode == "failed":
             named = stubs_read(compiled(records, Path(options[0])))
+            named_file = Path("/view/named")
+            if named_file.is_file():
+                traced = narrow_needed([], records / "script-reads", named_file, failed=True)
+                if traced is None:
+                    named = []
+                else:
+                    named = list(dict.fromkeys(named + traced))
             (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named))
         else:
             commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
@@ -785,7 +792,21 @@ if __name__ == "__main__":
                 # A unit compiled from a stub is not the project's: the pass
                 # names the stubs before it asks what the scripts read.
                 stubs = stubs_read(compiled(records, Path(stamp))) if coverage == "partial" else []
-                if coverage == "partial" and (wider := ("a unit compiled over a stub", stubs) if stubs else needs_source(messages)):
+                named_file = Path("/view/named")
+                if coverage == "partial" and named_file.is_file():
+                    traced = narrow_needed(messages, records / "script-reads", named_file, failed=False)
+                    if traced is None:
+                        wider = ("build script requires full source view", None)
+                    elif stubs or traced:
+                        combined = list(dict.fromkeys(stubs + traced))
+                        wider = ("build script requires a wider view", combined)
+                    else:
+                        wider = None
+                elif coverage == "partial":
+                    wider = ("a unit compiled over a stub", stubs) if stubs else needs_source(messages)
+                else:
+                    wider = None
+                if wider is not None:
                     script, named = wider
                     print(f"Build script requires a wider view: {script}", file=sys.stderr)
                     (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named or []))

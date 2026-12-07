@@ -222,6 +222,18 @@ func concurrency() int {
 	return min(12, max(1, runtime.GOMAXPROCS(0)*3/2))
 }
 
+// isOptimizedBuild reports whether a recorded rustc command runs heavy LLVM
+// optimization (opt-level=2/3/s/z), where LLVM dominates compile time and
+// quit-on-rmeta pipelining pays off strongly.
+func isOptimizedBuild(command string) bool {
+	for _, flag := range []string{"opt-level=2", "opt-level=3", "opt-level=s", "opt-level=z"} {
+		if strings.Contains(command, flag) {
+			return true
+		}
+	}
+	return false
+}
+
 type result struct {
 	done     chan struct{}
 	err      error
@@ -246,7 +258,7 @@ type result struct {
 // unit's walk published what its own units read; a later walk that reads
 // another file gets it here, once.
 func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
-	if strings.HasSuffix(name, ".rlib") && r.linkDone != nil {
+	if !strings.HasSuffix(name, ".rmeta") && r.linkDone != nil {
 		<-r.linkDone
 		if r.linkErr != nil {
 			return nil, r.linkErr
@@ -1024,7 +1036,114 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			if w.listed != nil && w.listed(i) {
 				listed = "1"
 			}
-			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir}, u.Deps...), pkgExec)
+
+			var metaNames, linkNames []string
+			for name := range publish[u.Out] {
+				if strings.HasSuffix(name, ".rmeta") {
+					metaNames = append(metaNames, name)
+				} else {
+					linkNames = append(linkNames, name)
+				}
+			}
+
+			syncDirFiles := func(dir *dagger.Directory, list []string) error {
+				if len(list) == 0 {
+					return nil
+				}
+				files := make([]*dagger.File, len(list))
+				errs := make([]error, len(list))
+				var wg sync.WaitGroup
+				for k, name := range list {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						files[k], errs[k] = dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+					}()
+				}
+				wg.Wait()
+				if err := errors.Join(errs...); err != nil {
+					return fmt.Errorf("%s: %w", id, err)
+				}
+				r.later.Lock()
+				for k, name := range list {
+					r.files[name] = files[k]
+				}
+				r.later.Unlock()
+				return nil
+			}
+
+			// Buck2/Bazel-style .rmeta/.rlib pipelining for optimized workspace
+			// library units (-C opt-level=2|3|s|z) that emit both metadata and
+			// link and unblock downstream library crates: in optimized builds
+			// LLVM codegen is 85-95% of compile time, so running a fast
+			// quit-on-rmeta step unblocks downstream crates immediately while
+			// heavy LLVM optimization runs in parallel. In debug builds
+			// (opt-level=0) frontend is ~50-65% of compile time, so duplicating
+			// the frontend hurts on CPU-bound hosts.
+			pipeline := !u.External && !skipped && len(metaNames) > 0 &&
+				isOptimizedBuild(u.Command) &&
+				strings.Contains(u.Command, "--emit=") &&
+				strings.Contains(u.Command, "link") &&
+				strings.Contains(u.Command, "--json=")
+
+			if pipeline {
+				metaRan := ctr.WithExec(append([]string{"bash", "/w/unit-meta.sh", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+				if !first[u.Out] {
+					slots.acquire(heights[u.Out] + 1000)
+				}
+				metaStatus := metaRan.File("/res/" + id + ".status")
+				contents, err := metaStatus.Contents(ctx)
+				if err != nil {
+					slots.release()
+					r.err = execFailure(err)
+					return
+				}
+				metaDir := metaRan.Directory(u.Out)
+				r.outside = skipped || strings.Contains(contents, "\t")
+				if r.outside {
+					r.dir = metaDir
+					r.status = metaStatus
+					r.log = metaRan.File("/res/log")
+					if len(publish[u.Out]) > 0 {
+						if err := syncDirFiles(metaDir, []string{".outside"}); err != nil {
+							slots.release()
+							r.err = err
+							return
+						}
+					}
+					slots.release()
+					return
+				}
+				if err := syncDirFiles(metaDir, metaNames); err != nil {
+					slots.release()
+					r.err = err
+					return
+				}
+				slots.release()
+				asyncLink = true
+				go func() {
+					defer close(r.linkDone)
+					slots.acquire(heights[u.Out])
+					defer slots.release()
+					ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+					status := ran.File("/res/" + id + ".status")
+					if _, err := status.Contents(ctx); err != nil {
+						r.linkErr = execFailure(err)
+						return
+					}
+					dir := ran.Directory(u.Out)
+					r.status = status
+					r.dir = dir
+					r.log = ran.File("/res/log")
+					if err := syncDirFiles(dir, linkNames); err != nil {
+						r.linkErr = err
+						return
+					}
+				}()
+				return
+			}
+
+			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
 
 			if !first[u.Out] {
 				slots.acquire(heights[u.Out])
@@ -1041,49 +1160,18 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			r.dir = ran.Directory(u.Out)
 			r.log = ran.File("/res/log")
 			r.outside = skipped || strings.Contains(contents, "\t")
-			var metaNames, linkNames []string
 			if r.outside {
 				if len(publish[u.Out]) > 0 {
 					metaNames = []string{".outside"}
+				} else {
+					metaNames = nil
 				}
-			} else {
-				for name := range publish[u.Out] {
-					if strings.HasSuffix(name, ".rlib") {
-						linkNames = append(linkNames, name)
-					} else {
-						metaNames = append(metaNames, name)
-					}
-				}
+				linkNames = nil
 			}
 			// Metadata (.rmeta) and macros (.so) are keyed before closing r.done
 			// so downstream libraries start immediately; .rlib archives hash in
 			// parallel behind r.linkDone so only linking units wait for them.
-			syncFiles := func(list []string) error {
-				if len(list) == 0 {
-					return nil
-				}
-				files := make([]*dagger.File, len(list))
-				errs := make([]error, len(list))
-				var wg sync.WaitGroup
-				for k, name := range list {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
-					}()
-				}
-				wg.Wait()
-				if err := errors.Join(errs...); err != nil {
-					return fmt.Errorf("%s: %w", id, err)
-				}
-				r.later.Lock()
-				for k, name := range list {
-					r.files[name] = files[k]
-				}
-				r.later.Unlock()
-				return nil
-			}
-			if err := syncFiles(metaNames); err != nil {
+			if err := syncDirFiles(r.dir, metaNames); err != nil {
 				r.err = err
 				return
 			}
@@ -1091,7 +1179,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				asyncLink = true
 				go func() {
 					defer close(r.linkDone)
-					r.linkErr = syncFiles(linkNames)
+					r.linkErr = syncDirFiles(r.dir, linkNames)
 				}()
 			}
 		}()
