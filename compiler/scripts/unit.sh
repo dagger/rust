@@ -1,7 +1,13 @@
+# Use the compiled /w/unit helper when present (eliminates python3/perl/sed/grep per crate).
+if [ -x /w/unit ]; then exec /w/unit "$@"; fi
 # Replay one recorded compiler command against the mounted sources.
-#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <dependency-outputs...>
+#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <state> <dependency-outputs...>
 # The diagnostics and the status file belong to the cached result, so
 # warning policy can be applied without recompiling.
+#
+# With a state directory other than "-", the compiler keeps its incremental
+# state there (backed by an engine volatile CoW seed mount, never entering the
+# step's cache key or output container).
 #
 # A crate may read files outside its own package (include!, #[path], a
 # symlink). Only its package is mounted, and no stub stands in for anything
@@ -19,8 +25,8 @@
 # from another, so a unit that fails then names its own package, and is
 # built again with the whole directory.
 
-script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"
-shift 5
+script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"; state="$6"
+shift 6
 id=${script##*/}
 status="/res/${id%.sh}.status"
 mkdir -p /res "$out"
@@ -56,8 +62,20 @@ render() {
     esac
   done
 }
-bash "$script" 2> /tmp/unit.err
+incremental=()
+[ "$state" = - ] || incremental=(-C "incremental=$state")
+bash "$script" "${incremental[@]}" 2> /tmp/unit.err
 code=$?
+# In incremental mode rustc embeds a random session token in each CGU object's
+# filename inside .rlib archives (foo.<cgu>.<token>.rcgu.o). Rewrite that token
+# to same-length zeros so offsets hold and unchanged libraries produce
+# byte-identical .rlib outputs across builds.
+if [ $code = 0 ] && [ "$state" != - ]; then
+  for lib in "$out"/*.rlib; do
+    [ -f "$lib" ] || continue
+    perl -0777 -pi -e 's/\.([a-z0-9]+)\.rcgu\.o/".".("0" x length($1)).".rcgu.o"/ge' "$lib"
+  done
+fi
 if [ $code != 0 ] && [ "$tolerate" = 1 ]; then
   # Files the compiler could not read or find: paths inside the workspace
   # that this unit was not given. The module knows whose they are. If the

@@ -52,7 +52,12 @@ fi
 # The workspace's own build scripts, and those that read it, see its files:
 # Cargo builds and runs them here, over this pass's view of the workspace.
 [ -f /boot/required ] || unsupported
-rm -f "$REC/needs-source"
+rm -f "$REC/needs-source" "$REC/script-reads"
+if [ "$coverage" = partial ] && [ -f /view/named ]; then
+  export TRACE_SCRIPTS_OUT="$REC/script-reads"
+else
+  unset TRACE_SCRIPTS_OUT
+fi
 # The passes over stubs hold one at each target's root. The other Rust files
 # get theirs here, where a build script may name any of them.
 sh /w/stub.sh /view/rust-files

@@ -1,4 +1,5 @@
 """Check whether the planning source view covers the inputs of build scripts."""
+import os
 from pathlib import Path
 
 SOURCE = Path("/src")
@@ -179,3 +180,266 @@ def needs_source(messages):
                  for key, value in rerun_directives(msg)):
             return str(manifest), None
     return (found, named) if named else None
+
+
+def _norm_under_source(path):
+    """Normalize a path lexically without requiring it to exist.
+    Returns None if the path escapes SOURCE, or the relative POSIX path
+    ("" for SOURCE itself)."""
+    norm = Path(os.path.normpath(str(path)))
+    if not norm.is_relative_to(SOURCE):
+        return None
+    rel = norm.relative_to(SOURCE)
+    return "" if str(rel) == "." else rel.as_posix()
+
+
+def _nested_packages(directory):
+    """Relative POSIX paths of workspace packages nested strictly inside directory."""
+    found = []
+    if not directory.is_dir():
+        return found
+    pending = [directory]
+    while pending:
+        cur = pending.pop()
+        for entry in sorted(cur.iterdir()):
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if (entry / "Cargo.toml").is_file():
+                found.append(entry.relative_to(SOURCE).as_posix())
+            else:
+                pending.append(entry)
+    return sorted(found)
+
+
+def _read_directives_file(path):
+    if not path.is_file():
+        return
+    for line in path.read_text(errors="replace").splitlines():
+        directive = line.removeprefix("cargo::") if line.startswith("cargo::") else line.removeprefix("cargo:")
+        if directive == line:
+            continue
+        key, _, value = directive.partition("=")
+        yield key, value
+
+
+def narrow_needed(messages, trace_file, named_file, failed=False):
+    """Patterns for workspace files (Rust or non-Rust) that a narrow planning
+    pass lacked, or None when only the full source tree will do.
+
+    Returns [] once every path watched or probed by workspace build scripts is
+    covered by VIEW or already requested in named_file.
+    """
+    already_lines = [
+        line.strip()
+        for line in (named_file.read_text().splitlines() if named_file.is_file() else [])
+        if line.strip()
+    ]
+    already_set = set(already_lines)
+    inc_files = set()
+    inc_dirs = set()
+    inc_rs_dirs = set()
+    exc_dirs = set()
+    for pat in already_lines:
+        if pat.startswith("!"):
+            body = pat[1:]
+            if body.endswith("/**/*.rs"):
+                inc_rs_dirs.add(body.removesuffix("/**/*.rs"))
+            elif body == "**/*.rs":
+                inc_rs_dirs.add("")
+            elif body.endswith("/**"):
+                inc_dirs.add(body.removesuffix("/**"))
+            elif body == "**":
+                inc_dirs.add("")
+            else:
+                inc_files.add(body)
+        else:
+            if pat.endswith("/**"):
+                exc_dirs.add(pat.removesuffix("/**"))
+
+    def is_excluded(rel):
+        return any(rel == d or rel.startswith(d + "/") for d in exc_dirs)
+
+    def is_covered(rel, is_dir=False):
+        if is_excluded(rel):
+            return False
+        if is_dir:
+            return "" in inc_dirs or any(rel == d or rel.startswith(d + "/") for d in inc_dirs)
+        if rel in inc_files:
+            return True
+        if "" in inc_dirs or any(rel == d or rel.startswith(d + "/") for d in inc_dirs):
+            return True
+        if rel.endswith(".rs") and ("" in inc_rs_dirs or any(rel.startswith(d + "/") for d in inc_rs_dirs)):
+            return True
+        return False
+
+    dir_patterns = []
+    file_patterns = []
+    seen_out = set()
+
+    def emit(pat, is_dir_pat=False):
+        if pat in already_set or pat in seen_out:
+            return
+        seen_out.add(pat)
+        (dir_patterns if is_dir_pat else file_patterns).append(pat)
+
+    def require_dir(rel, package=False):
+        if rel == "":
+            return False
+        if not is_covered(rel, is_dir=True):
+            emit(f"!{rel}/**", is_dir_pat=True)
+            if package:
+                for nested in _nested_packages(SOURCE / rel):
+                    emit(f"{nested}/**", is_dir_pat=True)
+        return True
+
+    def require_path(rel, depth=0):
+        if depth > 8:
+            return False
+        if rel == "":
+            return True
+        view_p = VIEW / rel
+        src_p = SOURCE / rel
+        # Follow symlinks that exist in the mounted view so their targets are
+        # also checked and included.
+        if view_p.is_symlink() or src_p.is_symlink():
+            link_src = view_p if view_p.is_symlink() else src_p
+            try:
+                raw_target = os.readlink(link_src)
+            except OSError:
+                return False
+            target_abs = Path(raw_target) if os.path.isabs(raw_target) else (src_p.parent / raw_target)
+            target_rel = _norm_under_source(target_abs)
+            if target_rel is None:
+                return False
+            if not is_covered(rel, is_dir=False) and not view_p.is_symlink():
+                emit(f"!{rel}")
+            return require_path(target_rel, depth + 1)
+        if view_p.is_file():
+            return True
+        if src_p.is_file():
+            # Stub .rs or stub README present in /src but not in /view/files.
+            if not is_covered(rel, is_dir=False):
+                emit(f"!{rel}")
+            return True
+        if src_p.is_dir():
+            # Existing directory (e.g. ancestor traversed by canonicalize);
+            # pure stat does not list its contents.
+            return True
+        # Nonexistent path (ENOENT): could be a missing file OR a missing
+        # directory in source, or an optional file to watch for future creation.
+        if not is_covered(rel, is_dir=False):
+            emit(f"!{rel}")
+        if not is_covered(rel, is_dir=True):
+            emit(f"!{rel}/**", is_dir_pat=True)
+        return True
+
+    def require_rerun_value(manifest_dir, value):
+        if not value:
+            return False
+        rel = _norm_under_source(Path(manifest_dir) / value)
+        if rel is None or rel == "":
+            return False
+        src_p = SOURCE / rel
+        view_p = VIEW / rel
+        if src_p.is_dir() or value.endswith("/"):
+            return require_dir(rel, package=False)
+        if view_p.is_file() and not view_p.is_symlink():
+            return True
+        return require_path(rel)
+
+    traced_scripts = []
+    if trace_file is not None and trace_file.is_file():
+        for line in trace_file.read_text(errors="replace").splitlines():
+            if not line:
+                continue
+            if line == "UNSUPPORTED":
+                return None
+            parts = line.split("\t")
+            tag = parts[0]
+            if tag == "SCRIPT" and len(parts) == 3:
+                traced_scripts.append((parts[1], parts[2]))
+            elif tag == "DIR" and len(parts) == 2:
+                rel = _norm_under_source(parts[1])
+                if rel is None or not require_dir(rel, package=False):
+                    return None
+            elif tag == "PATH" and len(parts) == 2:
+                rel = _norm_under_source(parts[1])
+                if rel is None:
+                    continue
+                if not require_path(rel):
+                    return None
+
+    if failed:
+        # Collect any rerun-if-changed directives printed by build scripts
+        # before failing (e.g. hk/build/mod.rs prints all watched paths first).
+        for manifest_dir, out_dir in traced_scripts:
+            if not Path(manifest_dir).is_relative_to(SOURCE):
+                continue
+            out = Path(out_dir).parent
+            stdout = next((p for p in (out / "run/stdout", out / "output") if p.is_file()), None)
+            if stdout is None:
+                continue
+            for key, value in _read_directives_file(stdout):
+                if key == "rerun-if-changed":
+                    if not require_rerun_value(manifest_dir, value):
+                        return None
+        return dir_patterns + file_patterns
+
+    # Succeeded pass: verify compile-time inputs (.d) and runtime rerun
+    # directives for every workspace build script.
+    scripts = {}
+    for msg in messages:
+        if msg.get("reason") != "compiler-artifact":
+            continue
+        target = msg["target"]
+        manifest = Path(msg["manifest_path"])
+        if "custom-build" in target["kind"]:
+            if manifest.is_relative_to(SOURCE):
+                script = Path(target["src_path"])
+                found_dep = False
+                for output in msg["filenames"]:
+                    for depfile in Path(output).parent.glob("*.d"):
+                        inputs = dep_inputs(depfile)
+                        if inputs is None:
+                            return None
+                        for cwd in (SOURCE, manifest.parent):
+                            paths = [Path(os.path.normpath(str(cwd / name))) for name in inputs]
+                            if script in paths:
+                                found_dep = True
+                                for p in paths:
+                                    rel = _norm_under_source(p)
+                                    if rel is not None and not require_path(rel):
+                                        return None
+                                break
+                        if found_dep:
+                            break
+                    if found_dep:
+                        break
+                if not found_dep:
+                    return None
+            scripts[msg["package_id"]] = manifest
+
+    for msg in messages:
+        if msg.get("reason") != "build-script-executed" or msg["package_id"] not in scripts:
+            continue
+        manifest = scripts[msg["package_id"]]
+        if manifest.is_relative_to(SOURCE):
+            declared = False
+            for key, value in rerun_directives(msg):
+                if key == "rerun-if-changed":
+                    if not require_rerun_value(manifest.parent, value):
+                        return None
+                    declared = True
+                elif key == "rerun-if-env-changed":
+                    declared = True
+            if not declared:
+                pkg_rel = _norm_under_source(manifest.parent)
+                if pkg_rel is None or not require_dir(pkg_rel, package=True):
+                    return None
+        else:
+            for key, value in rerun_directives(msg):
+                if key == "rerun-if-changed" and value:
+                    if (manifest.parent / value).resolve().is_relative_to(SOURCE):
+                        return None
+
+    return dir_patterns + file_patterns

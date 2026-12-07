@@ -402,7 +402,7 @@ type Compiler {
     tests: Boolean! = false,
   ): {{plan: RustPlan!, result: {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
-    let links = exec(toolchain.withMountedDirectory("/src", source, readOnly: true), ["bash", "/w/links.sh"]).stdout
+    let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["bash", "/w/links.sh"]).stdout
     let none: [RustUnit!]! = []
     let targets = if (tests) { testUnits(plan, only) } else { none }
     let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only, targets)

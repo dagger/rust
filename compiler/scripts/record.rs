@@ -24,7 +24,7 @@ use std::process::{exit, Command, Stdio};
 /// Cargo passes is kept, including variables a build script sets with
 /// cargo:rustc-env.
 const OWN: &[&str] = &[
-    "CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "RUSTC_WRAPPER", "RUSTDOC", "REC", "PWD", "OLDPWD",
+    "CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "RUSTC_WRAPPER", "RUSTDOC", "REC", "TRACE_SCRIPTS_OUT", "PWD", "OLDPWD",
     "SHLVL", "_", "HOSTNAME", "TRACEPARENT", "TRACESTATE", "BAGGAGE",
 ];
 const OWN_PREFIXES: &[&str] = &["OTEL_", "DAGGER_", "_DAGGER_"];
@@ -115,6 +115,33 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
         // build script lacks the sources it includes.
         let status = Command::new(&program).args(&args).status();
         if status.as_ref().is_ok_and(|status| status.success()) {
+            // Wrap compiled workspace build scripts with the filesystem tracer
+            // so narrow planning passes learn every workspace path they inspect.
+            if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/trace-script").is_file() {
+                let mut extra = Vec::new();
+                let mut prev: &[u8] = b"";
+                for arg in &args {
+                    let a = arg.as_bytes();
+                    if prev == b"-C" {
+                        if let Some(value) = a.strip_prefix(b"extra-filename=") {
+                            extra = value.to_vec();
+                        }
+                    }
+                    prev = a;
+                }
+                let bin = out.join(OsStr::from_bytes(&join(&[name.as_bytes(), &extra])));
+                let real_bin = PathBuf::from(OsString::from_vec(join(&[bin.as_os_str().as_bytes(), b".real-bin"])));
+                let _ = fs::remove_file(&real_bin);
+                if bin.is_file() && fs::rename(&bin, &real_bin).is_ok() {
+                    let wrapper = join(&[
+                        b"#!/bin/sh\nexec /w/trace-script ",
+                        &quoted(real_bin.as_os_str().as_bytes()),
+                        b" \"$@\"\n",
+                    ]);
+                    let _ = fs::write(&bin, wrapper);
+                    let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
+                }
+            }
             exit(0);
         }
         fs::write(with_suffix(&file, ".failed"), b"").unwrap();
