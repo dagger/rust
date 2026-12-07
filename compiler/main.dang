@@ -49,13 +49,15 @@ type Compiler {
   # Mount packages a unit reads from besides its own (extras), from a tree.
   # The root package goes first so that the others sit on top of it, and
   # under them all what the unit reads of the workspace whatever its package
-  # (beneath).
-  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null): Container! {
+  # (beneath). Compiles mount sources read-only so Dagger does not copy and
+  # snapshot them as exec outputs; tests mount them writable in case a test
+  # writes under its package directory.
+  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null, readOnly: Boolean! = true): Container! {
     let root = if (extras.contains(".")) { rootPackage(tree, members) } else { null }
     let ground = if (root == null) { beneath } else if (beneath == null) { root } else { root!.withDirectory("/", beneath!) }
-    let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!) }
+    let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!, readOnly: readOnly) }
     extras.reduce(rooted) { mounted, dir =>
-      if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir)) }
+      if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir), readOnly: readOnly) }
     }
   }
 
@@ -100,16 +102,17 @@ type Compiler {
     runs: Boolean! = false,
   ): Container! {
     let others = extras.filter { dir => dir != ownPackage(u) }
+    let readOnly = !runs
     if (u.external) {
-      withExtras(from, source, members, others, above(source, u, inherit))
+      withExtras(from, source, members, others, above(source, u, inherit), readOnly)
     } else if (packageDir(u) == "") {
       # The root package's directory holds the others': a mount there takes
       # the place of every mount under it, so it goes beneath them. It holds
       # what a unit reads above its package too.
-      withExtras(from, source, members, others, packageSources(source, u, members, !runs and listed(u, extras)))
+      withExtras(from, source, members, others, packageSources(source, u, members, !runs and listed(u, extras)), readOnly)
     } else {
-      withExtras(from, source, members, others, above(source, u, inherit))
-        .withMountedDirectory(u.dir, packageSources(source, u, members, !runs and listed(u, extras)))
+      withExtras(from, source, members, others, above(source, u, inherit), readOnly)
+        .withMountedDirectory(u.dir, packageSources(source, u, members, !runs and listed(u, extras)), readOnly: readOnly)
     }
   }
 

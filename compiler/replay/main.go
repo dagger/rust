@@ -207,6 +207,11 @@ type detachedPlan struct {
 // init process, and a build of many units would pay for both in each one.
 var bare = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: true}
 
+// pkgExec is bare for a crate's compile, which also opts into transparent huge
+// pages: rustc and LLVM grow large heaps and save page-fault overhead on hosts
+// with THP enabled (Linux 6.18+), matching dagger/go's gobuild.
+var pkgExec = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: true, TransparentHugePages: true}
+
 // readsDir is where a unit finds the files it reads of other units; unit.sh
 // links each from the path Cargo's command names.
 const readsDir = "/reads"
@@ -218,8 +223,10 @@ func concurrency() int {
 }
 
 type result struct {
-	done chan struct{}
-	err  error
+	done     chan struct{}
+	err      error
+	linkDone chan struct{}
+	linkErr  error
 	// dir, status and log are what the unit's exec left.
 	dir    *dagger.Directory
 	status *dagger.File
@@ -230,7 +237,8 @@ type result struct {
 	// files are the output files other units read, by name, each keyed by
 	// its content; for an outside unit, its marker alone.
 	files map[string]*dagger.File
-	// later guards files once the unit is done, for the walks after its own.
+	// later guards files once the unit is done, for async .rlib hashing and
+	// walks after its own.
 	later sync.Mutex
 }
 
@@ -238,6 +246,12 @@ type result struct {
 // unit's walk published what its own units read; a later walk that reads
 // another file gets it here, once.
 func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
+	if strings.HasSuffix(name, ".rlib") && r.linkDone != nil {
+		<-r.linkDone
+		if r.linkErr != nil {
+			return nil, r.linkErr
+		}
+	}
 	r.later.Lock()
 	defer r.later.Unlock()
 	if f := r.files[name]; f != nil {
@@ -246,6 +260,9 @@ func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
 	f, err := r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
 	if err != nil {
 		return nil, err
+	}
+	if r.files == nil {
+		r.files = map[string]*dagger.File{}
 	}
 	r.files[name] = f
 	return f, nil
@@ -565,7 +582,7 @@ func runScripts(
 					fail(err)
 					return
 				}
-				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+				ctr = ctr.WithMountedFile("/view/inputs.tar", view, core.ContainerWithMountedFileOpts{ReadOnly: true})
 			}
 			for _, at := range append(append([]string{}, s.Sources...), s.Prebuilt...) {
 				dir := unpacked[at]
@@ -835,8 +852,13 @@ func failure(units []unit, results map[string]*result) error {
 	for _, u := range units {
 		r := results[u.Out]
 		<-r.done
+		if r.linkDone != nil {
+			<-r.linkDone
+		}
 		if r.err != nil {
 			failures = append(failures, r.err.Error())
+		} else if r.linkErr != nil {
+			failures = append(failures, r.linkErr.Error())
 		}
 	}
 	if len(failures) == 0 {
@@ -861,7 +883,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 		publish[a.Output][a.Name] = true
 	}
 	for _, u := range w.units {
-		results[u.Out] = &result{done: make(chan struct{})}
+		results[u.Out] = &result{done: make(chan struct{}), linkDone: make(chan struct{}), files: map[string]*dagger.File{}}
 		for _, d := range u.Deps {
 			consumers[d] = append(consumers[d], u.Out)
 		}
@@ -901,6 +923,12 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 	for i, u := range w.units {
 		go func() {
 			r := results[u.Out]
+			asyncLink := false
+			defer func() {
+				if !asyncLink {
+					close(r.linkDone)
+				}
+			}()
 			defer close(r.done)
 			id := u.name()
 			dest := "/rec/" + id + ".sh"
@@ -944,7 +972,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			// from the plan would cost a request of its own for its ID.
 			ctr := w.base(i).WithNewFile(dest, u.Command)
 			if view != nil {
-				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+				ctr = ctr.WithMountedFile("/view/inputs.tar", view, core.ContainerWithMountedFileOpts{ReadOnly: true})
 			}
 			for _, src := range append(append([]string{}, u.Sources...), u.Prebuilt...) {
 				dir := w.unpacked[src]
@@ -996,7 +1024,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			if w.listed != nil && w.listed(i) {
 				listed = "1"
 			}
-			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir}, u.Deps...), bare)
+			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir}, u.Deps...), pkgExec)
 
 			if !first[u.Out] {
 				slots.acquire(heights[u.Out])
@@ -1013,37 +1041,58 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			r.dir = ran.Directory(u.Out)
 			r.log = ran.File("/res/log")
 			r.outside = skipped || strings.Contains(contents, "\t")
-			names := []string{}
+			var metaNames, linkNames []string
 			if r.outside {
 				if len(publish[u.Out]) > 0 {
-					names = []string{".outside"}
+					metaNames = []string{".outside"}
 				}
 			} else {
 				for name := range publish[u.Out] {
-					names = append(names, name)
+					if strings.HasSuffix(name, ".rlib") {
+						linkNames = append(linkNames, name)
+					} else {
+						metaNames = append(metaNames, name)
+					}
 				}
 			}
-			// Each file other units read is keyed by its content, once,
-			// here: a unit whose output came out unchanged leaves the units
-			// that read it cached.
-			files := make([]*dagger.File, len(names))
-			errs := make([]error, len(names))
-			var sync_ sync.WaitGroup
-			for k, name := range names {
-				sync_.Add(1)
-				go func() {
-					defer sync_.Done()
-					files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
-				}()
+			// Metadata (.rmeta) and macros (.so) are keyed before closing r.done
+			// so downstream libraries start immediately; .rlib archives hash in
+			// parallel behind r.linkDone so only linking units wait for them.
+			syncFiles := func(list []string) error {
+				if len(list) == 0 {
+					return nil
+				}
+				files := make([]*dagger.File, len(list))
+				errs := make([]error, len(list))
+				var wg sync.WaitGroup
+				for k, name := range list {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+					}()
+				}
+				wg.Wait()
+				if err := errors.Join(errs...); err != nil {
+					return fmt.Errorf("%s: %w", id, err)
+				}
+				r.later.Lock()
+				for k, name := range list {
+					r.files[name] = files[k]
+				}
+				r.later.Unlock()
+				return nil
 			}
-			sync_.Wait()
-			if err := errors.Join(errs...); err != nil {
-				r.err = fmt.Errorf("%s: %w", id, err)
+			if err := syncFiles(metaNames); err != nil {
+				r.err = err
 				return
 			}
-			r.files = map[string]*dagger.File{}
-			for k, name := range names {
-				r.files[name] = files[k]
+			if len(linkNames) > 0 {
+				asyncLink = true
+				go func() {
+					defer close(r.linkDone)
+					r.linkErr = syncFiles(linkNames)
+				}()
 			}
 		}()
 	}
@@ -1103,14 +1152,14 @@ func prepare(
 				errs[i] = fmt.Errorf("%s: %w", t.Script, err)
 				return
 			}
-			ctr = ctr.WithMountedFile(t.Path, script)
+			ctr = ctr.WithMountedFile(t.Path, script, core.ContainerWithMountedFileOpts{ReadOnly: true})
 			if t.View != "" {
 				view, err := planned(t.View)
 				if err != nil {
 					errs[i] = fmt.Errorf("%s: %w", t.Script, err)
 					return
 				}
-				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+				ctr = ctr.WithMountedFile("/view/inputs.tar", view, core.ContainerWithMountedFileOpts{ReadOnly: true})
 			}
 			for _, at := range t.Prebuilt {
 				dir := unpacked[at]
@@ -1127,15 +1176,10 @@ func prepare(
 				}
 				mounted[a.Path] = true
 				r := results[a.Output]
-				f := r.files[a.Name]
-				if f == nil {
-					// A file no unit reads: a test binary, or a library a
-					// test loads when it runs.
-					f, err = r.dir.File(a.Name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
-					if err != nil {
-						errs[i] = fmt.Errorf("%s: %w", t.Script, err)
-						return
-					}
+				f, err := r.file(ctx, a.Name)
+				if err != nil {
+					errs[i] = fmt.Errorf("%s: %w", t.Script, err)
+					return
 				}
 				if a.Path == t.Executable {
 					// A file of the container, on the file system of the
