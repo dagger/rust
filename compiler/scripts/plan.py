@@ -99,7 +99,17 @@ class Command:
 
     @property
     def links(self):
-        return self.kind == "rustdoc" or any("link" in modes.split(",") for modes in self.values("--emit"))
+        if self.kind == "rustdoc":
+            return True
+        if not any("link" in modes.split(",") for modes in self.values("--emit")):
+            return False
+        if "--test" in self.args:
+            return True
+        types = [ct for raw in self.values("--crate-type") for ct in raw.split(",") if ct]
+        # Default rustc crate type (when omitted) is bin, which links.
+        # lib/rlib only emits metadata + its own object archive and never links
+        # dependency .rlib files; transitive deps only need .rmeta (plus .so/.a).
+        return not types or any(ct not in ("lib", "rlib") for ct in types)
 
     @cached_property
     def external(self):
