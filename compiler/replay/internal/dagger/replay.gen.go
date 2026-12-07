@@ -145,11 +145,6 @@ type ReplayScheduleOpts struct {
 	// Each test target's toolchain with its sources mounted, in request's
 	// order.
 	Runners []*Container
-	// Each unit's toolchain with its sources as they are at each tree its
-	// incremental state starts from, lowest first: the base commit, then
-	// HEAD where it differs. Every tree's units in request's order, one tree
-	// after another; none without a base.
-	Seeds []*Container
 }
 
 // Schedule runs the units of request, each in the container of bases at its
@@ -169,10 +164,6 @@ func (r *Replay) Schedule(planner *Container, bases []*Container, sources *Repla
 		// `runners` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Runners) {
 			q = q.Arg("runners", opts[i].Runners)
-		}
-		// `seeds` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Seeds) {
-			q = q.Arg("seeds", opts[i].Seeds)
 		}
 	}
 	q = q.Arg("planner", planner)

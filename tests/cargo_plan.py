@@ -53,8 +53,7 @@ def plan_inputs(directory):
     for unit in json.loads((directory / "plan.json").read_text())["units"]:
         lines = (directory / Path(unit["script"]).name).read_text().splitlines()
         environment = dict(shlex.split(line)[1].split("=", 1) for line in lines if line.startswith("export "))
-        # The command ends with the arguments a replay adds ("$@").
-        command = invocation(shlex.split(lines[-1])[4:-1], environment, unit["kind"] == "doctest")
+        command = invocation(shlex.split(lines[-1])[4:], environment, unit["kind"] == "doctest")
         if command is None:
             raise ValueError(f"Incomplete planned command: {unit['script']}")
         if unit["out"]:

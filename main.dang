@@ -65,17 +65,6 @@ type Rust {
   """
   pub denyWarnings: Boolean! = false
 
-  """
-  Compile the workspace's own crates incrementally, as Cargo does by default.
-  In a Git checkout, a crate changed since the last commit that changed the
-  dependencies starts from its compile at that commit, and an uncommitted
-  edit from its compile at HEAD. A build after a commit or an edit is
-  faster for it; a build with nothing cached is slower by what
-  rustc spends keeping its state, about a sixth. Turn it off for pipelines
-  that always start from an empty cache.
-  """
-  pub incremental: Boolean! = true
-
   let cargoFlags: [String!]! {
     let flags: [String!]! = ["--workspace"]
     if (locked) { flags += ["--locked"] }
@@ -201,53 +190,6 @@ type Rust {
     } else {
       visible.withDirectory("/", kept)
     }
-  }
-
-  # The trees a workspace crate's incremental state starts from (base.sh):
-  # the commit that last changed what decides the third-party crates, where
-  # those files are as they are now, then HEAD where it is a later commit. A
-  # crate is compiled at the base, at HEAD from its compile at the base, and
-  # in the working tree from its compile at HEAD, so an edit starts from
-  # the build of the commit it edits. Each compile below the working tree is
-  # the step that an earlier build ran on those sources: a tree is read as a
-  # workspace, which keys what is read of it by content, as the project's
-  # own files are (packageDirectory in the compiler). Empty without a base:
-  # the crates are then compiled without a seed, as they are whatever fails
-  # here.
-  let baseSources(ws: Workspace!, source: Directory!): [Directory!]! {
-    seedTrees(ws, source) rescue []
-  }
-
-  # Whether the workspace's crates keep their incremental state for a later
-  # commit to start from (keepState): when compiled incrementally, in a Git
-  # checkout.
-  let keepsState(ws: Workspace!): Boolean! {
-    incremental and ws.directory("/", include: [".git/HEAD"]).exists(".git/HEAD")
-  }
-
-  let seedTrees(ws: Workspace!, source: Directory!): [Directory!]! {
-    let git = ws.directory("/", include: [".git/HEAD", ".git/objects", ".git/refs", ".git/packed-refs", ".git/shallow"])
-    let none: [Directory!]! = []
-    if (keepsState(ws)) {
-      let found = exec(container.from(image)
-        .withMountedDirectory("/repo/.git", git.directory(".git"))
-        .withMountedDirectory("/w", helpers(["base.sh"]))
-        .withMountedDirectory("/src", manifests(source))
-        .withWorkdir("/repo"), ["sh", "/w/base.sh", "/base.tar", "/head.tar", "/src"])
-      ["/base.tar", "/head.tar"].reduce(none) { trees, name =>
-        let archive = found.file(name).sync(keyByContent: true)
-        if (archive.size == 0) { trees } else { trees + [commitTree(archive)] }
-      }
-    } else {
-      none
-    }
-  }
-
-  # A commit's tree from its archive, read as the workspace is.
-  let commitTree(archive: File!): Directory! {
-    let unpacked = exec(container.from(image).withMountedFile("/tree.tar", archive),
-      ["sh", "-c", "mkdir /tree && tar -xf /tree.tar -C /tree"]).directory("/tree")
-    unpacked.asWorkspace.directory("/", exclude: [".git", "target", "dagger.toml", "dagger.lock"])
   }
 
   # What decides the third-party crates: Cargo manifests, the lockfile, and
@@ -487,7 +429,7 @@ type Rust {
   }
 
   # A command's compiler, its layers built once.
-  let planned(source: Directory!, kind: String!, packages: [String!]! = [], bases: [Directory!]! = [], keepState: Boolean! = false): Compiler! {
+  let planned(source: Directory!, kind: String!, packages: [String!]! = []): Compiler! {
     let selected = selectedToolchain(source)
     let tools = equipped(selected)
     let rust = stepTools(tools)
@@ -503,7 +445,7 @@ type Rust {
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
-      source: source, bases: bases, keepState: keepState, denyWarnings: denyWarnings, workspaceMembers: members)
+      source: source, denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.
@@ -514,8 +456,8 @@ type Rust {
   # That compiler where the plan can be followed crate by crate. Null with
   # perCrate off, and where Cargo or the selected toolchain needs the full
   # source tree in one command.
-  let compile(source: Directory!, kind: String!, packages: [String!]! = [], bases: [Directory!]! = [], keepState: Boolean! = false): Compiler {
-    if (perCrate) { followed(planned(source, kind, packages, bases, keepState)) rescue null } else { null }
+  let compile(source: Directory!, kind: String!, packages: [String!]! = []): Compiler {
+    if (perCrate) { followed(planned(source, kind, packages)) rescue null } else { null }
   }
 
   let followed(build: Compiler!): Compiler {
@@ -547,7 +489,7 @@ type Rust {
   # Run a kind of action over the workspace.
   let action(ws: Workspace!, kind: String!): Void {
     let source = projectSource(ws)
-    let build = compile(source, kind, bases: baseSources(ws, source), keepState: keepsState(ws))
+    let build = compile(source, kind)
     if (build != null) {
       build!.validate
     } else {
@@ -558,7 +500,7 @@ type Rust {
 
   let testPackages(ws: Workspace!, packages: [String!]!, package: String = null): Void {
     let source = projectSource(ws)
-    let build = compile(source, "test", packages, baseSources(ws, source), keepsState(ws))
+    let build = compile(source, "test", packages)
     if (build != null) {
       let results = build!.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
@@ -623,7 +565,7 @@ type Rust {
   """
   pub artifacts(ws: Workspace!): Directory! {
     let source = projectSource(ws)
-    let build = compile(source, "build", bases: baseSources(ws, source), keepState: keepsState(ws))
+    let build = compile(source, "build")
     if (build != null) { build!.artifacts } else { published(oneCommand(source, ["build"])) }
   }
 
