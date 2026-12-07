@@ -380,17 +380,23 @@ type Rust {
     kind: String!,
     packages: [String!]!,
     sources: [String!]!,
-  ): {{partial: Container!, plan: Container!, named: [String!]!, archives: Directory!}}! {
+  ): {{partial: Container!, plan: Container!, named: [String!]!, archives: Directory!, answers: Directory!}}! {
     let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
-    let waves = replay.waves(toolchain: rust, planner: planner,
-      command: ["bash", "/w/plan.sh", kind, "wave"] + cargoCommand(kind, packages))
+    # Cargo's normal build gives the other commands a common starting point:
+    # what the dependencies' build scripts answered, which Cargo starts the
+    # same way under each, and the workspace's own build scripts.
+    let build = if (kind == "build") { null } else { planning(source, rust, fetched, crates, "build", packages, sources) }
+    let command = ["bash", "/w/plan.sh", kind, "wave"] + cargoCommand(kind, packages)
+    let waves = if (build == null) {
+      replay.waves(toolchain: rust, planner: planner, command: command)
+    } else {
+      replay.waves(toolchain: rust, planner: planner, command: command, answers: build!.answers, archives: build!.archives)
+    }
     if (waves.pass.directory("/boot").exists("required") rescue false) {
       # A pass that sees the workspace has a stub at every Rust file its
       # view leaves out: a build script may name any of them.
       let deps = waves.pass.withMountedFile("/view/rust-files", directory.withNewFile("names", sources.join("\n") + "\n").file("names"))
-      # Cargo's normal build gives the other commands a common starting point
-      # for build scripts. Only genuine Cargo units are carried across commands.
-      let build = if (kind == "build") { null } else { planning(source, rust, fetched, crates, "build", packages, sources) }
+      # Only genuine Cargo units are carried across commands.
       let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
       let files = if (workspaceScripts) { planFiles(source, crates) } else { directory }
       let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
@@ -408,12 +414,12 @@ type Rust {
         let lacked = lackedSources(partial)
         let found = if (build == null or lacked.isEmpty) { [] :: [String!]! } else { build!.named }
         let settled = widened(again, source, crates, kind, packages, found + lacked.filter { glob => !found.contains(glob) })
-        {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives}}
+        {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives, answers: waves.answers}}
       } else {
-        {{partial: partial, plan: partial, named: [] :: [String!]!, archives: waves.archives}}
+        {{partial: partial, plan: partial, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
       }
     } else {
-      {{partial: waves.pass, plan: waves.pass, named: [] :: [String!]!, archives: waves.archives}}
+      {{partial: waves.pass, plan: waves.pass, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
     }
   }
 

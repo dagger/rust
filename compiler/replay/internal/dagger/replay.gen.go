@@ -212,6 +212,15 @@ func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySour
 	}
 }
 
+// ReplayWavesOpts contains options for Replay.Waves
+type ReplayWavesOpts struct {
+	// What the build scripts printed in another command's passes over the
+	// same dependencies, by the key of each run.
+	Answers *Directory
+	// The archives of what those scripts generated.
+	Archives *Directory
+}
+
 // Waves plans a command with Cargo, running each third-party build script
 // in a step of its own. Cargo plans over stubs and runs no script: a
 // stand-in records how Cargo starts each one, and prints the script's
@@ -224,10 +233,25 @@ func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySour
 // The build scripts of the workspace, and those that read it, are left to
 // the passes that see the workspace: the last pass here has Cargo take as
 // built the third-party units they are compiled from.
-func (r *Replay) Waves(toolchain *Container, planner *Container, command []string) *ReplayWaves {
+//
+// Cargo starts a dependency's build script the same way under a build, a
+// check and Clippy, and a run is known by everything Cargo gave it. A
+// command given what another's passes found has Cargo take those answers
+// in its first pass, and runs only the scripts it starts another way.
+func (r *Replay) Waves(toolchain *Container, planner *Container, command []string, opts ...ReplayWavesOpts) *ReplayWaves {
 	assertNotNil("toolchain", toolchain)
 	assertNotNil("planner", planner)
 	q := r.query.Select("waves")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `answers` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Answers) {
+			q = q.Arg("answers", opts[i].Answers)
+		}
+		// `archives` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Archives) {
+			q = q.Arg("archives", opts[i].Archives)
+		}
+	}
 	q = q.Arg("toolchain", toolchain)
 	q = q.Arg("planner", planner)
 	q = q.Arg("command", command)
@@ -732,6 +756,13 @@ func (r *ReplayWaves) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWaves {
 		// must be reevaluated.
 		refetchID: true,
 	}
+}
+
+// What each of those scripts printed, by the key of its run.
+func (r *ReplayWaves) Answers() *Directory {
+	q := r.query.Select("answers")
+
+	return new(Directory).WithGraphQLQuery(q)
 }
 
 // The output directory of each build script that ran in a step of its
