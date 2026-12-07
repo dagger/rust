@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ from package_files import keeps, listed
 import plan
 from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, package_files
 import plan_inputs
-from plan_inputs import failed_sources, needs_source
+from plan_inputs import needs_source, required_sources, stubs_read
 import script_cache
 from trace_steps import trace_steps
 
@@ -376,6 +377,19 @@ class Waves(unittest.TestCase):
         self.assertFalse(Path(self.own_script).exists() or Path(self.own_run).exists())
         self.assertTrue(Path(self.helper).exists())
 
+    def test_a_library_of_the_workspace_that_a_script_is_compiled_from_is_named_to_the_passes(self):
+        unit = lambda directory, external: SimpleNamespace(external=external, package_dir=Path(directory))
+        outputs = {"/t/script": unit("/src", False), "/t/lib": unit("/src/crates/lib", False),
+                   "/t/dep": unit("/registry/dep", True)}
+        runs = [SimpleNamespace(compiled="/t/script", out="/t/run")]
+        # A third-party crate comes whole from its archive, and the script
+        # says itself what it lacks: the library's package is what a pass
+        # cannot do without.
+        plan.note_required({"/t/script", "/t/dep"}, outputs, runs, self.boot)
+        self.assertFalse((self.boot / "needs-source").exists())
+        plan.note_required({"/t/script", "/t/lib", "/t/dep"}, outputs, runs, self.boot)
+        self.assertEqual((self.boot / "needs-source").read_text(), "/src/crates/lib\n")
+
     def test_cargo_is_asked_again_for_a_unit_it_is_given_as_built(self):
         built = self.records.parent / "built"
         built.mkdir()
@@ -553,18 +567,75 @@ class BuildScriptSources(unittest.TestCase):
         self.show("src/main.rs", "schema/types.rs", "crates/member/src/lib.rs")
         self.assertIsNone(needs_source(self.messages))
 
-    def test_a_script_that_does_not_compile_over_stubs_is_given_its_package(self):
+    def test_a_unit_compiled_over_stubs_is_given_the_stubs_it_read(self):
         member = self.source / "crates/member"
-        self.assertEqual(failed_sources([self.source]), ["!**/*.rs", "crates/member/**/*.rs"])
-        self.assertEqual(failed_sources([member, self.source]),
+        script, included, other = (self.source / path for path in ("build.rs", "schema/types.rs", "src/main.rs"))
+        # rustc lists what a compile read, the script itself and what it
+        # includes: the stub among them is what it lacked, and no other
+        # file of the package is named. One that compiled is named too:
+        # what was built from a stub is not the project's.
+        self.assertEqual(stubs_read([(self.source, [script, included], True)]), ["!schema/types.rs"])
+        self.assertEqual(stubs_read([(self.source, [script, included], False)]), ["!schema/types.rs"])
+        self.assertEqual(stubs_read([(member, [member / "src/lib.rs"], False), (self.source, [script, included, included], True)]),
+                         ["!crates/member/src/lib.rs", "!schema/types.rs"])
+        # What is not a Rust file of the workspace was never a stub.
+        self.assertEqual(stubs_read([(self.source, [script, self.source / "schema/notes.txt",
+                                                    self.source.parent / "registry/lib.rs", included], True)]),
+                         ["!schema/types.rs"])
+        # A compile that failed without reading a stub, or that rustc listed
+        # nothing for, takes its package's sources; one that passed lacked
+        # nothing.
+        self.assertEqual(stubs_read([(self.source, [script], True)]), ["!**/*.rs", "crates/member/**/*.rs"])
+        self.assertEqual(stubs_read([(self.source, None, True)]), ["!**/*.rs", "crates/member/**/*.rs"])
+        self.assertEqual(stubs_read([(self.source, [script], False), (member, None, False)]), [])
+        self.assertEqual(stubs_read([(member, None, True), (self.source, None, True)]),
                          ["!**/*.rs", "crates/member/**/*.rs", "!crates/member/**/*.rs"])
+        # A file comes after every package: no pattern that leaves a nested
+        # package out takes it back.
+        self.assertEqual(stubs_read([(self.source, [script, member / "src/lib.rs"], False), (self.source, None, True)]),
+                         ["!**/*.rs", "crates/member/**/*.rs", "!crates/member/src/lib.rs"])
         # A package that lacks nothing failed for another reason, as did a
         # crate from outside the workspace: only all of the sources will do.
         self.show("crates/member/src/lib.rs")
-        self.assertEqual(failed_sources([member]), [])
-        self.assertEqual(failed_sources([self.source, member]), [])
-        self.assertEqual(failed_sources([self.source.parent / "registry"]), [])
-        self.assertEqual(failed_sources([]), [])
+        self.assertEqual(stubs_read([(member, [member / "src/lib.rs"], True)]), [])
+        self.assertEqual(stubs_read([(self.source, None, True), (member, None, True)]), [])
+        self.assertEqual(stubs_read([(self.source, [script, included], True), (self.source.parent / "registry", None, True)]), [])
+        self.assertEqual(stubs_read([]), [])
+
+    def test_a_library_a_script_is_compiled_from_is_given_its_package(self):
+        member = self.source / "crates/member"
+        self.assertEqual(required_sources([member]), ["!crates/member/**/*.rs"])
+        self.assertEqual(required_sources([member, self.source]),
+                         ["!**/*.rs", "crates/member/**/*.rs", "!crates/member/**/*.rs"])
+        # A view that holds them lacks nothing; a package that is not the
+        # workspace's has no pattern.
+        self.show("crates/member/src/lib.rs")
+        self.assertEqual(required_sources([member]), [])
+        self.assertIsNone(required_sources([member, self.source.parent / "registry"]))
+
+    def test_a_compile_lists_what_it_read_beside_its_output(self):
+        out = self.source.parent / "target/build/root-1"
+        out.mkdir(parents=True)
+        records = self.source.parent / "rec"
+        records.mkdir()
+        (records / "start").touch()
+        (records / "unit.sh.args").write_text("\0".join([
+            "rustc", str(self.source), "rustc", "--crate-name", "build_script_build", "build.rs",
+            "--out-dir", str(out), "-C", "debuginfo=2", "-C", "extra-filename=-1f"]) + "\0")
+        (records / "unit.sh.env").write_text(f"CARGO_MANIFEST_DIR={self.source}\0")
+        command = plan.Command.read(records / "unit.sh.args")
+        self.assertIsNone(command.compiled_from)
+        (out / "build_script_build-1f.d").write_text(
+            f"{out}/build_script_build-1f.d: build.rs schema/types.rs\n\n"
+            f"{out}/build_script_build-1f: build.rs schema/types.rs\n\nbuild.rs:\nschema/types.rs:\n")
+        read = [self.source / "build.rs", self.source / "schema/types.rs"]
+        self.assertEqual(command.compiled_from, read)
+        # The units of a pass are those it compiled itself, since it began.
+        self.assertEqual(list(plan.compiled(records, records / "start")), [])
+        (records / "unit.sh.real").touch()
+        self.assertEqual(list(plan.compiled(records, records / "start")), [(self.source, read, False)])
+        (records / "unit.sh.failed").touch()
+        self.assertEqual(stubs_read(plan.compiled(records, records / "start")), ["!schema/types.rs"])
 
     def test_a_path_outside_the_workspace_takes_all_of_the_sources(self):
         self.declare("cargo::rerun-if-changed=../elsewhere")

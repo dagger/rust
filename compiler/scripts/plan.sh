@@ -17,7 +17,7 @@ unsupported() {
 }
 project() {
   local TIMEFORMAT="rust planner $1: %3R s"
-  time python3 -B /w/plan.py "$1" "$REC" "$coverage"
+  time python3 -B /w/plan.py "$1" "$REC" "$coverage" /tmp/pass-start
 }
 
 command -v python3 >/dev/null || unsupported
@@ -51,15 +51,19 @@ fi
 # The workspace's own build scripts, and those that read it, see its files:
 # Cargo builds and runs them here, over this pass's view of the workspace.
 [ -f /boot/required ] || unsupported
+rm -f "$REC/needs-source"
 if [ "$coverage" = partial ] && [ -f /boot/needs-source ]; then
-  touch "$REC/needs-source"
-  exit 0
+  # A library of the workspace that a build script is compiled from may
+  # read any of its own Rust sources. A view that lacks them is not planned
+  # over: the pass names them.
+  python3 -B /w/plan.py required "$REC" /boot/needs-source || : > "$REC/needs-source"
+  [ ! -f "$REC/needs-source" ] || exit 0
 fi
 cp -a /view/files/. /src/
 if ! RUSTC_WRAPPER=/w/record cargo "$@" --message-format=json-render-diagnostics > "$REC/cargo.jsonl"; then
   if [ "$coverage" = partial ]; then
     # The planner names the sources a unit that did not compile lacked.
-    python3 -B /w/plan.py failed "$REC" || : > "$REC/needs-source"
+    python3 -B /w/plan.py failed "$REC" /tmp/pass-start || : > "$REC/needs-source"
     exit 0
   fi
   unsupported

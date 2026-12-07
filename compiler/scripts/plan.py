@@ -13,7 +13,7 @@ import tarfile
 import tomllib
 
 from package_files import keeps, listed
-from plan_inputs import failed_sources, needs_source
+from plan_inputs import dep_inputs, needs_source, required_sources, stubs_read
 
 
 TARGET = Path("/t")
@@ -68,6 +68,17 @@ class Command:
     @property
     def package_dir(self):
         return Path(self.env["CARGO_MANIFEST_DIR"])
+
+    @property
+    def compiled_from(self):
+        """The files rustc says this compile read, or None where it listed
+        none: its dep-info, which it writes for a compile that fails too."""
+        name = next(values(self.args, "--crate-name"), "")
+        extra = next((value.removeprefix("extra-filename=") for value in values(self.args, "-C")
+                      if value.startswith("extra-filename=")), "")
+        depfile = Path(self.out) / f"{name}{extra}.d"
+        inputs = dep_inputs(depfile) if depfile.is_file() else None
+        return None if inputs is None else [(self.cwd / path).resolve() for path in inputs]
 
     @property
     def searches(self):
@@ -294,9 +305,11 @@ def note_required(required, outputs, runs, boot=BOOTSTRAP):
     scripts = {run.compiled for run in runs}
     if any(not outputs[out].external for out in scripts & required):
         (boot / "workspace-scripts").touch()
-    # A build-script dependency may read any of its own Rust sources.
-    if any(not outputs[out].external and out not in scripts for out in required):
-        (boot / "needs-source").touch()
+    # A library of the workspace that a build script is compiled from may
+    # read any of its own Rust sources: the passes are given its package's.
+    linked = sorted({str(outputs[out].package_dir) for out in required if not outputs[out].external and out not in scripts})
+    if linked:
+        (boot / "needs-source").write_text("".join(f"{package}\n" for package in linked))
 
 
 def script_reads(records, run, outputs, crates):
@@ -321,6 +334,16 @@ def script_reads(records, run, outputs, crates):
         else:
             unpinned.add(root)
     return sources, sorted(reads), archive(records, unpinned)
+
+
+def compiled(records, stamp):
+    """The units a pass compiled itself, for build scripts: each with its
+    package, the files rustc says it read, and whether it failed."""
+    since = stamp.stat().st_mtime_ns
+    for marker in sorted(records.glob("*.sh.real")):
+        if marker.stat().st_mtime_ns >= since:
+            command = Command.read(marker.with_suffix(".args"))
+            yield command.package_dir, command.compiled_from, marker.with_suffix(".failed").exists()
 
 
 def work(records, stamp):
@@ -706,9 +729,12 @@ if __name__ == "__main__":
             begin(records)
         elif mode == "work":
             work(records, Path(options[0]))
+        elif mode == "required":
+            named = required_sources([Path(line) for line in Path(options[0]).read_text().splitlines()])
+            if named or named is None:
+                (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named or []))
         elif mode == "failed":
-            failed = [Command.read(mark.with_suffix(".args")) for mark in sorted(records.glob("*.sh.failed"))]
-            named = failed_sources([command.package_dir for command in failed])
+            named = stubs_read(compiled(records, Path(options[0])))
             (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named))
         else:
             commands = [Command.read(path) for path in sorted(records.glob("*.args"))]
@@ -716,7 +742,11 @@ if __name__ == "__main__":
             if mode == "wave":
                 wave(records, commands, messages)
             else:
-                if options == ["partial"] and (wider := needs_source(messages)):
+                coverage, stamp = options
+                # A unit compiled from a stub is not the project's: the pass
+                # names the stubs before it asks what the scripts read.
+                stubs = stubs_read(compiled(records, Path(stamp))) if coverage == "partial" else []
+                if coverage == "partial" and (wider := ("a unit compiled over a stub", stubs) if stubs else needs_source(messages)):
                     script, named = wider
                     print(f"Build script requires a wider view: {script}", file=sys.stderr)
                     (records / "needs-source").write_text("".join(f"{glob}\n" for glob in named or []))
