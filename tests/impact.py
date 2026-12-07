@@ -4,7 +4,7 @@
 A cache that returns wrong results is caught by soundness.py. A cache that
 quietly stops caching is caught here. The workspace has a known shape:
 
-    a  <-  b  <-  app        c (on its own)
+    a  <-  b  <-  app        c (on its own)        e  <-  the build script of d
 
 For each way of touching it, the build's trace is read and the steps that
 ran are compared with what that change should reach: the dependency layer,
@@ -43,9 +43,9 @@ env = {k: v for k, v in os.environ.items() if k not in {
     "TRACEPARENT", "TRACESTATE", "BAGGAGE",
 } and not k.startswith("OTEL_")}
 env.update(DAGGER_ENGINE=args.engine, DAGGER_NO_NAG="1", XDG_CONFIG_HOME=str(args.output / "config"))
-EVERY = {"a", "b", "c", "d", "app"}
+EVERY = {"a", "b", "c", "d", "e", "app"}
 # The fixture's crates that read each crate, directly or through another.
-READERS = {"a": {"b", "app"}, "b": {"app"}}
+READERS = {"a": {"b", "app"}, "b": {"app"}, "e": {"d"}}
 # The fixture's crates whose manifest inherits from the workspace's.
 INHERITING = {"c"}
 # Every run's sources and edits are its own: on an engine that has run this
@@ -161,9 +161,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # crates' as well: their steps are this run's own too.
     write(".cargo/config.toml", f'[env]\nIMPACT_RUN = "{RUN}"\n')
     write("clippy.toml", "# The workspace's Clippy configuration.\n")
-    write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "d", "app"]\nresolver = "2"\n'
+    write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "d", "e", "app"]\nresolver = "2"\n'
                         '[workspace.package]\nedition = "2021"\n')
-    for name, needs in (("a", []), ("b", ["a"]), ("c", []), ("d", []), ("app", ["b"])):
+    for name, needs in (("a", []), ("b", ["a"]), ("c", []), ("d", []), ("e", []), ("app", ["b"])):
         build = 'build = "tooling/generate.rs"\n' if name == "b" else ""
         # One package lists its files, as a published crate does.
         build += 'include = ["src/**/*.rs"]\n' if name == "a" else ""
@@ -193,12 +193,15 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     # sources, which leaves the plan as it is through edits to the others.
     # It is compiled from a third-party crate too, one with a build script
     # of its own: that crate is built in a step before Cargo plans over the
-    # workspace, and the plan holds the same step.
-    append("d/Cargo.toml", '[build-dependencies]\nnum-traits = "0.2"\n')
+    # workspace, and the plan holds the same step. And it is compiled from a
+    # library of the workspace, which Cargo builds while it plans: the plan
+    # is of that library's sources too, and still of no other crate's.
+    append("d/Cargo.toml", '[build-dependencies]\nnum-traits = "0.2"\ne = { path = "../e" }\n')
+    write("e/src/lib.rs", f"// run {RUN}\npub fn name() -> &'static str {{\n    \"FIELDS\"\n}}\n")
     write("d/src/schema.rs", "pub const FIELDS: usize = 2;\n")
     write("d/src/lib.rs", f"// run {RUN}\npub mod schema;\npub fn value() -> usize {{\n    schema::FIELDS\n}}\n")
     write("d/build.rs", f'// run {RUN}\nmod schema {{\n    include!("src/schema.rs");\n}}\nfn main() {{\n'
-          '    println!("cargo:rerun-if-changed=build.rs");\n    println!("cargo:rustc-env=FIELDS={}", schema::FIELDS);\n}\n')
+          '    println!("cargo:rerun-if-changed=build.rs");\n    println!("cargo:rustc-env={}={}", e::name(), schema::FIELDS);\n}\n')
     write("dagger.toml", "\n".join(["[modules.rust]", f"source = {json.dumps(str(module))}",
                                     "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}"]) + "\n")
     subprocess.run([str(args.cli), "generate", "--rust", "-y"], cwd=project, env=env, check=True,
@@ -213,8 +216,11 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("code in a crate others depend on (a)", lambda: append("a/src/lib.rs", "\npub fn more() {}\n"), set(), {"a", "b", "app"}),
         ("a comment (b)", lambda: append("b/src/lib.rs", "// a note\n"), set(), {"b", "app"}),
         ("code beside a build script that declares nothing (app)", lambda: append("app/src/main.rs", "// a note\n"), {"plan"}, {"app"}),
-        ("code beside a build script that includes a source (d)", lambda: append("d/src/lib.rs", "// a note\n"), {"plan"}, {"d"}),
+        # The script is compiled from the one source it includes: the plan
+        # is of that file, and of no other of the package.
+        ("code beside a build script that includes a source (d)", lambda: append("d/src/lib.rs", "// a note\n"), set(), {"d"}),
         ("the source a build script includes (d)", lambda: append("d/src/schema.rs", "// a note\n"), {"plan"}, {"d"}),
+        ("a library a build script is compiled from (e)", lambda: append("e/src/lib.rs", "\npub fn more() {}\n"), {"plan"}, {"e"}),
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
         ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
         # A package whose manifest lists its files is those files: its
@@ -364,6 +370,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("unrelated file", "release-notes.txt", {"plan"}, set()),
         ("leaf crate", "c/src/lib.rs", set(), {"c"}),
         ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
+        ("library a build script is compiled from", "e/src/lib.rs", {"plan"}, {"e"}),
         # Clippy reads the workspace's clippy.toml for every member.
         ("Clippy's configuration", "clippy.toml", {"plan"}, {"clippy": EVERY}),
     ]
