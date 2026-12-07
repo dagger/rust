@@ -52,6 +52,9 @@ fi
 # Cargo builds and runs them here, over this pass's view of the workspace.
 [ -f /boot/required ] || unsupported
 rm -f "$REC/needs-source"
+# The passes over stubs hold one at each target's root. The other Rust files
+# get theirs here, where a build script may name any of them.
+sh /w/stub.sh /view/rust-files
 if [ "$coverage" = partial ] && [ -f /boot/needs-source ]; then
   # A library of the workspace that a build script is compiled from may
   # read any of its own Rust sources. A view that lacks them is not planned
