@@ -54,6 +54,6 @@ ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
     recordedUnit("independent", independent, "root"), recordedUnit("dependent", dependent, "slow")]
   let built = image
     .withNewFile("/rec/actions/plan.json", "{\"supported\":true,\"units\":[" + units.join(",") + "],\"crates\":[],\"prebuilt\":[]}")
-  compiler(toolchain: toolchain, built: built, archives: directory, source: directory, workspaceMembers: [], denyWarnings: false).validate
+  compiler(toolchain: toolchain, built: built, archives: directory, source: directory, nonRust: directory, manifests: directory, workspaceMembers: [], denyWarnings: false).validate
   null
 }
