@@ -69,8 +69,10 @@ Your own crates compile incrementally, as they do under Cargo. In a Git
 checkout, the module finds the last commit that changed the manifests, the
 lockfile or the Cargo and toolchain configuration. A crate you changed since
 then starts from its compile at that commit, which an earlier build has
-usually cached. If none of the files that compile read have changed, it
-reuses that compile outright. Incremental state makes a build with nothing
+usually cached. An edit you have not committed starts from the crate's
+compile at HEAD, which is itself started from the compile at that commit, so
+rebuilding after an edit costs what the edit changed. If none of the files a
+compile read have changed, the module reuses that compile outright. Incremental state makes a build with nothing
 cached slower by about a sixth. Set `incremental = false` for pipelines
 that always start from an empty cache.
 
