@@ -65,6 +65,15 @@ several packages to plan and prepare their binaries together. Each test
 binary and doctest runs in its own cached step. If preparation fails,
 the module retries by package so other results can still appear.
 
+Your own crates compile incrementally, as they do under Cargo. In a Git
+checkout, the module finds the last commit that changed the manifests, the
+lockfile or the Cargo and toolchain configuration. A crate you changed since
+then starts from its compile at that commit, which an earlier build has
+usually cached. If none of the files that compile read have changed, it
+reuses that compile outright. Incremental state makes a build with nothing
+cached slower by about a sixth. Set `incremental = false` for pipelines
+that always start from an empty cache.
+
 Both artifact commands build the working tree. Commit an already-built
 edit and they can reuse the same compiler results.
 
@@ -112,3 +121,4 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `allFeatures` | `false` | Pass `--all-features`. |
 | `noDefaultFeatures` | `false` | Pass `--no-default-features`. |
 | `denyWarnings` | `false` | Fail compiler and Clippy warnings in your code, including cached warnings. |
+| `incremental` | `true` | Start a changed crate from its compile at the commit that last changed the dependencies. |

@@ -65,6 +65,16 @@ type Rust {
   """
   pub denyWarnings: Boolean! = false
 
+  """
+  Compile the workspace's own crates incrementally, as Cargo does by default.
+  In a Git checkout, a crate changed since the last commit that changed the
+  dependencies starts from its compile at that commit. A build after a
+  commit is faster for it; a build with nothing cached is slower by what
+  rustc spends keeping its state, about a sixth. Turn it off for pipelines
+  that always start from an empty cache.
+  """
+  pub incremental: Boolean! = true
+
   let cargoFlags: [String!]! {
     let flags: [String!]! = ["--workspace"]
     if (locked) { flags += ["--locked"] }
@@ -203,15 +213,16 @@ type Rust {
     seedTree(ws, source) rescue null
   }
 
-  # Whether the workspace is a Git checkout, where its crates keep their
-  # incremental state for a later commit to start from (keepState).
-  let repository(ws: Workspace!): Boolean! {
-    ws.directory("/", include: [".git/HEAD"]).exists(".git/HEAD")
+  # Whether the workspace's crates keep their incremental state for a later
+  # commit to start from (keepState): when compiled incrementally, in a Git
+  # checkout.
+  let keepsState(ws: Workspace!): Boolean! {
+    incremental and ws.directory("/", include: [".git/HEAD"]).exists(".git/HEAD")
   }
 
   let seedTree(ws: Workspace!, source: Directory!): Directory {
     let git = ws.directory("/", include: [".git/HEAD", ".git/objects", ".git/refs", ".git/packed-refs", ".git/shallow"])
-    if (repository(ws)) {
+    if (keepsState(ws)) {
       let found = exec(container.from(image)
         .withMountedDirectory("/repo/.git", git.directory(".git"))
         .withMountedDirectory("/w", helpers(["base.sh"]))
@@ -523,7 +534,7 @@ type Rust {
   # Run a kind of action over the workspace.
   let action(ws: Workspace!, kind: String!): Void {
     let source = projectSource(ws)
-    let build = compile(source, kind, base: baseSource(ws, source), keepState: repository(ws))
+    let build = compile(source, kind, base: baseSource(ws, source), keepState: keepsState(ws))
     if (build != null) {
       build!.validate
     } else {
@@ -534,7 +545,7 @@ type Rust {
 
   let testPackages(ws: Workspace!, packages: [String!]!, package: String = null): Void {
     let source = projectSource(ws)
-    let build = compile(source, "test", packages, baseSource(ws, source), repository(ws))
+    let build = compile(source, "test", packages, baseSource(ws, source), keepsState(ws))
     if (build != null) {
       let results = build!.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
@@ -599,7 +610,7 @@ type Rust {
   """
   pub artifacts(ws: Workspace!): Directory! {
     let source = projectSource(ws)
-    let build = compile(source, "build", base: baseSource(ws, source), keepState: repository(ws))
+    let build = compile(source, "build", base: baseSource(ws, source), keepState: keepsState(ws))
     if (build != null) { build!.artifacts } else { published(oneCommand(source, ["build"])) }
   }
 
