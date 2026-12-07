@@ -311,7 +311,9 @@ type Rust {
   # compiled from it. A pass given those alone stays cached through edits to
   # the other packages. One script may only show what it lacks once another
   # has what it lacked, so a pass that names more is run again with them;
-  # one that cannot name what it lacks is given all of the sources.
+  # one that cannot name what it lacks is given all of the sources. The
+  # patterns are those the pass that settled was given: none where it was
+  # given everything.
   let widened(
     again: Container!,
     source: Directory!,
@@ -320,16 +322,16 @@ type Rust {
     packages: [String!]!,
     named: [String!]!,
     rounds: Int! = 3,
-  ): Container! {
+  ): {{pass: Container!, named: [String!]!}}! {
     if (named.isEmpty or rounds == 0) {
-      exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages))
+      {{pass: exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages)), named: [] :: [String!]!}}
     } else {
       let pass = exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
       if (pass.directory("/rec/actions").exists("needs-source")) {
         let more = lackedSources(pass).filter { glob => !named.contains(glob) }
         widened(again, source, crates, kind, packages, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
       } else {
-        pass
+        {{pass: pass, named: named}}
       }
     }
   }
@@ -342,9 +344,10 @@ type Rust {
   #
   # A workspace with build scripts of its own has Cargo build and run them
   # over its files, in passes after those: the one over everything but the
-  # Rust sources (partial), and more where a script needed sources too.
-  # The archives are of what the scripts that ran in steps generated, by
-  # the name a plan gives each.
+  # Rust sources (partial), and more where a script needed sources too
+  # (named: the patterns of those the plan was made over). The archives are
+  # of what the scripts that ran in steps generated, by the name a plan
+  # gives each.
   let planning(
     source: Directory!,
     rust: Container!,
@@ -352,7 +355,7 @@ type Rust {
     crates: [CargoPackage!]!,
     kind: String!,
     packages: [String!]!,
-  ): {{partial: Container!, plan: Container!, archives: Directory!}}! {
+  ): {{partial: Container!, plan: Container!, named: [String!]!, archives: Directory!}}! {
     let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
     let waves = replay.waves(toolchain: rust, planner: planner,
       command: ["bash", "/w/plan.sh", kind, "wave"] + cargoCommand(kind, packages))
@@ -365,20 +368,25 @@ type Rust {
       let files = if (workspaceScripts) { planFiles(source, crates) } else { directory }
       let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
       let partial = exec(base.withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
-      let plan = if (partial.directory("/rec/actions").exists("needs-source")) {
+      if (partial.directory("/rec/actions").exists("needs-source")) {
         # A command's own first pass compiled the build scripts' dependencies
         # as that command builds them: check and Clippy don't share them with
         # a build. The build's plan gives the scripts that read the workspace.
         let prepared = if (kind == "build") { partial } else { build!.plan }
         let own = if (kind == "build") { deps } else { withScriptUnits(deps, partial) }
         let again = withScriptUnits(own, prepared)
-        widened(again, source, crates, kind, packages, lackedSources(partial))
+        # A build script reads the same sources under every command: the
+        # ones the build's passes settled on are given from the start, in
+        # the order that settled them.
+        let lacked = lackedSources(partial)
+        let found = if (build == null or lacked.isEmpty) { [] :: [String!]! } else { build!.named }
+        let settled = widened(again, source, crates, kind, packages, found + lacked.filter { glob => !found.contains(glob) })
+        {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives}}
       } else {
-        partial
+        {{partial: partial, plan: partial, named: [] :: [String!]!, archives: waves.archives}}
       }
-      {{partial: partial, plan: plan, archives: waves.archives}}
     } else {
-      {{partial: deps, plan: deps, archives: waves.archives}}
+      {{partial: deps, plan: deps, named: [] :: [String!]!, archives: waves.archives}}
     }
   }
 
