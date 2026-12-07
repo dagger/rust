@@ -158,6 +158,15 @@ pub fn two(_: TokenStream) -> TokenStream {
     "2".parse().unwrap()
 }
 ''')
+        # Cargo names the readme it finds beside a manifest to the package's
+        # compilers. This package has no build script and reads none: its
+        # commands are the ones Cargo plans over the stubs.
+        write("macro/README.md", "A macro.\n")
+        write("macro/tests/readme.rs", '''#[test]
+fn names_the_readme_beside_the_manifest() {
+    assert_eq!(env!("CARGO_PKG_README"), "README.md");
+}
+''')
         write("app/Cargo.toml", '[package]\nname = "smoke-app"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n'
                                 'smoke-lib = { path = "../lib" }\nsmoke-macro = { path = "../macro" }\n')
         write("app/src/main.rs", APP)
