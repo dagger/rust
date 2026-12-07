@@ -35,9 +35,17 @@ type Compiler {
   }
 
   # The root package's files: the workspace without the other members, so
-  # that their edits leave the root package's units cached.
+  # that their edits leave the root package's units cached. When the root
+  # holds no Rust files (a virtual workspace), slice from nonRust so editing
+  # a member crate never re-filters or re-hashes root fixtures.
   let rootPackage(tree: Directory!, members: [String!]!): Directory! {
-    if (members.isEmpty) { tree } else { tree.filter(exclude: members) }
+    if (members.isEmpty) {
+      tree
+    } else if (!tree.glob("**/*.rs").any { path => !members.any { dir => path.hasPrefix(dir + "/") } }) {
+      nonRust.filter(exclude: members)
+    } else {
+      tree.filter(exclude: members)
+    }
   }
 
   # The package that owns a workspace path: the deepest member directory
