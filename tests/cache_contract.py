@@ -80,6 +80,7 @@ edition = "2021"
 b = { path = "b", features = ["app-feature"] }
 ''')
         self.write(".gitignore", "/target\n")
+        self.write("README.md", "A workspace.\n")
         version = f"// Fixture instance {uuid4()}\n"
         for name, needs in [("a", ""), ("b", 'a = { path = "../a" }'), ("c", "")]:
             target = f'[lib]\npath = "src/{name}.rs"\n'
@@ -485,6 +486,8 @@ def main():
             return
     compare_switch(contract, compare_plan=True)
 
+    # Cargo gives a package's compilers the name of its readme, which a plan
+    # holds; what the readme says is no input of one.
     contract.write("README.md", "This workspace has no build scripts.\n")
     readme = contract.compare("c-after-readme-edit", ("c",))
     if readme["layers"] or readme["compiled"] or readme["tested"]:

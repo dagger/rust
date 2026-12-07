@@ -198,10 +198,13 @@ type Rust {
     source.filter(include: ["**/Cargo.toml", "Cargo.lock", "**/rust-toolchain", "**/rust-toolchain.toml", "**/.cargo/**"])
   }
 
-  # The names of the Rust files, one per line. The stub script writes a file at
-  # each, so that Cargo can plan without the code being an input of the plan.
-  let rustFileNames(source: Directory!): String! {
-    source.glob("**/*.rs").join("\n") + "\n"
+  # The names Cargo plans from besides the manifests, one per line: the Rust
+  # files, and the readme it looks for beside a manifest and names to the
+  # package's compilers. The stub script writes a file at each, so that Cargo
+  # can plan without their contents being an input of the plan.
+  let stubNames(source: Directory!): String! {
+    let readmes = source.filter(include: ["**/README", "**/README.md", "**/README.txt"]).glob("**/README*")
+    (source.glob("**/*.rs") + readmes).join("\n") + "\n"
   }
 
   # Layers
@@ -219,15 +222,15 @@ type Rust {
       ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/record", "/recorder/record.rs"]).file("/tmp/record")
   }
 
-  # The manifests with a stub at each Rust file's place: all Cargo needs to
-  # resolve the workspace.
+  # The manifests with a stub at each Rust file's place, and at each readme's:
+  # all Cargo needs to resolve the workspace.
   let stubbedManifests(source: Directory!, rust: Container!): Container! {
     # Every planning step is built on this one: it holds all the scripts.
     let staged = rust
       .withDirectory("/w", helpers)
       .withFile("/w/record", recorder(rust))
       .withWorkdir("/src")
-      .withNewFile("/view/rust-files", rustFileNames(source))
+      .withNewFile("/view/stub-names", stubNames(source))
       .withDirectory("/src", manifests(source))
     exec(staged, ["sh", "/w/stub.sh"])
   }
