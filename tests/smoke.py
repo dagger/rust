@@ -534,6 +534,19 @@ fn cargo_creates_the_target_tmpdir() {
         check("test-target-temporary-directory", "test")
         (project / "app/tests/temporary.rs").unlink()
 
+        # A test binary is a file in its directory, as under Cargo: a test
+        # can link itself beside itself (mise's tests do).
+        write("app/tests/itself.rs", '''#[test]
+fn links_itself_beside_itself() {
+    let exe = std::env::current_exe().unwrap();
+    let link = exe.with_extension("linked");
+    std::fs::hard_link(&exe, &link).unwrap();
+    std::fs::remove_file(link).unwrap();
+}
+''')
+        check("test-links-itself", "test")
+        (project / "app/tests/itself.rs").unlink()
+
         write(".cargo/config.toml", '[target."cfg(all())"]\nrunner = ["env", "CUSTOM_RUNNER=works"]\n')
         write("app/src/main.rs", APP + '''
 #[test]
