@@ -230,31 +230,64 @@ type result struct {
 	// its inputs: its dependents pass the marker on without compiling.
 	outside bool
 	// files are the output files other units read, by name, each keyed by
-	// its content; for an outside unit, its marker alone.
+	// its content where that can be shared (keyedByContent); for an outside
+	// unit, its marker alone.
 	files map[string]*dagger.File
 	// later guards files once the unit is done, for the walks after its own.
 	later sync.Mutex
 	// base is the unit's compile at the base, where it was compiled from its
-	// state; moved says its output may differ from that compile's, so the
-	// units that read it differ from theirs at the base too.
+	// state; moved says its output may differ from that compile's, and kept
+	// names the files that do not, so that a unit reading only those is as
+	// it was at the base.
 	base  *result
 	moved bool
+	kept  map[string]bool
 	// state is what the unit's compiler kept for its next compile, if any.
 	state *dagger.Directory
 }
 
-// file is a file of a finished unit's output, keyed by its content. The
-// unit's walk published what its own units read; a later walk that reads
-// another file gets it here, once.
+// movedFor says whether a unit that reads names of r's output reads what
+// differs from r's compile at the base. Reading none of its files, it reads
+// the whole output.
+func (r *result) movedFor(names []string) bool {
+	if !r.moved {
+		return false
+	}
+	if len(names) == 0 {
+		return true
+	}
+	for _, name := range names {
+		if !r.kept[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// keyedByContent says whether a file of r's output is keyed by its content
+// for the units that read it, so that one which comes out as it was leaves
+// them cached. An archive the compiler wrote from incremental state names
+// its objects anew in each compile: no other compile makes the same bytes,
+// and hashing it would only delay the units that link it.
+func (r *result) keyedByContent(name string) bool {
+	return r.state == nil || !strings.HasSuffix(name, ".rlib")
+}
+
+// file is a file of a finished unit's output, as the units that read it
+// see it. The unit's walk published what its own units read; a later walk
+// that reads another file gets it here, once.
 func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
 	r.later.Lock()
 	defer r.later.Unlock()
 	if f := r.files[name]; f != nil {
 		return f, nil
 	}
-	f, err := r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
-	if err != nil {
-		return nil, err
+	f := r.dir.File(name)
+	if r.keyedByContent(name) {
+		var err error
+		if f, err = f.Sync(ctx, core.FileSyncOpts{KeyByContent: true}); err != nil {
+			return nil, err
+		}
 	}
 	r.files[name] = f
 	return f, nil
@@ -958,6 +991,10 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 
 			skipped, moved := false, false
 			deps := map[string]*result{}
+			read := map[string][]string{}
+			for _, a := range reads(u) {
+				read[a.Output] = append(read[a.Output], a.Name)
+			}
 			for _, d := range u.Deps {
 				dr, ok := resultOf(d)
 				if !ok {
@@ -972,7 +1009,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 					return
 				}
 				skipped = skipped || dr.outside
-				moved = moved || dr.moved
+				moved = moved || dr.movedFor(read[d])
 				deps[d] = dr
 			}
 			prep.Wait()
@@ -1011,7 +1048,12 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				r.moved = moved && !incremental
 				return
 			}
-			r.moved = r.base == nil || !w.same(ctx, u, r, r.base)
+			if r.base == nil {
+				r.moved = true
+				return
+			}
+			r.kept = w.kept(ctx, u, r, r.base)
+			r.moved = len(r.kept) < len(w.publish[u.Out])
 		}()
 	}
 	return results, nil
@@ -1120,7 +1162,7 @@ func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps m
 	}
 	// Each file other units read is keyed by its content, once, here: a
 	// unit whose output came out unchanged leaves the units that read it
-	// cached.
+	// cached. The step is the key of a file no other compile can make.
 	files := make([]*dagger.File, len(names))
 	errs := make([]error, len(names))
 	var sync_ sync.WaitGroup
@@ -1128,7 +1170,10 @@ func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps m
 		sync_.Add(1)
 		go func() {
 			defer sync_.Done()
-			files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+			files[k] = r.dir.File(name)
+			if r.keyedByContent(name) {
+				files[k], errs[k] = files[k].Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+			}
 		}()
 	}
 	sync_.Wait()
@@ -1246,17 +1291,42 @@ func depInfoPaths(text, dir string) []string {
 	return paths
 }
 
-// same says a unit's output, as the units that read it see it, came out as
-// its compile at the base left it.
-func (w *walk) same(ctx context.Context, u unit, r, base *result) bool {
+// kept names the files of a unit's output, of those other units read, that
+// came out as its compile at the base left them. A file not keyed by its
+// content never does: no digest is taken of it.
+func (w *walk) kept(ctx context.Context, u unit, r, base *result) map[string]bool {
+	kept := map[string]bool{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
 	for name := range w.publish[u.Out] {
-		a, errA := r.files[name].Digest(ctx, core.FileDigestOpts{ExcludeMetadata: true})
-		b, errB := base.files[name].Digest(ctx, core.FileDigestOpts{ExcludeMetadata: true})
-		if errA != nil || errB != nil || a != b {
-			return false
+		if !r.keyedByContent(name) {
+			continue
 		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var a, b string
+			var errA, errB error
+			var both sync.WaitGroup
+			both.Add(2)
+			go func() {
+				defer both.Done()
+				a, errA = r.files[name].Digest(ctx, core.FileDigestOpts{ExcludeMetadata: true})
+			}()
+			go func() {
+				defer both.Done()
+				b, errB = base.files[name].Digest(ctx, core.FileDigestOpts{ExcludeMetadata: true})
+			}()
+			both.Wait()
+			if errA == nil && errB == nil && a == b {
+				mu.Lock()
+				kept[name] = true
+				mu.Unlock()
+			}
+		}()
 	}
-	return true
+	wg.Wait()
+	return kept
 }
 
 // prepare gives each test target its container: its base with its command,
