@@ -67,6 +67,8 @@ type ReplayWaves struct {
 	// The output directory of each build script that ran in a step of its
 	// own, archived under the name the plan gives it.
 	Archives *dagger.Directory
+	// What each of those scripts printed, by the key of its run.
+	Answers *dagger.Directory
 }
 
 // artifact is a file of another unit's output that a unit reads.
@@ -149,13 +151,15 @@ type given struct {
 
 // wavePlan is what one planning pass leaves to do before the next, as
 // plan.py writes it: the build scripts that can run now, the units a later
-// pass takes as built, and the units both are compiled from.
+// pass takes as built, and the units both are compiled from, with the
+// output directories they read of the scripts that have answered.
 type wavePlan struct {
-	Supported bool     `json:"supported"`
-	Units     []unit   `json:"units"`
-	Crates    []crate  `json:"crates"`
-	Scripts   []script `json:"scripts"`
-	Serve     []given  `json:"serve"`
+	Supported bool             `json:"supported"`
+	Units     []unit           `json:"units"`
+	Crates    []crate          `json:"crates"`
+	Prebuilt  []prebuiltOutput `json:"prebuilt"`
+	Scripts   []script         `json:"scripts"`
+	Serve     []given          `json:"serve"`
 }
 
 type job struct {
@@ -373,6 +377,11 @@ const maxWaves = 64
 // The build scripts of the workspace, and those that read it, are left to
 // the passes that see the workspace: the last pass here has Cargo take as
 // built the third-party units they are compiled from.
+//
+// Cargo starts a dependency's build script the same way under a build, a
+// check and Clippy, and a run is known by everything Cargo gave it. A
+// command given what another's passes found has Cargo take those answers
+// in its first pass, and runs only the scripts it starts another way.
 func (m *Replay) Waves(
 	ctx context.Context,
 	// The toolchain: each unit's and each script's container before its
@@ -383,8 +392,17 @@ func (m *Replay) Waves(
 	planner *dagger.Container,
 	// The command of a planning pass.
 	command []string,
+	// What the build scripts printed in another command's passes over the
+	// same dependencies, by the key of each run.
+	// +optional
+	answers *dagger.Directory,
+	// The archives of what those scripts generated.
+	// +optional
+	archives *dagger.Directory,
 ) (*ReplayWaves, error) {
-	answers, archives := dag.Directory(), dag.Directory()
+	if answers == nil || archives == nil {
+		answers, archives = dag.Directory(), dag.Directory()
+	}
 	unpacked := map[string]*dagger.Directory{}
 	built := map[string]*result{}
 	// The units given to a pass as built, each with the checksum of the
@@ -402,12 +420,26 @@ func (m *Replay) Waves(
 			return nil, fmt.Errorf("planning pass: %w", err)
 		}
 		if !p.Supported || len(p.Scripts)+len(p.Serve) == 0 {
-			return &ReplayWaves{Pass: pass, Archives: archives}, nil
+			return &ReplayWaves{Pass: pass, Archives: archives, Answers: answers}, nil
 		}
 		for i, dir := range unpackCrates(toolchain, p.Crates) {
 			if unpacked[p.Crates[i].Path] == nil {
 				unpacked[p.Crates[i].Path] = dir
 			}
+		}
+		// The output of a script that answered before these passes began.
+		var found []prebuiltOutput
+		for _, o := range p.Prebuilt {
+			if unpacked[o.Path] == nil {
+				found = append(found, o)
+			}
+		}
+		outputs, err := unpackOutputs(ctx, toolchain, archives, found)
+		if err != nil {
+			return nil, err
+		}
+		for i, o := range found {
+			unpacked[o.Path] = outputs[i]
 		}
 		// The units the scripts are compiled from, less those a wave before
 		// built. Each script runs as soon as its own executable is built.

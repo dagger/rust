@@ -279,11 +279,12 @@ def wave(records, commands, messages, boot=BOOTSTRAP, answers=ANSWERS):
             shutil.rmtree(Path(run.out).parent, ignore_errors=True)
     prebuilt = {run.out: run.key + ".tar" for run in runs if run.out not in waiting}
     selected = closure([run.compiled for run in ready] + sorted(asked), outputs)
-    units, crates, _ = describe(records, commands, messages, prebuilt, selected)
+    units, crates, mounted = describe(records, commands, messages, prebuilt, selected)
     ordered = in_order(units)
     scripts = []
     for run in ready:
         sources, reads, view = script_reads(records, run, outputs, crates)
+        mounted |= set(reads)
         scripts.append(dict(
             name=run.name, key=run.key, command=run.command.script.read_text(), out=run.out,
             dir=str(run.command.package_dir),
@@ -293,7 +294,8 @@ def wave(records, commands, messages, boot=BOOTSTRAP, answers=ANSWERS):
              for out in sorted(asked)]
     (records / "wave.json").write_text(json.dumps(dict(
         supported=True, scripts=scripts, serve=serve, units=ordered,
-        crates=[crates[path] for path in sorted(crates)])))
+        crates=[crates[path] for path in sorted(crates)],
+        prebuilt=[dict(path=path, archive=prebuilt[path]) for path in sorted(mounted)])))
 
 
 def note_required(required, outputs, runs, boot=BOOTSTRAP):
