@@ -598,6 +598,17 @@ fn uses_cargo_runner() {
         (project / "clippy.toml").unlink()
         write("lib/src/lib.rs", LIBRARY)
         check("clippy-configuration-removed", "clippy")
+
+        # In a Git checkout the workspace's crates keep incremental state, as
+        # under Cargo; incremental = false compiles them without it.
+        traced = ["--progress=plain", "-vvv", "check", "--rust", "--check=check"]
+        configure("locked = true")
+        run("incremental", traced)
+        shown("incremental", "/inc/state")
+        configure("locked = true", "incremental = false")
+        run("not-incremental", traced)
+        log = (args.output / "not-incremental.log").read_text(errors="replace")
+        assert "/inc/state" not in log, "incremental = false kept incremental state"
         # A package that inherits from the workspace's manifest reads it. A
         # derive macro looks a dependency's name up there: proc-macro-crate
         # asks Cargo for the workspace's manifest, as this macro does.
