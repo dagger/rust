@@ -1,14 +1,7 @@
 # Replay one recorded compiler command against the mounted sources.
-#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <state> <dependency-outputs...>
+#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <dependency-outputs...>
 # The diagnostics and the status file belong to the cached result, so
 # warning policy can be applied without recompiling.
-#
-# With a state directory other than "-", the compiler keeps its incremental
-# state there, as Cargo has it do for the workspace's own crates. The state
-# may hold an earlier compile's: the compiler checks all of it and reuses
-# what still holds, so the crate is the one a compile without it makes,
-# though not byte for byte: where a query comes out as it did, the compiler
-# writes what it wrote then.
 #
 # A crate may read files outside its own package (include!, #[path], a
 # symlink). Only its package is mounted, and no stub stands in for anything
@@ -26,8 +19,8 @@
 # from another, so a unit that fails then names its own package, and is
 # built again with the whole directory.
 
-script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"; state="$6"
-shift 6
+script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"
+shift 5
 id=${script##*/}
 status="/res/${id%.sh}.status"
 mkdir -p /res "$out"
@@ -63,9 +56,7 @@ render() {
     esac
   done
 }
-incremental=()
-[ "$state" = - ] || incremental=(-C "incremental=$state")
-bash "$script" "${incremental[@]}" 2> /tmp/unit.err
+bash "$script" 2> /tmp/unit.err
 code=$?
 if [ $code != 0 ] && [ "$tolerate" = 1 ]; then
   # Files the compiler could not read or find: paths inside the workspace

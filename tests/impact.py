@@ -86,25 +86,7 @@ def changed_paths(project):
     return [line[3:] for line in status.splitlines()]
 
 
-def reads_changed(project, command, crate, changed):
-    """Whether a crate's compile by Cargo read one of the changed files, as
-    the dep-info rustc wrote beside it lists them. None found counts as read."""
-    listings = list((args.output / "cargo" / command / "debug").rglob(f"{crate}-*.d"))
-    if not listings:
-        return True
-    edited = {(project / path).resolve() for path in changed}
-    for listing in listings:
-        for line in listing.read_text().splitlines():
-            _, colon, deps = line.partition(": ")
-            if not colon:
-                continue
-            for dep in deps.replace("\\ ", "\0").split():
-                if (project / dep.replace("\0", " ")).resolve() in edited:
-                    return True
-    return False
-
-
-def beyond_cargo(what, ran, cargo, changed, project=None, command="build"):
+def beyond_cargo(what, ran, cargo, changed):
     """The differences between the work the module did and Cargo's, each with
     the reason it is accepted. Any other difference fails: it is work nobody
     decided on, or a change the module missed."""
@@ -132,15 +114,8 @@ def beyond_cargo(what, ran, cargo, changed, project=None, command="build"):
     # did build again: the crate came out unchanged, so its readers stayed
     # cached where Cargo, which goes by time, built them again. Anything else
     # Cargo did alone is a change the module did not see.
-    # So is a crate none of whose compile's reads changed: Cargo builds a
-    # crate again when its package's build script runs again, the module
-    # takes its compile at the base, which read the same (unit.sh, walk).
     rebuilt = {item.split(":")[1] for item, _ in done}
     for item in sorted(cargo - {item.replace("-", "_") for item, _ in done}):
-        kind, crate = item.split(":")[:2]
-        if kind == "compile" and project is not None and not reads_changed(project, command, crate, changed):
-            accepted.append(f"spared: {item} (none of the files its compile reads changed)")
-            continue
         through = sorted(crate for crate in rebuilt if item.split(":")[1] in READERS.get(crate, ()))
         assert through, (what, "Cargo did work the module did not", item, "changed", changed)
         accepted.append(f"spared: {item} ({through[0]} came out unchanged)")
@@ -247,30 +222,23 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("the source a build script includes (d)", lambda: append("d/src/schema.rs", "// a note\n"), {"plan"}, {"d"}),
         ("a library a build script is compiled from (e)", lambda: append("e/src/lib.rs", "\npub fn more() {}\n"), {"plan"}, {"e"}),
         ("the top-level README.md", lambda: append("README.md", "more\n"), {"plan"}, set()),
-        # Its package changed, but none of the files its compile at the
-        # base read (its dep-info): the crate is that compile's, as Cargo
-        # leaves it too.
-        ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, set()),
+        ("a crate's README.md (b)", lambda: append("b/README.md", "more\n"), {"plan"}, {"b"}),
         # A package whose manifest lists its files is those files: its
         # compiler reads no other, and Cargo compiles nothing either.
         ("a file its package's manifest leaves out (a)", lambda: append("a/docs/guide.md", "more\n"), {"plan"}, set()),
         ("a new file its package's manifest leaves out (a)", lambda: write("a/notes.txt", "x\n"), {"plan"}, set()),
-        # Cargo keeps a package's readme whatever the list says, and the
-        # crate is given it; its compile does not read it.
-        ("the README.md of a package that lists its files (a)", lambda: append("a/README.md", "more\n"), {"plan"}, set()),
-        # The script runs again and prints what it did: the crate's compile
-        # reads what it read at the base, and is that compile.
-        ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, set()),
+        # Cargo keeps a package's readme whatever the list says.
+        ("the README.md of a package that lists its files (a)", lambda: append("a/README.md", "more\n"), {"plan"}, {"a"}),
+        ("a build script (b)", lambda: append("b/tooling/generate.rs", "// a note\n"), {"plan"}, {"b"}),
         # The cases a commit that adds a test or a data file brings.
-        ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), {"plan"}, set()),
+        ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), {"plan"}, {"b"}),
         ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), {"plan"}, set()),
         ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
         # The dependencies are planned over the roots of the workspace's
         # targets. A file that is none, a module at most, leaves that plan
         # as it is; one that Cargo finds a target in does not.
-        # A module nothing declares is not compiled either.
-        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"plan"}, set()),
-        ("a new target (c)", lambda: write("c/src/bin/tool.rs", "fn main() {}\n"), {"deps", "plan"}, {"tool"}),
+        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"plan"}, {"c"}),
+        ("a new target (c)", lambda: write("c/src/bin/tool.rs", "fn main() {}\n"), {"deps", "plan"}, {"c", "tool"}),
         ("the workspace's manifest", lambda: append("Cargo.toml", f'\n[workspace.metadata.impact]\nvalue = "{RUN}"\n'),
          {"deps", "plan"}, INHERITING),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
@@ -297,7 +265,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     for what, change, layers, compiled in BUILD:
         change()
         ran = trace(project, "build")
-        extra = beyond_cargo(what, ran, cargo_work(project, "build"), changed_paths(project), project)
+        extra = beyond_cargo(what, ran, cargo_work(project, "build"), changed_paths(project))
         again = trace(project, "build")
         git("checkout", "--quiet", ".")
         git("clean", "--quiet", "-fd", "--exclude=dagger.toml", "--exclude=target")
@@ -332,7 +300,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     for what, change, tested in TESTS:
         change()
         ran = trace(project, "test")
-        extra = beyond_cargo(("test", what), ran, cargo_work(project, "test"), changed_paths(project), project, "test")
+        extra = beyond_cargo(("test", what), ran, cargo_work(project, "test"), changed_paths(project))
         git("checkout", "--quiet", ".")
         assert ran["tested"] == tested, (what, "tests ran", sorted(ran["tested"]), "expected", sorted(tested))
         cargo_work(project, "test")
@@ -405,10 +373,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("workspace README", "README.md", {"plan"}, set()),
         ("unrelated file", "release-notes.txt", {"plan"}, set()),
         ("leaf crate", "c/src/lib.rs", set(), {"c"}),
-        # A comment changes no query of the crate's compile: started from its
-        # state at the base, the compiler writes the metadata it wrote
-        # there, and the crates that read it stay cached.
-        ("shared crate", "a/src/lib.rs", set(), {"a"}),
+        ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
         ("library a build script is compiled from", "e/src/lib.rs", {"plan"}, {"e"}),
         # Clippy reads the workspace's clippy.toml for every member.
         ("Clippy's configuration", "clippy.toml", {"plan"}, {"clippy": EVERY}),
@@ -434,7 +399,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 comment = b"//" if path.endswith(".rs") else b"#"
                 file.write_bytes((original or b"") + b"\n" + comment + b" impact probe\n")
             ran = trace(project, kind)
-            extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project), project, kind) if kind in compared else []
+            extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project)) if kind in compared else []
             if kind == "fmt":
                 expected = {"fmt"} if file and not path.startswith("target/") else set()
                 assert ran["layers"] == expected, (kind, what, ran, expected)

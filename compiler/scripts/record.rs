@@ -298,9 +298,7 @@ fn record(file: &Path, kind: &str, program: &OsStr, args: &[OsString], dropped: 
         text.push(b' ');
         text.extend_from_slice(&quoted(arg.as_bytes()));
     }
-    // A replay may add arguments: incremental state for a crate of the
-    // workspace (unit.sh).
-    text.extend_from_slice(b" \"$@\"\n");
+    text.push(b'\n');
     fs::write(file, &text).unwrap();
 }
 

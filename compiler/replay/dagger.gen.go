@@ -305,13 +305,6 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg runners", err))
 				}
 			}
-			var seeds []*core.Container
-			if inputArgs["seeds"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["seeds"]), &seeds)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg seeds", err))
-				}
-			}
 			var request string
 			if inputArgs["request"] != nil {
 				err = json.Unmarshal([]byte(inputArgs["request"]), &request)
@@ -319,7 +312,7 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg request", err))
 				}
 			}
-			return (*Replay).Schedule(&parent, ctx, planner, bases, sources, detached, runners, seeds, request)
+			return (*Replay).Schedule(&parent, ctx, planner, bases, sources, detached, runners, request)
 		case "Sources":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
