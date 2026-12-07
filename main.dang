@@ -270,7 +270,8 @@ type Rust {
   }
 
   # A locked workspace can share downloaded sources across every action and
-  # selection. Cargo owns the registry cache format and verifies checksums.
+  # selection, with what a plan needs to know of them all. Cargo owns the
+  # registry cache format and verifies checksums.
   let dependencySources(source: Directory!, stubbed: Container!): Container! {
     if (source.exists("Cargo.lock")) {
       let flags = if (target == null) { [] } else { ["--target", target!] }
@@ -281,7 +282,7 @@ type Rust {
       } else {
         preloadCrates(stubbed, archives) rescue stubbed
       }
-      exec(prepared, ["cargo", "fetch", "--locked"] + flags, ReturnType.ANY)
+      exec(prepared, ["sh", "/w/fetch.sh"] + flags)
     } else {
       stubbed
     }

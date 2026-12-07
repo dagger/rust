@@ -124,6 +124,20 @@ class LauncherVariables(unittest.TestCase):
             with patch.object(plan.subprocess, "run", side_effect=AssertionError("searched again")):
                 self.assertEqual(plan.launcher_readers(boot), [crates / "reader/src/lib.rs"])
 
+    def test_a_pass_surveys_only_what_the_fetch_step_did_not(self):
+        with tempfile.TemporaryDirectory() as temp:
+            boot = Path(temp) / "boot"
+            with patch.object(plan, "CARGO_HOME", Path(temp) / "cargo"), patch.object(plan, "check_config") as check:
+                # Without a lockfile no step fetched: the first pass checks
+                # the configuration and searches.
+                plan.survey(boot)
+                self.assertEqual((check.call_count, plan.launcher_readers(boot)), (1, []))
+                # A pass after it, as every pass after the step that fetches
+                # the sources, does neither.
+                with patch.object(plan.subprocess, "run", side_effect=AssertionError("searched again")):
+                    plan.survey(boot)
+                self.assertEqual(check.call_count, 1)
+
 
 class CacheTrace(unittest.TestCase):
     def test_a_plan_printed_as_a_compiler_argument_has_not_run(self):
