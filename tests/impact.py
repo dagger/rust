@@ -234,7 +234,11 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), {"plan"}, {"b"}),
         ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), {"plan"}, set()),
         ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
-        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"deps", "plan"}, {"c"}),
+        # The dependencies are planned over the roots of the workspace's
+        # targets. A file that is none, a module at most, leaves that plan
+        # as it is; one that Cargo finds a target in does not.
+        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"plan"}, {"c"}),
+        ("a new target (c)", lambda: write("c/src/bin/tool.rs", "fn main() {}\n"), {"deps", "plan"}, {"c", "tool"}),
         ("the workspace's manifest", lambda: append("Cargo.toml", f'\n[workspace.metadata.impact]\nvalue = "{RUN}"\n'),
          {"deps", "plan"}, INHERITING),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
