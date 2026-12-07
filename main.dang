@@ -170,11 +170,12 @@ type Rust {
   # ignore files alone, so it is asked again only when one of those changes.
   # Without an index in the workspace (no repository, or a linked worktree,
   # whose index is elsewhere) there is nothing to ask.
-  let trackedIgnored(ws: Workspace!, visible: Directory!): [String!]! {
+  let trackedIgnored(ws: Workspace!): [String!]! {
     let git = ws.directory("/", include: [".git/HEAD", ".git/index", ".git/sharedindex.*", ".git/info/exclude"])
     if (git.exists(".git/index")) {
+      let ignores = ws.directory("/", include: ["**/.gitignore"], exclude: [".git", "target", "dagger.toml", "dagger.lock"], gitignore: true)
       let repository = container.from(image)
-        .withMountedDirectory("/repo", visible.filter(include: ["**/.gitignore"]))
+        .withMountedDirectory("/repo", ignores)
         .withMountedDirectory("/repo/.git", git.directory(".git"))
         .withWorkdir("/repo")
       exec(repository, ["sh", "-c", "mkdir -p .git/objects .git/refs && git -c core.quotePath=false ls-files --cached --ignored --exclude-standard"])
@@ -188,23 +189,40 @@ type Rust {
   # build output and Dagger's own files, and without what .gitignore names
   # unless Git tracks it, so that it is HEAD plus the uncommitted changes
   # Git itself would report. Cargo.lock is kept even where a project ignores
-  # it.
-  let projectSource(ws: Workspace!): Directory! {
+  # it. Also returns the non-Rust view directly from the workspace so Rust
+  # edits leave manifests, readmes, toolchain files and build-script inputs
+  # cached without re-filtering the full tree.
+  let projectFiles(ws: Workspace!): {{source: Directory!, nonRust: Directory!}}! {
     let hidden = [".git", "target", "dagger.toml", "dagger.lock"]
+    let tracked = trackedIgnored(ws)
     let visible = ws.directory("/", exclude: hidden, gitignore: true)
-    let kept = ws.directory("/", include: ["Cargo.lock"] + trackedIgnored(ws, visible), exclude: hidden)
+    let kept = ws.directory("/", include: ["Cargo.lock"] + tracked, exclude: hidden)
     let names = kept.entries
-    if (names.isEmpty or (names == ["Cargo.lock"] and visible.exists("Cargo.lock"))) {
+    let source = if (names.isEmpty or (names == ["Cargo.lock"] and visible.exists("Cargo.lock"))) {
       visible
     } else {
       visible.withDirectory("/", kept)
     }
+    let nonRustVisible = ws.directory("/", exclude: hidden + ["**/*.rs"], gitignore: true)
+    let nonRustTracked = tracked.filter { path => !path.hasSuffix(".rs") }
+    let nonRustKept = ws.directory("/", include: ["Cargo.lock"] + nonRustTracked, exclude: hidden)
+    let nonRustNames = nonRustKept.entries
+    let nonRust = if (nonRustNames.isEmpty or (nonRustNames == ["Cargo.lock"] and nonRustVisible.exists("Cargo.lock"))) {
+      nonRustVisible
+    } else {
+      nonRustVisible.withDirectory("/", nonRustKept)
+    }
+    {{source: source, nonRust: nonRust}}
+  }
+
+  let projectSource(ws: Workspace!): Directory! {
+    projectFiles(ws).source
   }
 
   # What decides the third-party crates: Cargo manifests, the lockfile, and
   # Cargo and toolchain configuration.
-  let manifests(source: Directory!): Directory! {
-    source.filter(include: ["**/Cargo.toml", "Cargo.lock", "**/rust-toolchain", "**/rust-toolchain.toml", "**/.cargo/**"])
+  let manifests(nonRust: Directory!): Directory! {
+    nonRust.filter(include: ["**/Cargo.toml", "Cargo.lock", "**/rust-toolchain", "**/rust-toolchain.toml", "**/.cargo/**"])
   }
 
   # The names Cargo plans from besides the manifests: the Rust files, and the
@@ -215,8 +233,8 @@ type Rust {
     source.glob("**/*.rs")
   }
 
-  let readmeNames(source: Directory!): [String!]! {
-    source.filter(include: ["**/README", "**/README.md", "**/README.txt"]).glob("**/README*")
+  let readmeNames(nonRust: Directory!): [String!]! {
+    nonRust.filter(include: ["**/README", "**/README.md", "**/README.txt"]).glob("**/README*")
   }
 
   # The Rust files that Cargo's plan of the dependencies goes by: the roots
@@ -225,12 +243,12 @@ type Rust {
   # and one more leaves that plan as it is. A package in the workspace's
   # directory that is not a member (a patched dependency, a fixture) is not
   # in Cargo's list, and keeps every file under its manifest.
-  let targetRoots(source: Directory!, crates: [CargoPackage!]!, sources: [String!]!): [String!]! {
+  let targetRoots(manifestFiles: Directory!, crates: [CargoPackage!]!, sources: [String!]!): [String!]! {
     let roots = crates.reduce([] :: [String!]!) { all, package =>
       all + package.targets.filter { t => t.src_path.hasPrefix("/src/") }.map { t => t.src_path.trimPrefix("/src/") }
     }
     let members = crates.map { p => p.manifest_path.trimPrefix("/src/") }
-    let others = manifests(source).glob("**/Cargo.toml")
+    let others = manifestFiles.glob("**/Cargo.toml")
       .filter { manifest => manifest != "Cargo.toml" and !members.contains(manifest) }
       .map { manifest => manifest.trimSuffix("Cargo.toml") }
     if (others.isEmpty) {
@@ -257,14 +275,14 @@ type Rust {
 
   # The manifests with a stub at each of the names: all Cargo needs to
   # resolve the workspace.
-  let stubbedManifests(source: Directory!, rust: Container!, names: [String!]!): Container! {
+  let stubbedManifests(manifestFiles: Directory!, rust: Container!, names: [String!]!): Container! {
     # Every planning step is built on this one: it holds all the scripts.
     let staged = rust
       .withDirectory("/w", helpers)
       .withFile("/w/record", recorder(rust))
       .withWorkdir("/src")
       .withNewFile("/view/stub-names", names.join("\n") + "\n")
-      .withDirectory("/src", manifests(source))
+      .withDirectory("/src", manifestFiles)
     exec(staged, ["sh", "/w/stub.sh"])
   }
 
@@ -274,8 +292,9 @@ type Rust {
     JSON.decode(exec(stubbed, ["cargo", "metadata", "--no-deps", "--format-version=1"]).stdout)
   }
 
-  let workspacePackages(source: Directory!): [CargoPackage!]! {
-    metadata(stubbedManifests(source, projectToolchain(source), rustFileNames(source) + readmeNames(source))).packages
+  let workspacePackages(files: {{source: Directory!, nonRust: Directory!}}!): [CargoPackage!]! {
+    let manifestFiles = manifests(files.nonRust)
+    metadata(stubbedManifests(manifestFiles, projectToolchain(files.nonRust), rustFileNames(files.source) + readmeNames(files.nonRust))).packages
   }
 
   # A locked workspace can share downloaded sources across every action and
@@ -311,7 +330,7 @@ type Rust {
   # The view is the files but the Rust sources, which every pass shares, with
   # the pass's own Rust files added: a filter copies and hashes all it keeps,
   # and a workspace's other files can be large (test fixtures, data).
-  let planFiles(source: Directory!, crates: [CargoPackage!]!, named: [String!]! = []): Directory! {
+  let planFiles(source: Directory!, nonRust: Directory!, crates: [CargoPackage!]!, named: [String!]! = []): Directory! {
     let given = crates.reduce(named) { patterns, package =>
       package.targets.filter { t => t.kind.contains("custom-build") }.reduce(patterns) { view, t =>
         let path = t.src_path.trimPrefix("/src/")
@@ -323,8 +342,12 @@ type Rust {
         }
       }
     }
-    source.filter(exclude: ["**/*.rs"])
-      .withDirectory(".", source.filter(include: given.map { pattern => pattern.trimPrefix("!") }))
+    let patterns = given.map { pattern => pattern.trimPrefix("!") }
+    if (patterns.isEmpty) {
+      nonRust
+    } else {
+      nonRust.withDirectory(".", source.filter(include: patterns))
+    }
   }
 
   # The build scripts Cargo built and ran itself in one command's passes,
@@ -355,6 +378,7 @@ type Rust {
   let widened(
     again: Container!,
     source: Directory!,
+    nonRust: Directory!,
     crates: [CargoPackage!]!,
     kind: String!,
     packages: [String!]!,
@@ -362,12 +386,12 @@ type Rust {
     rounds: Int! = 3,
   ): {{pass: Container!, named: [String!]!}}! {
     if (named.isEmpty or rounds == 0) {
-      {{pass: exec(again.withMountedDirectory("/view/files", source), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages)), named: [] :: [String!]!}}
+      {{pass: exec(again.withMountedDirectory("/view/files", source, readOnly: true), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages)), named: [] :: [String!]!}}
     } else {
-      let pass = exec(again.withMountedDirectory("/view/files", planFiles(source, crates, named)), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+      let pass = exec(again.withMountedDirectory("/view/files", planFiles(source, nonRust, crates, named), readOnly: true), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
       if (pass.directory("/rec/actions").exists("needs-source")) {
         let more = lackedSources(pass).filter { glob => !named.contains(glob) }
-        widened(again, source, crates, kind, packages, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
+        widened(again, source, nonRust, crates, kind, packages, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
       } else {
         {{pass: pass, named: named}}
       }
@@ -388,6 +412,7 @@ type Rust {
   # gives each.
   let planning(
     source: Directory!,
+    nonRust: Directory!,
     rust: Container!,
     fetched: Container!,
     crates: [CargoPackage!]!,
@@ -399,7 +424,7 @@ type Rust {
     # Cargo's normal build gives the other commands a common starting point:
     # what the dependencies' build scripts answered, which Cargo starts the
     # same way under each, and the workspace's own build scripts.
-    let build = if (kind == "build") { null } else { planning(source, rust, fetched, crates, "build", packages, sources) }
+    let build = if (kind == "build") { null } else { planning(source, nonRust, rust, fetched, crates, "build", packages, sources) }
     let command = ["bash", "/w/plan.sh", kind, "wave"] + cargoCommand(kind, packages)
     let waves = if (build == null) {
       replay.waves(toolchain: rust, planner: planner, command: command)
@@ -409,12 +434,12 @@ type Rust {
     if (waves.pass.directory("/boot").exists("required") rescue false) {
       # A pass that sees the workspace has a stub at every Rust file its
       # view leaves out: a build script may name any of them.
-      let deps = waves.pass.withMountedFile("/view/rust-files", directory.withNewFile("names", sources.join("\n") + "\n").file("names"))
+      let deps = waves.pass.withMountedFile("/view/rust-files", directory.withNewFile("names", sources.join("\n") + "\n").file("names"), readOnly: true)
       # Only genuine Cargo units are carried across commands.
       let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
-      let files = if (workspaceScripts) { planFiles(source, crates) } else { directory }
+      let files = if (workspaceScripts) { planFiles(source, nonRust, crates) } else { directory }
       let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
-      let partial = exec(base.withMountedDirectory("/view/files", files), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
+      let partial = exec(base.withMountedDirectory("/view/files", files, readOnly: true), ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages))
       if (partial.directory("/rec/actions").exists("needs-source")) {
         # A command's own first pass compiled the build scripts' dependencies
         # as that command builds them: check and Clippy don't share them with
@@ -427,7 +452,7 @@ type Rust {
         # the order that settled them.
         let lacked = lackedSources(partial)
         let found = if (build == null or lacked.isEmpty) { [] :: [String!]! } else { build!.named }
-        let settled = widened(again, source, crates, kind, packages, found + lacked.filter { glob => !found.contains(glob) })
+        let settled = widened(again, source, nonRust, crates, kind, packages, found + lacked.filter { glob => !found.contains(glob) })
         {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives, answers: waves.answers}}
       } else {
         {{partial: partial, plan: partial, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
@@ -438,23 +463,26 @@ type Rust {
   }
 
   # A command's compiler, its layers built once.
-  let planned(source: Directory!, kind: String!, packages: [String!]! = []): Compiler! {
-    let selected = selectedToolchain(source)
+  let planned(files: {{source: Directory!, nonRust: Directory!}}!, kind: String!, packages: [String!]! = []): Compiler! {
+    let source = files.source
+    let nonRust = files.nonRust
+    let manifestFiles = manifests(nonRust)
+    let selected = selectedToolchain(nonRust)
     let tools = equipped(selected)
     let rust = stepTools(tools)
     let sources = rustFileNames(source)
-    let readmes = readmeNames(source)
-    let crates = metadata(stubbedManifests(source, tools, sources + readmes)).packages
+    let readmes = readmeNames(nonRust)
+    let crates = metadata(stubbedManifests(manifestFiles, tools, sources + readmes)).packages
     # The dependencies are planned over the targets' roots alone, so that
     # a new module does not plan them again.
-    let stubbed = stubbedManifests(source, tools, targetRoots(source, crates, sources) + readmes)
-    let passes = planning(source, rust, dependencySources(source, stubbed), crates, kind, everyPackage(packages, crates), sources)
+    let stubbed = stubbedManifests(manifestFiles, tools, targetRoots(manifestFiles, crates, sources) + readmes)
+    let passes = planning(source, nonRust, rust, dependencySources(manifestFiles, stubbed), crates, kind, everyPackage(packages, crates), sources)
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
-      source: source, denyWarnings: denyWarnings, workspaceMembers: members)
+      source: source, nonRust: nonRust, manifests: manifestFiles, denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.
@@ -465,8 +493,8 @@ type Rust {
   # That compiler where the plan can be followed crate by crate. Null with
   # perCrate off, and where Cargo or the selected toolchain needs the full
   # source tree in one command.
-  let compile(source: Directory!, kind: String!, packages: [String!]! = []): Compiler {
-    if (perCrate) { followed(planned(source, kind, packages)) rescue null } else { null }
+  let compile(files: {{source: Directory!, nonRust: Directory!}}!, kind: String!, packages: [String!]! = []): Compiler {
+    if (perCrate) { followed(planned(files, kind, packages)) rescue null } else { null }
   }
 
   let followed(build: Compiler!): Compiler {
@@ -497,19 +525,19 @@ type Rust {
 
   # Run a kind of action over the workspace.
   let action(ws: Workspace!, kind: String!): Void {
-    let source = projectSource(ws)
-    let build = compile(source, kind)
+    let files = projectFiles(ws)
+    let build = compile(files, kind)
     if (build != null) {
       build!.validate
     } else {
-      oneCommand(source, [kind], if (kind == "clippy") { ["clippy"] } else { [] }).sync
+      oneCommand(files.source, [kind], if (kind == "clippy") { ["clippy"] } else { [] }).sync
     }
     null
   }
 
   let testPackages(ws: Workspace!, packages: [String!]!, package: String = null): Void {
-    let source = projectSource(ws)
-    let build = compile(source, "test", packages)
+    let files = projectFiles(ws)
+    let build = compile(files, "test", packages)
     if (build != null) {
       let results = build!.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
@@ -520,8 +548,8 @@ type Rust {
     } else {
       # Cargo must resolve all selected packages together. Running one Cargo
       # command per check would change features and CARGO_PRIMARY_PACKAGE.
-      let scope: [String!]! = if (packages.isEmpty) { [] } else { everyPackage(packages, workspacePackages(source)) }
-      oneCommand(source, ["test", "--no-fail-fast"], [], scope).sync
+      let scope: [String!]! = if (packages.isEmpty) { [] } else { everyPackage(packages, workspacePackages(files)) }
+      oneCommand(files.source, ["test", "--no-fail-fast"], [], scope).sync
     }
     null
   }
@@ -545,8 +573,8 @@ type Rust {
 
   """Check formatting (`cargo fmt --check`)."""
   pub fmt(ws: Workspace!): Void @check {
-    let source = projectSource(ws)
-    exec(projectToolchain(source, ["rustfmt"]).withWorkdir("/src").withMountedDirectory("/src", source), ["cargo", "fmt", "--all", "--", "--check"]).sync
+    let files = projectFiles(ws)
+    exec(projectToolchain(files.nonRust, ["rustfmt"]).withWorkdir("/src").withMountedDirectory("/src", files.source, readOnly: true), ["cargo", "fmt", "--all", "--", "--check"]).sync
     null
   }
 
@@ -565,7 +593,7 @@ type Rust {
   only what they need.
   """
   pub crates(ws: Workspace!): RustCrates! {
-    RustCrates(names: workspacePackages(projectSource(ws)).map { package => package.name }, tool: self)
+    RustCrates(names: workspacePackages(projectFiles(ws)).map { package => package.name }, tool: self)
   }
 
   """
@@ -573,9 +601,9 @@ type Rust {
   Each compiler step reuses its cached result when its inputs are unchanged.
   """
   pub artifacts(ws: Workspace!): Directory! {
-    let source = projectSource(ws)
-    let build = compile(source, "build")
-    if (build != null) { build!.artifacts } else { published(oneCommand(source, ["build"])) }
+    let files = projectFiles(ws)
+    let build = compile(files, "build")
+    if (build != null) { build!.artifacts } else { published(oneCommand(files.source, ["build"])) }
   }
 
   """
@@ -590,10 +618,11 @@ type Rust {
   Other dependencies keep their locked versions.
   """
   pub lockfile(ws: Workspace!): Changeset! @generate {
-    let source = projectSource(ws)
-    let stubbed = stubbedManifests(source, projectToolchain(source), rustFileNames(source) + readmeNames(source))
+    let files = projectFiles(ws)
+    let manifestFiles = manifests(files.nonRust)
+    let stubbed = stubbedManifests(manifestFiles, projectToolchain(files.nonRust), rustFileNames(files.source) + readmeNames(files.nonRust))
     let resolved = exec(stubbed, ["cargo", "metadata", "--format-version=1"]).file("/src/Cargo.lock")
-    let current = source.filter(include: ["Cargo.lock"])
+    let current = files.nonRust.filter(include: ["Cargo.lock"])
     current.withFile("Cargo.lock", resolved).changes(current)
   }
 }
