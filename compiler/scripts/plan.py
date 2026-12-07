@@ -1,6 +1,7 @@
 """Turn Cargo's recorded invocations into the inputs of individual actions."""
 
 from dataclasses import dataclass
+from functools import cached_property
 from graphlib import CycleError, TopologicalSorter
 import hashlib
 import json
@@ -37,14 +38,6 @@ def fields(path):
     return os.fsdecode(path.read_bytes()).rstrip("\0").split("\0")
 
 
-def values(args, flag):
-    for index, arg in enumerate(args):
-        if arg == flag and index + 1 < len(args):
-            yield args[index + 1]
-        elif arg.startswith(flag + "="):
-            yield arg.removeprefix(flag + "=")
-
-
 @dataclass
 class Command:
     script: Path
@@ -61,11 +54,27 @@ class Command:
         env = dict(entry.split("=", 1) for entry in fields(script.with_suffix(".sh.env")) if entry)
         return cls(script, kind, Path(cwd), program, args, env)
 
-    @property
-    def out(self):
-        return next(values(self.args, "--out-dir"), "")
+    @cached_property
+    def flags(self):
+        """Each flag's values, in order, from one pass over the arguments:
+        a command names hundreds of search paths, and each is asked for."""
+        index = {}
+        for position, arg in enumerate(self.args):
+            if position + 1 < len(self.args):
+                index.setdefault(arg, []).append(self.args[position + 1])
+            flag, sep, value = arg.partition("=")
+            if sep:
+                index.setdefault(flag, []).append(value)
+        return index
+
+    def values(self, flag):
+        return self.flags.get(flag, [])
 
     @property
+    def out(self):
+        return next(iter(self.values("--out-dir")), "")
+
+    @cached_property
     def package_dir(self):
         return Path(self.env["CARGO_MANIFEST_DIR"])
 
@@ -73,8 +82,8 @@ class Command:
     def compiled_from(self):
         """The files rustc says this compile read, or None where it listed
         none: its dep-info, which it writes for a compile that fails too."""
-        name = next(values(self.args, "--crate-name"), "")
-        extra = next((value.removeprefix("extra-filename=") for value in values(self.args, "-C")
+        name = next(iter(self.values("--crate-name")), "")
+        extra = next((value.removeprefix("extra-filename=") for value in self.values("-C")
                       if value.startswith("extra-filename=")), "")
         depfile = Path(self.out) / f"{name}{extra}.d"
         inputs = dep_inputs(depfile) if depfile.is_file() else None
@@ -82,17 +91,17 @@ class Command:
 
     @property
     def searches(self):
-        return list(values(self.args, "-L"))
+        return list(self.values("-L"))
 
     @property
     def externs(self):
-        return [p.split("=", 1)[1] for p in values(self.args, "--extern") if "=" in p]
+        return [p.split("=", 1)[1] for p in self.values("--extern") if "=" in p]
 
     @property
     def links(self):
-        return self.kind == "rustdoc" or any("link" in modes.split(",") for modes in values(self.args, "--emit"))
+        return self.kind == "rustdoc" or any("link" in modes.split(",") for modes in self.values("--emit"))
 
-    @property
+    @cached_property
     def external(self):
         """A registry or Git crate's."""
         return not self.package_dir.is_relative_to(SOURCE)
@@ -147,14 +156,18 @@ def command_outputs(commands):
 
 
 def paths(command):
-    """Paths used as inputs by rustc. Paths from -L retain Cargo's order."""
+    """Paths used as inputs by rustc, normalized, as strings: a command names
+    hundreds, and most are only looked up. Paths from -L retain Cargo's
+    order."""
     for file in command.externs:
-        yield "file", Path(file)
-    for search in command.searches:
+        yield "file", os.path.normpath(file)
+    # Cargo names a dependency's directory once for each crate that leads
+    # to it; the compiler searches it once.
+    for search in dict.fromkeys(command.searches):
         kind, sep, path = search.partition("=")
-        yield kind if sep else "all", Path(os.path.normpath(command.cwd / (path if sep else kind)))
+        yield kind if sep else "all", os.path.normpath(os.path.join(command.cwd, path if sep else kind))
     if out := command.env.get("OUT_DIR"):
-        yield "generated", Path(out)
+        yield "generated", os.path.normpath(out)
     for arg in command.args:
         if arg.startswith("@"):
             raise Unsupported("a compiler argument response file hides the input paths")
@@ -162,7 +175,7 @@ def paths(command):
 
 def ancestors(command, outputs):
     for role, path in paths(command):
-        out = str(path.parent if role == "file" else path)
+        out = os.path.dirname(path) if role == "file" else path
         if out in outputs and out != command.out:
             yield out
 
@@ -370,7 +383,7 @@ def work(records, stamp):
             continue
         command = Command.read(marker.with_suffix("").with_suffix(".sh.args"))
         origin = "workspace" if command.package_dir.is_relative_to(SOURCE) else "registry"
-        script = ":script" if next(values(command.args, "--crate-name"), "").startswith("build_script_") else ""
+        script = ":script" if next(iter(command.values("--crate-name")), "").startswith("build_script_") else ""
         compiled.append(f"{origin}:{command.env.get('CARGO_PKG_NAME', '?')}{script}")
     ran = []
     messages = [json.loads(line) for line in (records / "cargo.jsonl").read_text().splitlines()]
@@ -469,14 +482,14 @@ def compiler_inputs(command, outputs, files, prebuilt=()):
     edges = {}
     generated = set()
     reads = set()
-    for role, path in paths(command):
-        parent = str(path.parent if role == "file" else path)
+    for role, name in paths(command):
+        parent = os.path.dirname(name) if role == "file" else name
         if parent == command.out:
             continue
         if parent in outputs:
             available = files[parent]
             if role == "file":
-                names = {path.name}
+                names = {os.path.basename(name)}
             else:
                 names = {n for n in available if n.endswith((".so", ".a"))}
                 suffix = ".rlib" if command.links else ".rmeta"
@@ -484,9 +497,11 @@ def compiler_inputs(command, outputs, files, prebuilt=()):
                 names.update(n for n in available if n.endswith(".rlib")
                              and n.removesuffix(".rlib") + ".rmeta" not in available)
             if not names <= available:
-                raise Unsupported(f"the plan does not own {path}")
+                raise Unsupported(f"the plan does not own {name}")
             edges.setdefault(parent, set()).update(names)
-        elif path.is_relative_to(TARGET):
+            continue
+        path = Path(name)
+        if path.is_relative_to(TARGET):
             if out := next((str(p) for p in (path, *path.parents) if str(p) in prebuilt), None):
                 reads.add(out)
                 continue
@@ -577,7 +592,7 @@ def crate_archive(root, locked):
 
 
 def artifact_input(output, name, path=None):
-    return dict(output=output, name=name, path=path or str(Path(output) / name))
+    return dict(output=output, name=name, path=path or os.path.join(output, name))
 
 
 def describe(records, commands, messages, prebuilt, selected=None):
@@ -612,7 +627,7 @@ def describe(records, commands, messages, prebuilt, selected=None):
         text = command.script.read_text()
         out = command.out
         package = command.env["CARGO_PKG_NAME"]
-        name = next(values(command.args, "--crate-name"))
+        name = next(iter(command.values("--crate-name")))
         kind = "doctest" if command.kind == "rustdoc" else "test" if out in tests else "lib"
         finals = []
         if kind == "lib" and not external:
