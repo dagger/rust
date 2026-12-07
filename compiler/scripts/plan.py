@@ -167,15 +167,25 @@ def ancestors(command, outputs):
             yield out
 
 
-def begin(records, boot=BOOTSTRAP, answers=ANSWERS, built=BUILT):
-    """Before Cargo runs in a pass that only plans. The first one checks the
-    configuration and searches the dependency sources; a later one has Cargo
-    ask again for what came since: a build script's answer, a unit a step
-    built."""
+def survey(boot=BOOTSTRAP):
+    """Check the configuration and search the dependency sources, once.
+
+    The toolchain, the project's Cargo configuration and the dependency
+    sources decide both, and every command plans over the same ones. The step
+    that fetches the sources therefore does this for all of them (fetch.sh);
+    without a lockfile none does, and a command's first pass has to."""
     if not (boot / "launcher-readers").exists():
         check_config()
         boot.mkdir(exist_ok=True)
         find_launcher_readers(boot)
+
+
+def begin(records, boot=BOOTSTRAP, answers=ANSWERS, built=BUILT):
+    """Before Cargo runs in a pass that only plans. The first one surveys
+    what the step that fetched the dependencies did not; a later one has
+    Cargo ask again for what came since: a build script's answer, a unit a
+    step built."""
+    survey(boot)
     for run in script_runs(records):
         if run.answered(answers) and not run.served:
             shutil.rmtree(Path(run.out).parent, ignore_errors=True)
@@ -520,8 +530,8 @@ LAUNCHER = ("CLIPPY_ARGS", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN_SOURCE",
 def find_launcher_readers(boot=BOOTSTRAP):
     """Note the third-party package sources that name a launcher variable.
 
-    Only the dependency sources decide the answer, so the pass that fetched
-    them searches once, and every plan made over them reads the note.
+    Only the dependency sources decide the answer, so they are searched
+    once (survey), and every plan made over them reads the note.
     """
     roots = [str(p) for p in (CARGO_HOME / "registry/src", CARGO_HOME / "git/checkouts") if p.is_dir()]
     found = subprocess.run(["grep", "-rlE", "--include=*.rs", "|".join(LAUNCHER), *roots],
@@ -727,7 +737,9 @@ if __name__ == "__main__":
     mode, root, *options = sys.argv[1:]
     records = Path(root)
     try:
-        if mode == "begin":
+        if mode == "survey":
+            survey(Path(root))
+        elif mode == "begin":
             begin(records)
         elif mode == "work":
             work(records, Path(options[0]))

@@ -22,8 +22,9 @@ project() {
 
 command -v python3 >/dev/null || unsupported
 # A pass over stubs first has Cargo ask again for what came since the last
-# one; the first checks the toolchain's configuration as the project set it,
-# before the recorders below are.
+# one. Without a lockfile the first also checks the toolchain's configuration
+# as the project set it, before the recorders below are, as the step that
+# fetches the dependencies otherwise has.
 if [ "$coverage" = wave ]; then project begin || unsupported; fi
 # The recorder says by the name it is run under what it stands in for: the
 # compiler under its own, a build script under this one.
