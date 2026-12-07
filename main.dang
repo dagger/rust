@@ -192,6 +192,44 @@ type Rust {
     }
   }
 
+  # The tree a workspace crate's incremental state starts from: the commit
+  # that last changed what decides the third-party crates (base.sh), where
+  # those files are as they are now. A crate compiled there is the step that
+  # an earlier build ran on those sources: the tree is read as a workspace,
+  # which keys what is read of it by content, as the project's own files are
+  # (packageDirectory in the compiler). Null without such a commit: the
+  # crates are then compiled without a seed, as they are whatever fails here.
+  let baseSource(ws: Workspace!, source: Directory!): Directory {
+    seedTree(ws, source) rescue null
+  }
+
+  # Whether the workspace is a Git checkout, where its crates keep their
+  # incremental state for a later commit to start from (keepState).
+  let repository(ws: Workspace!): Boolean! {
+    ws.directory("/", include: [".git/HEAD"]).exists(".git/HEAD")
+  }
+
+  let seedTree(ws: Workspace!, source: Directory!): Directory {
+    let git = ws.directory("/", include: [".git/HEAD", ".git/objects", ".git/refs", ".git/packed-refs", ".git/shallow"])
+    if (repository(ws)) {
+      let found = exec(container.from(image)
+        .withMountedDirectory("/repo/.git", git.directory(".git"))
+        .withMountedDirectory("/w", helpers(["base.sh"]))
+        .withMountedDirectory("/src", manifests(source))
+        .withWorkdir("/repo"), ["sh", "/w/base.sh", "/base.tar", "/src"])
+      let archive = found.file("/base.tar").sync(keyByContent: true)
+      if (archive.size == 0) {
+        null
+      } else {
+        let unpacked = exec(container.from(image).withMountedFile("/base.tar", archive),
+          ["sh", "-c", "mkdir /base && tar -xf /base.tar -C /base"]).directory("/base")
+        unpacked.asWorkspace.directory("/", exclude: [".git", "target", "dagger.toml", "dagger.lock"])
+      }
+    } else {
+      null
+    }
+  }
+
   # What decides the third-party crates: Cargo manifests, the lockfile, and
   # Cargo and toolchain configuration.
   let manifests(source: Directory!): Directory! {
@@ -425,7 +463,7 @@ type Rust {
   }
 
   # A command's compiler, its layers built once.
-  let planned(source: Directory!, kind: String!, packages: [String!]! = []): Compiler! {
+  let planned(source: Directory!, kind: String!, packages: [String!]! = [], base: Directory = null, keepState: Boolean! = false): Compiler! {
     let selected = selectedToolchain(source)
     let tools = equipped(selected)
     let rust = stepTools(tools)
@@ -441,7 +479,7 @@ type Rust {
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
-      source: source, denyWarnings: denyWarnings, workspaceMembers: members)
+      source: source, base: base, keepState: keepState, denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.
@@ -452,8 +490,8 @@ type Rust {
   # That compiler where the plan can be followed crate by crate. Null with
   # perCrate off, and where Cargo or the selected toolchain needs the full
   # source tree in one command.
-  let compile(source: Directory!, kind: String!, packages: [String!]! = []): Compiler {
-    if (perCrate) { followed(planned(source, kind, packages)) rescue null } else { null }
+  let compile(source: Directory!, kind: String!, packages: [String!]! = [], base: Directory = null, keepState: Boolean! = false): Compiler {
+    if (perCrate) { followed(planned(source, kind, packages, base, keepState)) rescue null } else { null }
   }
 
   let followed(build: Compiler!): Compiler {
@@ -485,7 +523,7 @@ type Rust {
   # Run a kind of action over the workspace.
   let action(ws: Workspace!, kind: String!): Void {
     let source = projectSource(ws)
-    let build = compile(source, kind)
+    let build = compile(source, kind, base: baseSource(ws, source), keepState: repository(ws))
     if (build != null) {
       build!.validate
     } else {
@@ -496,7 +534,7 @@ type Rust {
 
   let testPackages(ws: Workspace!, packages: [String!]!, package: String = null): Void {
     let source = projectSource(ws)
-    let build = compile(source, "test", packages)
+    let build = compile(source, "test", packages, baseSource(ws, source), repository(ws))
     if (build != null) {
       let results = build!.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
@@ -561,7 +599,7 @@ type Rust {
   """
   pub artifacts(ws: Workspace!): Directory! {
     let source = projectSource(ws)
-    let build = compile(source, "build")
+    let build = compile(source, "build", base: baseSource(ws, source), keepState: repository(ws))
     if (build != null) { build!.artifacts } else { published(oneCommand(source, ["build"])) }
   }
 
