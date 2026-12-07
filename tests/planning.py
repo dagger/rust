@@ -38,6 +38,18 @@ class PlannerInputs(unittest.TestCase):
         files, _, _ = compiler_inputs(command, self.outputs, self.lib_files)
         self.assertEqual(files, {self.lib: {"liblibrary.rlib", "libmacro.so"}})
 
+    def test_rlib_compiles_key_metadata_not_archives(self):
+        command = self.command("--crate-type", "lib", "--emit=dep-info,metadata,link", "-L", f"dependency={self.lib}")
+        files, _, _ = compiler_inputs(command, self.outputs, self.lib_files)
+        self.assertEqual(files, {self.lib: {"liblibrary.rmeta", "libmacro.so"}})
+        for linking in (
+            self.command("--crate-type", "cdylib", "--emit=dep-info,link", "-L", f"dependency={self.lib}"),
+            self.command("--crate-type", "lib", "--test", "--emit=dep-info,link", "-L", f"dependency={self.lib}"),
+            self.command("--crate-type", "proc-macro", "--emit=dep-info,link", "-L", f"dependency={self.lib}"),
+        ):
+            files, _, _ = compiler_inputs(linking, self.outputs, self.lib_files)
+            self.assertEqual(files, {self.lib: {"liblibrary.rlib", "libmacro.so"}})
+
     def test_extern_reads_the_file_named_by_cargo(self):
         command = self.command("--emit=dep-info,metadata", "--extern", f"library={self.lib}/liblibrary.rlib")
         files, _, _ = compiler_inputs(command, self.outputs, self.lib_files)
