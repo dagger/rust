@@ -185,6 +185,8 @@ type target struct {
 	Reads []artifact `json:"reads"`
 	// Prebuilt are the build script output directories it reads.
 	Prebuilt []string `json:"prebuilt"`
+	// Executable is the path of the test binary among Reads, if any.
+	Executable string `json:"executable"`
 }
 
 type request struct {
@@ -1415,6 +1417,12 @@ func prepare(
 						errs[i] = fmt.Errorf("%s: %w", t.Script, err)
 						return
 					}
+				}
+				if a.Path == t.Executable {
+					// A file of the container, on the file system of the
+					// directory it is in, as Cargo leaves it.
+					ctr = ctr.WithFile(a.Path, f)
+					continue
 				}
 				ctr = ctr.WithMountedFile(a.Path, f, core.ContainerWithMountedFileOpts{ReadOnly: true})
 			}

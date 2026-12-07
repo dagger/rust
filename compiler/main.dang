@@ -185,14 +185,16 @@ type Compiler {
 
   # What a test target's container mounts to run: a test binary with the
   # libraries it loads and the binaries it starts; a doctest, compiled where
-  # it runs, with what a compile reads.
-  let testMounts(u: RustUnit!): {{script: String!, path: String!, view: String!, reads: [ArtifactInput!]!, prebuilt: [String!]!}}! {
+  # it runs, with what a compile reads. The test binary (executable) is a
+  # file of the container, as under Cargo, not a mount: a test may link or
+  # copy itself beside itself.
+  let testMounts(u: RustUnit!): {{script: String!, path: String!, view: String!, reads: [ArtifactInput!]!, prebuilt: [String!]!, executable: String!}}! {
     let path = "/rec/" + unitID(u) + ".sh"
     if (u.kind == "doctest") {
-      {{script: u.script, path: path, view: u.view, reads: u.inputs + u.helpers, prebuilt: u.prebuilt}}
+      {{script: u.script, path: path, view: u.view, reads: u.inputs + u.helpers, prebuilt: u.prebuilt, executable: ""}}
     } else {
       let binary = ArtifactInput(output: u.out, path: u.out + "/" + u.executable, name: u.executable)
-      {{script: u.runner, path: path, view: u.runtimeView, reads: [binary] + u.runtime + u.helpers, prebuilt: u.runtimePrebuilt}}
+      {{script: u.runner, path: path, view: u.runtimeView, reads: [binary] + u.runtime + u.helpers, prebuilt: u.runtimePrebuilt, executable: binary.path}}
     }
   }
 
