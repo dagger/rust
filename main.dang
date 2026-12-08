@@ -33,7 +33,7 @@ type LockedCrate {
 type Rust {
   # Settings
 
-  """Debian bookworm amd64 Rust image. The default is pinned by digest."""
+  """Debian bookworm Rust image (amd64/arm64). The default is pinned by digest."""
   pub image: String! = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
   """Pass --locked to Cargo and require an up-to-date Cargo.lock."""
   pub locked: Boolean! = false
@@ -104,11 +104,20 @@ type Rust {
     } else {
       exec(container.from(image), ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + extraPackages.join(" ")])
     }
-    let make = http(
+    let makeAmd64 = http(
       "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
       checksum: "sha256:a1a83af8cbd854af887b72ad196b1f4af58387815e21ced1000253a116a46e2a",
     )
-    exec(base.withMountedFile("/tmp/make.deb", make), ["sh", "-c", "test \"$(dpkg --print-architecture)\" = amd64 && dpkg -i /tmp/make.deb"])
+    let makeArm64 = http(
+      "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_arm64.deb",
+      checksum: "sha256:7ef5f5c0e3f909c811f941598107119af0a0554641b5cc590f584cea6a55d204",
+    )
+    exec(
+      base
+        .withMountedFile("/tmp/make-amd64.deb", makeAmd64)
+        .withMountedFile("/tmp/make-arm64.deb", makeArm64),
+      ["sh", "-c", "command -v make >/dev/null || dpkg -i \"/tmp/make-$(dpkg --print-architecture).deb\""],
+    )
       .withEnvVariable("CARGO_TARGET_DIR", "/t")
       .withEnvVariable("CARGO_INCREMENTAL", "0")
   }
