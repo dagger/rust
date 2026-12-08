@@ -127,7 +127,7 @@ type Rust {
   # and must leave every command that runs one cached.
   let helpers(names: [String!]! = []): Directory! {
     let scripts = currentModule.source.directory("compiler/scripts")
-    scripts.entries.filter { name => names.isEmpty or names.contains(name) }.reduce(directory) { files, name =>
+    scripts.entries.filter { name => !name.hasSuffix("/") and (names.isEmpty or names.contains(name)) }.reduce(directory) { files, name =>
       files.withFile(name, scripts.file(name).sync(keyByContent: true))
     }
   }

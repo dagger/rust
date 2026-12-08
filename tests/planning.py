@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler/scripts"))
 from package_files import keeps, listed
 import plan
-from plan import Command, Unsupported, command_outputs, compiler_inputs, detach, package_files
+from plan import Command, Unsupported, command_outputs, compiler_inputs, crate_root, detach, package_files
 import plan_inputs
 from plan_inputs import needs_source, required_sources, stubs_read
 import script_cache
@@ -526,6 +526,21 @@ class ListedFiles(unittest.TestCase):
             self.assertEqual(package_files(unit("a/src/lib.rs", kind="rustdoc"), {}), [])
         # A third-party crate comes from its archive.
         self.assertEqual(package_files(unit("a/src/lib.rs"), {}), [])
+
+    def test_crate_root_reports_relative_path_for_workspace_units(self):
+        for name in ("a/src/lib.rs", "a/src/main.rs", "a/tests/it.rs"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("")
+
+        def unit(root, kind="rustc", directory="a"):
+            return Command(Path("command.sh"), kind, self.root, "rustc", ["--crate-name", "a", root],
+                           {"CARGO_MANIFEST_DIR": str(self.root / directory)})
+        with patch.object(plan, "SOURCE", self.root):
+            self.assertEqual(crate_root(unit("a/src/lib.rs")), "src/lib.rs")
+            self.assertEqual(crate_root(unit("a/src/main.rs")), "src/main.rs")
+            self.assertEqual(crate_root(unit("a/tests/it.rs")), "tests/it.rs")
+            self.assertEqual(crate_root(unit("a/src/lib.rs", kind="rustdoc")), "")
+        self.assertEqual(crate_root(unit("a/src/lib.rs")), "")
 
 
 class BuildScriptSources(unittest.TestCase):

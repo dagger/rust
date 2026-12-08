@@ -521,22 +521,31 @@ def compiler_inputs(command, outputs, files, prebuilt=()):
                 generated.add(path)
     return edges, generated, reads
 
+def crate_root(command):
+    """A workspace unit's crate root relative to its package directory, or empty
+    when the unit is external, not a rustc compile, or its root lies outside."""
+    if command.external or command.kind != "rustc":
+        return ""
+    directory = command.package_dir
+    for arg in command.args:
+        root = Path(os.path.normpath(command.cwd / arg))
+        if arg.endswith(".rs") and root.is_file() and root.is_relative_to(directory):
+            return str(root.relative_to(directory))
+    return ""
+
+
 def package_files(command, known):
     """The files a workspace unit's package consists of, as patterns from
     its directory, when its manifest lists them and the unit's crate root is
     one. No pattern otherwise: the unit is given the whole directory, as a
     test target is where the list is the published crate's."""
-    if command.external or command.kind != "rustc":
+    root = crate_root(command)
+    if not root:
         return []
     directory = command.package_dir
     if directory not in known:
         known[directory] = listed(directory / "Cargo.toml")
-    for arg in command.args:
-        root = Path(os.path.normpath(command.cwd / arg))
-        if arg.endswith(".rs") and root.is_file():
-            inside = root.is_relative_to(directory) and keeps(known[directory], str(root.relative_to(directory)))
-            return known[directory] if inside else []
-    return []
+    return known[directory] if keeps(known[directory], root) else []
 
 
 def registry_root(directory):
@@ -659,7 +668,8 @@ def describe(records, commands, messages, prebuilt, selected=None):
             name=name, package=package, script=str(command.script),
             command=without_launcher(command, readers) if plain else text,
             recorded=recorded(text),
-            dir=str(command.package_dir), files=package_files(command, manifests),
+            dir=str(command.package_dir), root=crate_root(command),
+            files=package_files(command, manifests),
             out=out, kind=kind, finals=finals, external=external,
             clippy=Path(command.program).name == "clippy-driver")
     for command in chosen:
