@@ -12,6 +12,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,6 +82,8 @@ type artifact struct {
 
 // unit is one recorded compiler invocation, as the plan indexes it.
 type unit struct {
+	Name    string     `json:"name"`
+	Kind    string     `json:"kind"`
 	Script  string     `json:"script"`
 	Command string     `json:"command"`
 	Dir     string     `json:"dir"`
@@ -217,6 +221,118 @@ var pkgExec = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: 
 // readsDir is where a unit finds the files it reads of other units; unit.sh
 // links each from the path Cargo's command names.
 const readsDir = "/reads"
+
+// stateDir is where a workspace unit's volatile CoW incremental seed is mounted.
+const stateDir = "/inc/state"
+
+var (
+	execSeedOnce      sync.Once
+	execSeedSupported bool
+)
+
+// supportsExecSeed checks once whether this engine exposes seedPath/seedKey on
+// Container.withExec, falling back cleanly to pure non-incremental compiles on
+// older engines.
+func supportsExecSeed(ctx context.Context) bool {
+	execSeedOnce.Do(func() {
+		var full []struct {
+			Name string `json:"name"`
+			Args []struct {
+				Name string `json:"name"`
+			} `json:"args"`
+		}
+		q := dag.QueryBuilder().
+			Select("__type").Arg("name", "Container").
+			Select("fields").
+			SelectMultiple("name", "args { name }").
+			Bind(&full)
+		if err := q.Execute(ctx); err != nil {
+			return
+		}
+		for _, f := range full {
+			if f.Name != "withExec" {
+				continue
+			}
+			var hasPath, hasKey bool
+			for _, a := range f.Args {
+				if a.Name == "seedPath" {
+					hasPath = true
+				}
+				if a.Name == "seedKey" {
+					hasKey = true
+				}
+			}
+			execSeedSupported = hasPath && hasKey
+			return
+		}
+	})
+	return execSeedSupported
+}
+
+// withExecSeed invokes Container.withExec with the engine's isolated CoW
+// volatile seed mount (seedPath keyed, seedKey volatile).
+func withExecSeed(ctx context.Context, ctr *dagger.Container, args []string, seedPath, seedKey string) (*dagger.Container, error) {
+	id, err := ctr.ID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := dag.QueryBuilder().Select("node").Arg("id", id).InlineFragment("Container").
+		Select("withExec").
+		Arg("args", args).
+		Arg("disableDaggerInDagger", true).
+		Arg("noInit", true).
+		Arg("transparentHugePages", true).
+		Arg("seedPath", seedPath).
+		Arg("seedKey", seedKey)
+	return new(dagger.Container).WithGraphQLQuery(q), nil
+}
+
+// unitSeedKey returns a stable, toolchain-scoped affinity key for a workspace
+// crate's incremental state, or "" for units that should not use incremental
+// compilation (external crates, doctests, build scripts, or LTO/release builds
+// where Cargo disables incremental compilation to preserve optimization quality).
+func unitSeedKey(u unit) string {
+	if u.External || u.Kind == "doctest" || strings.HasPrefix(u.Name, "build_script_") {
+		return ""
+	}
+	var spec struct {
+		Argv []string          `json:"argv"`
+		Env  map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal([]byte(u.Command), &spec); err != nil {
+		return ""
+	}
+	toolchain := ""
+	if len(spec.Argv) > 0 {
+		toolchain = spec.Argv[0]
+	}
+	for i := 1; i < len(spec.Argv); i++ {
+		opt := ""
+		if spec.Argv[i] == "-C" && i+1 < len(spec.Argv) {
+			opt = spec.Argv[i+1]
+		} else if after, ok := strings.CutPrefix(spec.Argv[i], "-C"); ok && after != "" {
+			opt = after
+		}
+		if opt == "lto" || (strings.HasPrefix(opt, "lto=") && opt != "lto=off" && opt != "lto=no") {
+			return ""
+		}
+		if opt == "opt-level=3" || opt == "opt-level=s" || opt == "opt-level=z" {
+			return ""
+		}
+	}
+	keys := make([]string, 0, len(spec.Env))
+	for k := range spec.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	h.Write([]byte(toolchain + "\x00" + u.Dir + "\x00" + u.Out + "\x00"))
+	for _, k := range keys {
+		h.Write([]byte(k + "=" + spec.Env[k] + "\n"))
+	}
+	sum := h.Sum(nil)
+	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:12])
+}
 
 // concurrency is how many unit execs run at once, as gobuild measured it for
 // package compiles: 12, or one and a half times the CPUs if that's fewer.
@@ -741,6 +857,8 @@ func (m *Replay) Schedule(
 	// The units, the test targets and what they read, as JSON.
 	request string,
 ) (*ReplayBuild, error) {
+	// Warm the one-time engine capability check in parallel with request decoding.
+	go supportsExecSeed(ctx)
 	var req requestBody
 	if err := json.Unmarshal([]byte(request), &req); err != nil {
 		return nil, fmt.Errorf("request: %w", err)
@@ -1038,6 +1156,14 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			if w.listed != nil && w.listed(i) {
 				listed = "1"
 			}
+			state := "-"
+			seedKey := ""
+			if supportsExecSeed(ctx) {
+				if key := unitSeedKey(u); key != "" {
+					state = stateDir
+					seedKey = key
+				}
+			}
 
 			var metaNames, linkNames []string
 			for name := range publish[u.Out] {
@@ -1074,15 +1200,10 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				return nil
 			}
 
-			// Buck2/Bazel-style .rmeta/.rlib pipelining for optimized workspace
-			// library units (-C opt-level=2|3|s|z) that emit both metadata and
-			// link and unblock downstream library crates: in optimized builds
-			// LLVM codegen is 85-95% of compile time, so running a fast
-			// quit-on-rmeta step unblocks downstream crates immediately while
-			// heavy LLVM optimization runs in parallel. In debug builds
-			// (opt-level=0) frontend is ~50-65% of compile time, so duplicating
-			// the frontend hurts on CPU-bound hosts.
-			pipeline := !u.External && !skipped && len(metaNames) > 0 &&
+			// Buck2/Bazel-style .rmeta/.rlib pipelining for non-seeded optimized
+			// workspace library units (-C opt-level=2|3|s|z) that emit both
+			// metadata and link and unblock downstream library crates.
+			pipeline := seedKey == "" && !u.External && !skipped && len(metaNames) > 0 &&
 				isOptimizedBuild(u.Command) &&
 				strings.Contains(u.Command, "--emit=") &&
 				strings.Contains(u.Command, "link") &&
@@ -1145,7 +1266,18 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				return
 			}
 
-			ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+			cmd := append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...)
+			var ran *dagger.Container
+			if seedKey != "" {
+				var err error
+				ran, err = withExecSeed(ctx, ctr, cmd, stateDir, seedKey)
+				if err != nil {
+					r.err = fmt.Errorf("%s: %w", id, err)
+					return
+				}
+			} else {
+				ran = ctr.WithExec(cmd, pkgExec)
+			}
 
 			if !first[u.Out] {
 				slots.acquire(heights[u.Out])

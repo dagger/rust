@@ -236,8 +236,8 @@ type Rust {
   # A toolchain with what the steps of a build run: a compiler, a build
   # script, a test, the search for links. They hold none of the scripts
   # Cargo plans with, so a change to one of those leaves every step cached.
-  let stepTools(rust: Container!): Container! {
-    rust.withFile("/w/unit", unitRunner(rust))
+  let stepTools(rust: Container!, unit: File!): Container! {
+    rust.withFile("/w/unit", unit)
   }
 
   # The toolchain a project selects with rust-toolchain(.toml), those files
@@ -640,7 +640,8 @@ type Rust {
     let manifestFiles = manifests(nr)
     let selected = selectedToolchain(nr)
     let tools = equipped(selected)
-    let rust = stepTools(tools)
+    let unit = unitRunner(tools)
+    let rust = stepTools(tools, unit)
     let sources = rustFileNames(source)
     let readmes = readmeNames(nr)
     let meta = metadata(stubbedManifests(manifestFiles, tools, sources + readmes))
@@ -666,7 +667,7 @@ type Rust {
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
-    let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
+    let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src"), unit) } else { null }
     let activeProfile = cargoProfile ?? (if (kind == "test") { "test" } else { "dev" })
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
