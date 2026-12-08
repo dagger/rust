@@ -144,9 +144,7 @@ type Rust {
   # script, a test, the search for links. They hold none of the scripts
   # Cargo plans with, so a change to one of those leaves every step cached.
   let stepTools(rust: Container!): Container! {
-    rust
-      .withDirectory("/w", helpers(["unit.sh", "unit-meta.sh", "script-run.sh", "run.sh", "links.sh"]))
-      .withFile("/w/unit", unitRunner(rust))
+    rust.withFile("/w/unit", unitRunner(rust))
   }
 
   # The toolchain a project selects with rust-toolchain(.toml), those files

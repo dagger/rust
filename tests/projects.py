@@ -52,9 +52,15 @@ def executed(log):
                 result["cargo"].add(parts[1])
         elif parts[1] == "/w/plan.sh":
             result["plans"].add(f"{parts[2]} {parts[4]}")
-        elif parts[1] == "/w/run.sh":
+        elif parts[0] == "/w/unit" and len(parts) >= 3 and parts[1] == "run":
             result["test"].add(parts[2])
-        elif parts[1] == "/w/unit.sh":
+        elif parts[0] == "/w/unit" and len(parts) >= 3 and parts[1] in ("compile", "meta"):
+            path = Path(parts[2])
+            name = re.sub(r"-[0-9a-f]{16}$", "", path.stem)
+            result.setdefault("compile " + path.parent.name, set()).add(name)
+        elif len(parts) >= 3 and parts[1] == "/w/run.sh":
+            result["test"].add(parts[2])
+        elif len(parts) >= 3 and parts[1] == "/w/unit.sh":
             path = Path(parts[2])
             name = re.sub(r"-[0-9a-f]{16}$", "", path.stem)
             result.setdefault("compile " + path.parent.name, set()).add(name)

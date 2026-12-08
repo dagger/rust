@@ -147,7 +147,7 @@ fn launches_cargo_binary() {
                                         "--check=test", *selectors], allow_failure=True)
         native_text = cargo.read_text(errors="replace")
         dagger_text = dagger.read_text(errors="replace")
-        if fallback and ("/w/run.sh" in dagger_text or "cargo test --no-fail-fast" not in dagger_text):
+        if fallback and ("/w/unit run" in dagger_text or "/w/run.sh" in dagger_text or "cargo test --no-fail-fast" not in dagger_text):
             raise ContractError(f"{label}: expected one Cargo test command; see {dagger}")
         if failure:
             if native_code != 101 or not assertion_failed(native_text, failure):

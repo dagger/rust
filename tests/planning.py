@@ -160,7 +160,7 @@ class CacheTrace(unittest.TestCase):
 2 : compiler(
 2 :   built: withExec bash /w/plan.sh build partial build --workspace
 2 : compiler DONE [0.0s]
-3 : withExec bash /w/unit.sh /rec/library.sh
+3 : withExec /w/unit compile /rec/library.sh
 3 : Container.withExec DONE [0.1s]
 ''')
             result = trace_steps(path)
