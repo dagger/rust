@@ -13,7 +13,7 @@ from package_files import keeps, listed
 import plan
 from plan import Command, Unsupported, command_outputs, compiler_inputs, crate_root, detach, package_files
 import plan_inputs
-from plan_inputs import needs_source, required_sources, stubs_read
+from plan_inputs import narrow_needed, needs_source, required_sources, stubs_read
 import script_cache
 from trace_steps import trace_steps
 
@@ -684,6 +684,101 @@ class BuildScriptSources(unittest.TestCase):
         (self.source / "linked").symlink_to(self.source.parent)
         self.declare()
         self.assertEqual(needs_source(self.messages), (str(self.manifest), None))
+
+
+class NarrowBuildScriptTracing(unittest.TestCase):
+    """Adversarial soundness tests for narrow_needed() + trace_script.rs records."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.source = root / "src"
+        self.view = root / "view"
+        self.named = root / "named"
+        self.trace = root / "script-reads"
+        self.named.write_text("")
+        for path in ("Cargo.toml", "build.rs", "src/main.rs", "secret.json",
+                     "migrations/001.sql", "real.txt"):
+            (self.source / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.source / path).write_text("x\n")
+        for path in ("Cargo.toml", "build.rs"):
+            (self.view / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.view / path).write_text("x\n")
+        self.manifest = self.source / "Cargo.toml"
+        self.out = root / "target/build/root-0/out"
+        self.out.mkdir(parents=True)
+        self.script_bin = self.out.parent / "build-script-build"
+        self.script_bin.write_text("")
+        (self.out.parent / "build-script-build.d").write_text(
+            f"{self.script_bin}: build.rs\n\nbuild.rs:\n"
+        )
+        self.messages = [
+            dict(reason="compiler-artifact", package_id="root", manifest_path=str(self.manifest),
+                 filenames=[str(self.script_bin)],
+                 target={"kind": ["custom-build"], "src_path": str(self.source / "build.rs")}),
+            dict(reason="build-script-executed", package_id="root", out_dir=str(self.out)),
+        ]
+        for name, value in (("SOURCE", self.source), ("VIEW", self.view)):
+            patcher = patch.object(plan_inputs, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def declare(self, *lines):
+        (self.out.parent / "output").write_text("".join(f"{line}\n" for line in lines))
+
+    def test_enoent_probe_watches_future_creation(self):
+        self.declare("cargo::rerun-if-changed=build.rs")
+        self.trace.write_text(f"PATH\t{self.source / 'optional.txt'}\n")
+        needed = narrow_needed(self.messages, self.trace, self.named, failed=False)
+        self.assertEqual(needed, ["!optional.txt/**", "!optional.txt"])
+        # Once requested in named_file, a repeat pass asks for nothing more.
+        self.named.write_text("\n".join(needed) + "\n")
+        self.assertEqual(narrow_needed(self.messages, self.trace, self.named, failed=False), [])
+
+    def test_lying_build_script_undeclared_read_is_captured(self):
+        # Script claims rerun-if-changed=build.rs only, but actually opened secret.json.
+        self.declare("cargo::rerun-if-changed=build.rs")
+        self.trace.write_text(f"PATH\t{self.source / 'secret.json'}\n")
+        self.assertEqual(
+            narrow_needed(self.messages, self.trace, self.named, failed=False),
+            ["!secret.json"],
+        )
+
+    def test_directory_scan_from_getdents_includes_entire_directory(self):
+        self.declare("cargo::rerun-if-changed=build.rs")
+        self.trace.write_text(f"DIR\t{self.source / 'migrations'}\n")
+        self.assertEqual(
+            narrow_needed(self.messages, self.trace, self.named, failed=False),
+            ["!migrations/**"],
+        )
+
+    def test_symlink_inside_workspace_follows_target_and_outside_falls_back(self):
+        self.declare("cargo::rerun-if-changed=build.rs")
+        (self.source / "link.txt").symlink_to("real.txt")
+        self.trace.write_text(f"PATH\t{self.source / 'link.txt'}\n")
+        self.assertEqual(
+            narrow_needed(self.messages, self.trace, self.named, failed=False),
+            ["!link.txt", "!real.txt"],
+        )
+        (self.source / "escape.txt").symlink_to(self.source.parent / "named")
+        self.trace.write_text(f"PATH\t{self.source / 'escape.txt'}\n")
+        self.assertIsNone(narrow_needed(self.messages, self.trace, self.named, failed=False))
+
+    def test_failed_script_recovers_narrowly_without_falling_back_to_full(self):
+        # Script prints one directive, reads a missing file, then panics before completing.
+        self.declare("cargo::rerun-if-changed=migrations")
+        self.trace.write_text(
+            f"SCRIPT\t{self.source}\t{self.out}\n"
+            f"PATH\t{self.source / 'secret.json'}\n"
+        )
+        needed = narrow_needed([], self.trace, self.named, failed=True)
+        self.assertEqual(needed, ["!migrations/**", "!secret.json"])
+
+    def test_unsupported_ptrace_falls_back_to_full(self):
+        self.declare("cargo::rerun-if-changed=build.rs")
+        self.trace.write_text("UNSUPPORTED\n")
+        self.assertIsNone(narrow_needed(self.messages, self.trace, self.named, failed=False))
 
 
 if __name__ == "__main__":

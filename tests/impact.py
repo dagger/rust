@@ -427,4 +427,59 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     assert ran["layers"] == set() and ran["compiled"] == {"tool"}, ("sibling bin edit", ran)
     print("PASS build  sibling binary module leaves library cached (c/tool)", flush=True)
 
+    # Adversarial build.rs soundness: a script that only declares
+    # rerun-if-changed=build.rs while probing an optional file (ENOENT),
+    # reading an undeclared file through a child shell process, and scanning
+    # a directory via read_dir must still invalidate planning on each change
+    # while leaving unrelated README edits cached.
+    write("c/secret.txt", "v1\n")
+    write("c/migrations/001.sql", "-- 001\n")
+    write("c/build.rs", """
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    let opt = if Path::new("opt.txt").exists() { "1" } else { "0" };
+    println!("cargo:rustc-env=ADV_OPT={opt}");
+    let out = Command::new("sh").args(["-c", "cat secret.txt"]).output().expect("cat secret");
+    assert!(out.status.success());
+    let secret = String::from_utf8(out.stdout).unwrap().trim().to_string();
+    println!("cargo:rustc-env=ADV_SECRET={secret}");
+    let mut count = 0usize;
+    for entry in fs::read_dir("migrations").expect("read_dir") {
+        let _ = entry.unwrap();
+        count += 1;
+    }
+    println!("cargo:rustc-env=ADV_MIGS={count}");
+}
+""".lstrip())
+    write("c/src/lib.rs", """
+pub fn adv() -> (&'static str, &'static str, &'static str) {
+    (env!("ADV_OPT"), env!("ADV_SECRET"), env!("ADV_MIGS"))
+}
+""".lstrip())
+    trace(project, "build")
+
+    append("README.md", "\n# adversarial unrelated edit\n")
+    ran = trace(project, "build")
+    assert ran["layers"] == set() and ran["compiled"] == set(), ("adv unrelated README", ran)
+    print("PASS build  adversarial build.rs keeps unrelated README cached", flush=True)
+
+    write("c/opt.txt", "present\n")
+    ran = trace(project, "build")
+    assert "plan" in ran["layers"] and "c" in ran["compiled"], ("adv ENOENT probe created", ran)
+    print("PASS build  adversarial build.rs catches ENOENT optional file creation", flush=True)
+
+    write("c/secret.txt", "v2\n")
+    ran = trace(project, "build")
+    assert "plan" in ran["layers"] and "c" in ran["compiled"], ("adv lying subprocess read", ran)
+    print("PASS build  adversarial build.rs catches undeclared child-process read", flush=True)
+
+    write("c/migrations/002.sql", "-- 002\n")
+    ran = trace(project, "build")
+    assert "plan" in ran["layers"] and "c" in ran["compiled"], ("adv read_dir new entry", ran)
+    print("PASS build  adversarial build.rs catches read_dir directory addition", flush=True)
+
 print("All cache impact checks passed", flush=True)
