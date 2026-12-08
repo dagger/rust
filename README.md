@@ -14,7 +14,7 @@ v1.0.0-beta.31 with a Linux/amd64 engine:
 
 ```sh
 dagger init
-dagger module install --name rust https://github.com/grouville/dagger-rust@fix/v1-beta-readiness
+dagger module install --name rust https://github.com/dagger/rust
 dagger check -l --all --rust
 dagger check --rust
 ```
