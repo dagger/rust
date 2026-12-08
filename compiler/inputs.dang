@@ -22,6 +22,11 @@ type RustUnit {
   """Package directory (CARGO_MANIFEST_DIR)."""
   dir: String!
   """
+  Crate root relative to the package directory (e.g. src/lib.rs, src/main.rs),
+  or empty for external and non-rustc units.
+  """
+  root: String!
+  """
   The files the package consists of, as patterns from its directory, when
   its manifest lists them (package.include) and the unit's crate root is
   one. Empty otherwise: the package is its whole directory.

@@ -105,10 +105,12 @@ type Compiler {
     if (packageDir(u) == "") { "." } else { packageDir(u) }
   }
 
-  # Whether a unit compiles from the files its package's manifest lists. A
-  # package named among its own extras is given whole (settledUnits).
-  let listed(u: RustUnit!, extras: [String!]!): Boolean! {
-    !u.files.isEmpty and !extras.contains(ownPackage(u))
+  # Whether a unit compiles from a narrowed view of its package (either its
+  # manifest's package.include list, or its target's reachable Rust module tree
+  # in a multi-target package). A package named among its own extras is given
+  # whole (settledUnits).
+  let listed(u: RustUnit!, extras: [String!]!, excludedRs: [String!]! = []): Boolean! {
+    (!u.files.isEmpty or !excludedRs.isEmpty) and !extras.contains(ownPackage(u))
   }
 
   # A unit's container with what it reads of the workspace. A test that runs
@@ -123,31 +125,185 @@ type Compiler {
     rootManifest: Directory!,
     lintConfig: Directory = null,
     runs: Boolean! = false,
+    excludedRs: [String!]! = [],
   ): Container! {
     let others = extras.filter { dir => dir != ownPackage(u) }
     let readOnly = !runs
+    let narrow = !runs and listed(u, extras, excludedRs)
     if (u.external) {
       withExtras(from, source, members, others, above(u, inherit, rootManifest, lintConfig), readOnly)
     } else if (packageDir(u) == "") {
       # The root package's directory holds the others': a mount there takes
       # the place of every mount under it, so it goes beneath them. It holds
       # what a unit reads above its package too.
-      withExtras(from, source, members, others, packageSources(source, u, members, !runs and listed(u, extras)), readOnly)
+      withExtras(from, source, members, others, packageSources(source, u, members, narrow, excludedRs), readOnly)
     } else {
       withExtras(from, source, members, others, above(u, inherit, rootManifest, lintConfig), readOnly, true)
-        .withMountedDirectory(u.dir, packageSources(source, u, members, !runs and listed(u, extras)), readOnly: readOnly)
+        .withMountedDirectory(u.dir, packageSources(source, u, members, narrow, excludedRs), readOnly: readOnly)
     }
   }
 
-  # A package's files: its directory, or of it the files its manifest lists.
-  # A project's own list says what the package is made of, as the crate it
-  # publishes is, so a change to any other file leaves its units cached.
-  let packageSources(source: Directory!, u: RustUnit!, members: [String!]!, listed: Boolean!): Directory! {
+  # A package's files: its directory, optionally narrowed to the target's
+  # reachable Rust sources (keeping all non-Rust files intact) and/or the
+  # manifest's package.include list.
+  let packageSources(source: Directory!, u: RustUnit!, members: [String!]!, listed: Boolean!, excludedRs: [String!]! = []): Directory! {
     let dir = packageDir(u)
-    let package = if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+    let raw = if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+    let package = if (listed and !excludedRs.isEmpty) { raw.filter(exclude: excludedRs) } else { raw }
     # Clippy reads its configuration from the package's directory too.
     let kept = if (u.clippy) { u.files + ["clippy.toml", ".clippy.toml"] } else { u.files }
-    if (listed) { package.filter(include: kept) } else { package }
+    if (listed and !u.files.isEmpty) { package.filter(include: kept) } else { package }
+  }
+
+  # Per-target Rust module graph partitioning for multi-target packages (e.g. a
+  # package with both src/lib.rs and src/main.rs or tests/*.rs). Non-Rust files
+  # stay mounted so proc-macros and asset macros never miss; if a macro loads an
+  # unreachable .rs file, settledUnits widens that package automatically.
+  let modBases(file: String!, lines: String!): [String!]! {
+    let segs = file.split("/")
+    let parent = segs.dropLast(1).join("/")
+    let name = segs[segs.length - 1]!
+    let stem = name.trimSuffix(".rs")
+    let bases: [String!]! = if (name == "lib.rs" or name == "main.rs" or name == "mod.rs") {
+      [parent]
+    } else {
+      [parent, normalized([parent, stem]).join("/")]
+    }
+    lines.split("\n").reduce(bases) { acc, line =>
+      let code = line.split("//")[0]!
+      if (!code.contains("mod ") or !code.contains("{")) {
+        acc
+      } else {
+        let parts = code.split("mod ")
+        let first = true
+        let next = acc
+        parts.each { piece =>
+          if (first) {
+            first = false
+          } else if (piece.contains("{")) {
+            let ident = piece.split("{")[0]!.split(" ")[0]!.split("\t")[0]!.trimPrefix("r#")
+            if (ident != "" and !ident.contains(";")) {
+              acc.each { b =>
+                let sub = normalized([b, ident]).join("/")
+                if (!next.contains(sub)) { next += [sub] }
+              }
+            }
+          }
+        }
+        next
+      }
+    }
+  }
+
+  let modEdges(file: String!, lines: String!, allRs: [String!]!): [String!]! {
+    let bases = modBases(file, lines)
+    let found: [String!]! = []
+    lines.split("\n").each { line =>
+      let code = line.split("//")[0]!
+      if (code.contains("mod ")) {
+        let first = true
+        code.split("mod ").each { piece =>
+          if (first) {
+            first = false
+          } else {
+            let ident = piece.split(";")[0]!.split("{")[0]!.split(" ")[0]!.split("\t")[0]!.trimPrefix("r#")
+            if (ident != "") {
+              bases.each { b =>
+                let c1 = normalized([b, ident + ".rs"]).join("/")
+                if (allRs.contains(c1) and !found.contains(c1)) { found += [c1] }
+                let c2 = normalized([b, ident, "mod.rs"]).join("/")
+                if (allRs.contains(c2) and !found.contains(c2)) { found += [c2] }
+              }
+            }
+          }
+        }
+      }
+      if (code.contains("path") or code.contains("include!")) {
+        let inQuote = false
+        code.split("\"").each { piece =>
+          if (inQuote and piece != "" and !piece.contains(" ")) {
+            if (piece.hasSuffix(".rs")) {
+              (bases + [""]).each { b =>
+                let cand = normalized([b] + piece.split("/")).join("/")
+                if (allRs.contains(cand) and !found.contains(cand)) { found += [cand] }
+              }
+            } else if (code.contains("path")) {
+              (bases + [""]).each { b =>
+                let prefix = normalized([b] + piece.split("/")).join("/")
+                if (prefix != "") {
+                  allRs.each { r =>
+                    if (r.hasPrefix(prefix + "/") and !found.contains(r)) { found += [r] }
+                  }
+                }
+              }
+            }
+          }
+          inQuote = !inQuote
+        }
+      }
+    }
+    found
+  }
+
+  let reachableRs(frontier: [String!]!, visited: [String!]!, edges: Map[[String!]!]!): [String!]! {
+    if (frontier.isEmpty) {
+      visited
+    } else {
+      let none: [String!]! = []
+      let next: [String!]! = []
+      frontier.each { f =>
+        (edges.get(f) ?? none).each { dst =>
+          if (!visited.contains(dst) and !next.contains(dst)) { next += [dst] }
+        }
+      }
+      reachableRs(next, visited + next, edges)
+    }
+  }
+
+  let targetExcludedRs(plan: RustPlan!, source: Directory!, members: [String!]!): Map[[String!]!]! {
+    let empty: Map[[String!]!]! = [:]
+    let none: [String!]! = []
+    let rootsByPkg: Map[[String!]!]! = empty
+    plan.units.each { u =>
+      if (!u.external and u.root != "") {
+        let dir = packageDir(u)
+        let cur = rootsByPkg.get(dir) ?? none
+        if (!cur.contains(u.root)) {
+          rootsByPkg = rootsByPkg.with(dir, cur + [u.root])
+        }
+      }
+    }
+    let multiDirs: [String!]! = []
+    plan.units.each { u =>
+      if (!u.external and u.root != "") {
+        let dir = packageDir(u)
+        if ((rootsByPkg.get(dir) ?? none).length > 1 and !multiDirs.contains(dir)) {
+          multiDirs += [dir]
+        }
+      }
+    }
+    multiDirs.reduce(empty) { acc, dir =>
+      let pkg = if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+      let allRs = pkg.glob("**/*.rs")
+      let hits = pkg.search(pattern: "\\bmod\\s+(r#)?[A-Za-z_][A-Za-z0-9_]*|\\bpath\\s*=\\s*\"[^\"]+\"|\\binclude!\\s*\\([^\"]*\"[^\"]+\\.rs\"", globs: ["*.rs"]).{{filePath, matchedLines}}
+      let edges: Map[[String!]!]! = empty
+      hits.each { hit =>
+        let dsts = modEdges(hit.filePath, hit.matchedLines, allRs)
+        if (!dsts.isEmpty) {
+          let prev = edges.get(hit.filePath) ?? none
+          edges = edges.with(hit.filePath, (prev + dsts).uniq)
+        }
+      }
+      (rootsByPkg.get(dir) ?? none).reduce(acc) { out, root =>
+        if (!allRs.contains(root)) {
+          out
+        } else {
+          let keep = reachableRs([root], [root], edges)
+          let drop = allRs.filter { f => !keep.contains(f) }
+          if (drop.isEmpty) { out } else { out.with(dir + "\t" + root, drop) }
+        }
+      }
+    }
   }
 
   # A unit's file name without its extension: what names its marks.
@@ -246,15 +402,20 @@ type Compiler {
     let inherit = inheriting
     let rootManifest = manifests.filter(include: ["Cargo.toml"])
     let lintConfig = if (clippyToolchain != null) { nonRust.filter(include: ["**/clippy.toml", "**/.clippy.toml"]) } else { null }
+    let excludedByTarget = targetExcludedRs(plan, source, members)
     let bases = scheduled.map { u =>
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
-      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig)
+      let drop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(packageDir(u) + "\t" + u.root) ?? noExtras }
+      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, false, drop)
     }
     let runners = targets.map { u =>
       withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true)
     }
     let request = JSON.encode({{
-      jobs: scheduled.map { u => {{unit: u, listed: listed(u, extras.get(packageDir(u)) ?? noExtras)}} },
+      jobs: scheduled.map { u =>
+        let drop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(packageDir(u) + "\t" + u.root) ?? noExtras }
+        {{unit: u, listed: listed(u, extras.get(packageDir(u)) ?? noExtras, drop)}}
+      },
       tests: targets.map { u => testMounts(u) },
       crates: plan.crates,
       prebuilt: plan.prebuilt,

@@ -417,4 +417,14 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
             for difference in extra:
                 print(f"     {difference}", flush=True)
 
+    # Multi-target package isolation: editing a binary target's own module tree
+    # in a package that also has a library target leaves the library cached.
+    write("c/src/bin/tool/main.rs", "mod helper;\nfn main() { helper::run(); }\n")
+    write("c/src/bin/tool/helper.rs", "pub fn run() {}\n")
+    trace(project, "build")
+    append("c/src/bin/tool/helper.rs", "\n// sibling bin edit\n")
+    ran = trace(project, "build")
+    assert ran["layers"] == set() and ran["compiled"] == {"tool"}, ("sibling bin edit", ran)
+    print("PASS build  sibling binary module leaves library cached (c/tool)", flush=True)
+
 print("All cache impact checks passed", flush=True)
