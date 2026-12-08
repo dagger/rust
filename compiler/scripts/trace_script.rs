@@ -262,7 +262,7 @@ mod linux {
         #[cfg(target_arch = "x86_64")]
         match nr {
             2 => record_path(records, pid, AT_FDCWD, a[0], (a[1] & O_DIRECTORY) != 0), // open
-            4 | 6 | 21 | 89 | 59 => record_path(records, pid, AT_FDCWD, a[0], false), // stat, lstat, access, readlink, execve
+            4 | 6 | 21 | 59 | 80 | 89 => record_path(records, pid, AT_FDCWD, a[0], false), // stat, lstat, access, execve, chdir, readlink
             257 => record_path(records, pid, a[0] as i32 as i64, a[1], (a[2] & O_DIRECTORY) != 0), // openat
             262 | 267 | 269 | 322 | 332 | 437 | 439 => {
                 // newfstatat, readlinkat, faccessat, execveat, statx, openat2, faccessat2
@@ -286,7 +286,7 @@ mod linux {
                 // faccessat, readlinkat, newfstatat, execveat, statx, openat2, faccessat2
                 record_path(records, pid, a[0] as i32 as i64, a[1], false);
             }
-            221 => record_path(records, pid, AT_FDCWD, a[0], false), // execve
+            49 | 221 => record_path(records, pid, AT_FDCWD, a[0], false), // chdir, execve
             61 => {
                 // getdents64
                 if let Some(dir) = fd_path(pid, a[0] as i32 as i64) {
