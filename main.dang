@@ -122,22 +122,25 @@ type Rust {
       .withEnvVariable("CARGO_INCREMENTAL", "0")
   }
 
-  # The module's scripts, or those of them that are named, each keyed by its
-  # content: a module revision can change the README without changing any,
-  # and must leave every command that runs one cached.
-  let helpers(names: [String!]! = []): Directory! {
-    let scripts = currentModule.source.directory("compiler/scripts")
-    scripts.entries.filter { name => !name.hasSuffix("/") and (names.isEmpty or names.contains(name)) }.reduce(directory) { files, name =>
-      files.withFile(name, scripts.file(name).sync(keyByContent: true))
+  # A directory of helper files, each keyed by its content: a module revision
+  # can change the README without changing any, and must leave every command
+  # that runs one cached.
+  let helpersIn(path: String!, names: [String!]! = []): Directory! {
+    let dir = currentModule.source.directory(path)
+    dir.entries.filter { name => !name.hasSuffix("/") and (names.isEmpty or names.contains(name)) }.reduce(directory) { files, name =>
+      files.withFile(name, dir.file(name).sync(keyByContent: true))
     }
   }
 
-  # What runs each crate compile step: a small zero-dependency Rust binary
-  # compiled once per toolchain so unit steps pay no python3/perl/sed/grep
-  # startup overhead.
+  let helpers(names: [String!]! = []): Directory! {
+    helpersIn("compiler/scripts", names)
+  }
+
+  # What runs each crate compile, test, build script, and symlink scan: a
+  # stdlib-only Rust binary compiled once per toolchain from compiler/unit/.
   let unitRunner(rust: Container!): File! {
-    exec(rust.withMountedDirectory("/unit", helpers(["unit.rs"])),
-      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/unit", "/unit/unit.rs"]).file("/tmp/unit")
+    exec(rust.withMountedDirectory("/unit", helpersIn("compiler/unit")),
+      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/unit", "/unit/main.rs"]).file("/tmp/unit")
   }
 
   # A toolchain with what the steps of a build run: a compiler, a build
@@ -273,31 +276,25 @@ type Rust {
   # need the sources. A command therefore builds its layers once (planned),
   # and each step takes the layers beneath it as values.
 
-  # What Cargo runs in place of every compiler while it plans, once per unit
-  # and per pass: a program, compiled with the project's own toolchain in a
-  # step that its source alone keys.
-  let recorder(rust: Container!): File! {
-    exec(rust.withMountedDirectory("/recorder", helpers(["record.rs"])),
-      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/record", "/recorder/record.rs"]).file("/tmp/record")
-  }
-
-  let scriptTracer(rust: Container!): File! {
-    exec(rust.withMountedDirectory("/tracer", helpers(["trace_script.rs"])),
-      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/trace-script", "/tracer/trace_script.rs"]).file("/tmp/trace-script")
+  # Unified planning binary (/w/planner): stubbing, dependency fetch, registry
+  # lookup, RUSTC_WRAPPER recorder, build-script ptrace tracer, and plan driver.
+  let plannerBinary(rust: Container!): File! {
+    exec(rust.withMountedDirectory("/planner", helpersIn("compiler/planner")),
+      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/planner", "/planner/main.rs"]).file("/tmp/planner")
   }
 
   # The manifests with a stub at each of the names: all Cargo needs to
   # resolve the workspace.
   let stubbedManifests(manifestFiles: Directory!, rust: Container!, names: [String!]!): Container! {
-    # Every planning step is built on this one: it holds all the scripts.
+    # Every planning step is built on this one: it holds the planner binary
+    # and Python analysis modules.
     let staged = rust
       .withDirectory("/w", helpers)
-      .withFile("/w/record", recorder(rust))
-      .withFile("/w/trace-script", scriptTracer(rust))
+      .withFile("/w/planner", plannerBinary(rust))
       .withWorkdir("/src")
       .withNewFile("/view/stub-names", names.join("\n") + "\n")
       .withDirectory("/src", manifestFiles)
-    exec(staged, ["sh", "/w/stub.sh"])
+    exec(staged, ["/w/planner", "stub"])
   }
 
   # The workspace's packages, from Cargo itself. It reads manifests and file
@@ -325,7 +322,7 @@ type Rust {
       } else {
         preloadCrates(stubbed, archives) rescue stubbed
       }
-      exec(prepared, ["sh", "/w/fetch.sh"] + flags)
+      exec(prepared, ["/w/planner", "fetch"] + flags)
     } else {
       stubbed
     }
@@ -333,7 +330,7 @@ type Rust {
 
   let preloadCrates(stubbed: Container!, crates: [LockedCrate!]!): Container! {
     let sample = crates[0]!
-    let cache = exec(stubbed, ["bash", "/w/registry.sh", sample.name, sample.version]).stdout.trimSuffix("\n")
+    let cache = exec(stubbed, ["/w/planner", "registry-cache", sample.name, sample.version]).stdout.trimSuffix("\n")
     stubbed.withDirectory(cache, replay.archives(JSON.encode(crates) :: String!)).sync
   }
 
@@ -413,13 +410,13 @@ type Rust {
     rounds: Int! = 6,
   ): {{pass: Container!, named: [String!]!}}! {
     if (named.isEmpty or rounds == 0) {
-      {{pass: exec(again.withMountedDirectory("/view/files", source, readOnly: true), ["bash", "/w/plan.sh", kind, "full"] + cargoCommand(kind, packages)), named: [] :: [String!]!}}
+      {{pass: exec(again.withMountedDirectory("/view/files", source, readOnly: true), ["/w/planner", "plan", kind, "full"] + cargoCommand(kind, packages)), named: [] :: [String!]!}}
     } else {
       let pass = exec(
         again
           .withMountedDirectory("/view/files", planFiles(source, manifestFiles, crates, named), readOnly: true)
           .withMountedFile("/view/named", namedFile(named), readOnly: true),
-        ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages),
+        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages),
       )
       if (pass.directory("/rec/actions").exists("needs-source")) {
         let more = lackedSources(pass).filter { glob => !named.contains(glob) }
@@ -457,7 +454,7 @@ type Rust {
     # what the dependencies' build scripts answered, which Cargo starts the
     # same way under each, and the workspace's own build scripts.
     let build = if (kind == "build") { null } else { planning(source, manifestFiles, rust, fetched, crates, "build", packages, sources) }
-    let command = ["bash", "/w/plan.sh", kind, "wave"] + cargoCommand(kind, packages)
+    let command = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages)
     let waves = if (build == null) {
       replay.waves(toolchain: rust, planner: planner, command: command)
     } else {
@@ -475,7 +472,7 @@ type Rust {
         base
           .withMountedDirectory("/view/files", files, readOnly: true)
           .withMountedFile("/view/named", namedFile([]), readOnly: true),
-        ["bash", "/w/plan.sh", kind, "partial"] + cargoCommand(kind, packages),
+        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages),
       )
       if (partial.directory("/rec/actions").exists("needs-source")) {
         # A command's own first pass compiled the build scripts' dependencies

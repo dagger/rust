@@ -32,7 +32,7 @@ const OWN_PREFIXES: &[&str] = &["OTEL_", "DAGGER_", "_DAGGER_"];
 /// What rustup and Clippy's launcher add to the environment (plan.py).
 const LAUNCHER: &[&str] = &["CLIPPY_ARGS", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN_SOURCE", "RUST_RECURSION_COUNT"];
 
-fn main() {
+pub fn entry() {
     let mut args: Vec<OsString> = env::args_os().collect();
     let name = Path::new(&args.remove(0)).file_name().map(|n| n.to_owned()).unwrap_or_default();
     match name.to_str() {
@@ -117,7 +117,7 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
         if status.as_ref().is_ok_and(|status| status.success()) {
             // Wrap compiled workspace build scripts with the filesystem tracer
             // so narrow planning passes learn every workspace path they inspect.
-            if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/trace-script").is_file() {
+            if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/planner").is_file() {
                 let mut extra = Vec::new();
                 let mut prev: &[u8] = b"";
                 for arg in &args {
@@ -134,7 +134,7 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
                 let _ = fs::remove_file(&real_bin);
                 if bin.is_file() && fs::rename(&bin, &real_bin).is_ok() {
                     let wrapper = join(&[
-                        b"#!/bin/sh\nexec /w/trace-script ",
+                        b"#!/bin/sh\nexec /w/planner trace ",
                         &quoted(real_bin.as_os_str().as_bytes()),
                         b" \"$@\"\n",
                     ]);

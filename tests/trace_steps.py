@@ -29,8 +29,11 @@ def trace_steps(log, *, require_steps=True):
         plain = re.sub(r'[\[\]",┆]', " ", joined)
         named = re.search(r"/w/(plan|unit|run|script-run)\.sh\s+(\S+)?", plain)
         if not named:
+            plan_cmd = re.search(r"/w/planner\s+plan\s+(\S+)?", plain)
             unit_cmd = re.search(r"/w/unit\s+(compile|meta|run|script-run)\s+(\S+)?", plain)
-            if unit_cmd:
+            if plan_cmd:
+                named = ("plan", plan_cmd.group(1))
+            elif unit_cmd:
                 sub, arg = unit_cmd.groups()
                 script_name = "unit" if sub in ("compile", "meta") else sub
                 named = (script_name, arg)
@@ -48,7 +51,7 @@ def trace_steps(log, *, require_steps=True):
             # The passes over stubs, which see the manifests alone, are the
             # dependency layer; the plan layer is the passes that see the
             # workspace.
-            if script == "plan" and re.search(r"/w/plan\.sh\s+\S+\s+wave\b", plain):
+            if script == "plan" and re.search(r"/w/(?:plan\.sh|planner\s+plan)\s+\S+\s+wave\b", plain):
                 script = "deps"
             step[span] = (script, first, unit)
     # A trace without a single step of the module's would make every

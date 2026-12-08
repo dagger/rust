@@ -20,14 +20,13 @@ use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{exit, Command};
 
-fn main() {
-    let mut args: Vec<OsString> = env::args_os().collect();
-    if args.len() < 2 {
-        eprintln!("usage: trace-script <program> [args...]");
+pub fn run(raw: &[OsString]) -> ! {
+    if raw.is_empty() {
+        eprintln!("usage: planner trace <program> [args...]");
         exit(2);
     }
-    args.remove(0);
-    let program = args.remove(0);
+    let program = raw[0].clone();
+    let args: Vec<OsString> = raw[1..].to_vec();
 
     let out_path = match env::var_os("TRACE_SCRIPTS_OUT") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
