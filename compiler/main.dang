@@ -563,7 +563,9 @@ type Compiler {
     tests: Boolean! = false,
   ): {{plan: RustPlan!, result: {{build: ReplayBuild!, scheduled: [RustUnit!]!, detached: ReplayDetached, extras: Map[[String!]!]!}}!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
-    let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["bash", "/w/links.sh"]).stdout
+    # Scan non-Rust symlinks upfront so fixtures/configs stay cached across .rs edits;
+    # any broken .rs symlink is caught and settled by unit.rs (tolerate=1).
+    let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["/w/unit", "links"]).stdout
     let none: [RustUnit!]! = []
     let targets = if (tests) { testUnits(plan, only) } else { none }
     let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only, targets)
@@ -614,7 +616,7 @@ type Compiler {
         ([u.out] + (u.runtime + u.helpers).map { input => input.output }).uniq
       }
       targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id),
-        command: ["bash", "/w/run.sh", u.package, "/rec/" + unitID(u) + ".sh", u.runtimeTmp] + reads)]
+        command: ["/w/unit", "run", u.package, "/rec/" + unitID(u) + ".sh", u.runtimeTmp] + reads)]
       at += 1
     }
     PreparedTests(targets: targets, source: source)

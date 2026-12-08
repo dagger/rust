@@ -81,8 +81,8 @@ Linux (amd64 or arm64). Your build dependencies must be available inside that im
 | Arbitrary reads outside a package, such as fixtures in a sibling package or build scripts that omit inputs from their `rerun-if-changed` rules | Set `perCrate = false` to give Cargo the whole workspace for the action. |
 
 Ignored files stay outside the build, except for `Cargo.lock`. With
-`--progress=plain -vvv`, a per-crate test run shows `/w/unit.sh` and
-`/w/run.sh` in its trace. The fallback runs one `cargo test` for the selected
+`--progress=plain -vvv`, a per-crate test run shows `/w/unit compile` and
+`/w/unit run` in its trace. The fallback runs one `cargo test` for the selected
 packages, so Cargo resolves their features together. If that command fails,
 the selected checks show the shared Cargo diagnostic.
 

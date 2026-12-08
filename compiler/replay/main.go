@@ -616,7 +616,7 @@ func runScripts(
 			}
 			step := ctr.
 				WithMountedFile(s.Program.Path, program, core.ContainerWithMountedFileOpts{ReadOnly: true}).
-				WithExec([]string{"bash", "/w/script-run.sh", "/rec/" + s.Name + ".sh", s.Out, s.Dir}, bare)
+				WithExec([]string{"/w/unit", "script-run", "/rec/" + s.Name + ".sh", s.Out, s.Dir}, bare)
 			status, err := step.File("/res/status").Contents(ctx)
 			if err != nil {
 				fail(execFailure(err))
@@ -1087,7 +1087,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				strings.Contains(u.Command, "--json=")
 
 			if pipeline {
-				metaRan := ctr.WithExec(append([]string{"bash", "/w/unit-meta.sh", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+				metaRan := ctr.WithExec(append([]string{"/w/unit", "meta", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
 				if !first[u.Out] {
 					slots.acquire(heights[u.Out] + 1000)
 				}
@@ -1125,7 +1125,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 					defer close(r.linkDone)
 					slots.acquire(heights[u.Out])
 					defer slots.release()
-					ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+					ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
 					status := ran.File("/res/" + id + ".status")
 					if _, err := status.Contents(ctx); err != nil {
 						r.linkErr = execFailure(err)
@@ -1143,7 +1143,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				return
 			}
 
-			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+			ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
 
 			if !first[u.Out] {
 				slots.acquire(heights[u.Out])

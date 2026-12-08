@@ -28,13 +28,21 @@ def trace_steps(log, *, require_steps=True):
             continue
         plain = re.sub(r'[\[\]",┆]', " ", joined)
         named = re.search(r"/w/(plan|unit|run|script-run)\.sh\s+(\S+)?", plain)
+        if not named:
+            unit_cmd = re.search(r"/w/unit\s+(compile|meta|run|script-run)\s+(\S+)?", plain)
+            if unit_cmd:
+                sub, arg = unit_cmd.groups()
+                script_name = "unit" if sub in ("compile", "meta") else sub
+                named = (script_name, arg)
+        else:
+            named = named.groups()
         # The dependency layer is Cargo itself, run over the stubs.
         if not named and "withExec" in joined and re.search(r"\bcargo\s+(build|check|test|clippy)\b", plain) and "/w/" not in plain:
             step[span] = ("deps", None, None)
         if "withExec" in joined and re.search(r"\bcargo\s+fmt\b", plain):
             step[span] = ("fmt", None, None)
         if named and "withExec" in joined:
-            script, first = named.groups()
+            script, first = named
             found = re.search(r"/rec/(\S+?)\.sh", plain)
             unit = found.group(1) if found else None
             # The passes over stubs, which see the manifests alone, are the

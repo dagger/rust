@@ -1,14 +1,13 @@
-//! Replay one recorded compiler command against the mounted sources.
-//!   unit [--meta] <script> <out> <tolerate-outside> <listed> <package-dir> <state> <dependency-outputs...>
+//! Runtime helper binary for compiled crate units, tests, build scripts, and
+//! workspace symlink discovery:
+//!   unit compile    <script> <out> <tolerate> <listed> <own> <state> [deps...]
+//!   unit meta       <script> <out> <tolerate> <listed> <own> <state> [deps...]
+//!   unit run        <package> <script> <cargo-tmpdir> [deps...]
+//!   unit script-run <script> <out> <package-dir>
+//!   unit links
 //!
-//! With `--meta`, runs the exact recorded rustc command and terminates the
-//! process group the instant rustc emits the JSON metadata artifact (.rmeta),
-//! skipping LLVM codegen so downstream libraries can unblock immediately while
-//! the full link action runs in parallel (producing a bit-for-bit identical
-//! SVH and .rmeta on stable rustc).
-//!
-//! Compiled once per toolchain beside record.rs so each crate compile pays no
-//! python3/perl/sed/grep startup overhead.
+//! Compiled once per toolchain with zero third-party crates so crate steps
+//! mount a single binary (/w/unit) with no bash/python3/perl/sed/grep shims.
 
 use std::collections::BTreeSet;
 use std::env;
@@ -26,13 +25,19 @@ extern "C" {
 
 fn main() {
     let raw_args: Vec<String> = env::args().collect();
-    let (meta_only, args) = if raw_args.get(1).map(|s| s.as_str()) == Some("--meta") {
-        (true, &raw_args[2..])
-    } else {
-        (false, &raw_args[1..])
-    };
+    match raw_args.get(1).map(|s| s.as_str()) {
+        Some("compile") => cmd_compile(false, &raw_args[2..]),
+        Some("meta") | Some("--meta") => cmd_compile(true, &raw_args[2..]),
+        Some("run") => cmd_run(&raw_args[2..]),
+        Some("script-run") => cmd_script_run(&raw_args[2..]),
+        Some("links") => cmd_links(),
+        _ => cmd_compile(false, &raw_args[1..]),
+    }
+}
+
+fn cmd_compile(meta_only: bool, args: &[String]) {
     if args.len() < 6 {
-        eprintln!("usage: unit [--meta] <script> <out> <tolerate> <listed> <own> <state> [deps...]");
+        eprintln!("usage: unit compile|meta <script> <out> <tolerate> <listed> <own> <state> [deps...]");
         exit(2);
     }
     let script = &args[0];
@@ -431,4 +436,201 @@ fn extract_json_rendered(line: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Replay a test invocation recorded by Cargo's runner or rustdoc.
+///   unit run <package> <script> <cargo-tmpdir> [dependency-outputs...]
+fn cmd_run(args: &[String]) {
+    if args.len() < 3 {
+        eprintln!("usage: unit run <package> <script> <cargo-tmpdir> [deps...]");
+        exit(2);
+    }
+    let script = &args[1];
+    let temporary = &args[2];
+    let deps = &args[3..];
+    fs::create_dir_all("/res").expect("mkdir /res");
+    let file_name = Path::new(script)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("test");
+    let id = file_name.strip_suffix(".sh").unwrap_or(file_name);
+    let outcome = format!("/res/{id}.test");
+
+    if deps.iter().any(|dep| Path::new(dep).join(".outside").exists()) {
+        fs::write(&outcome, b"").expect("write outcome");
+        exit(0);
+    }
+    if Path::new("/view/inputs.tar").is_file() {
+        let st = Command::new("tar")
+            .args(["-xf", "/view/inputs.tar", "-C", "/"])
+            .status()
+            .expect("tar");
+        if !st.success() {
+            exit(1);
+        }
+    }
+    if !temporary.is_empty() {
+        fs::create_dir_all(temporary).expect("mkdir cargo-tmpdir");
+    }
+    let code = Command::new("bash")
+        .arg(script)
+        .status()
+        .map(|s| s.code().unwrap_or(1))
+        .unwrap_or(1);
+    if code == 0 {
+        fs::write(&outcome, b"").expect("write outcome");
+    } else {
+        fs::write(&outcome, format!("{code}\n")).expect("write outcome");
+    }
+    exit(code);
+}
+
+/// Run a third-party build script in its own step and archive OUT_DIR.
+///   unit script-run <recorded command> <OUT_DIR> <package directory>
+fn cmd_script_run(args: &[String]) {
+    if args.len() < 3 {
+        eprintln!("usage: unit script-run <script> <out> <package-dir>");
+        exit(2);
+    }
+    let script = &args[0];
+    let out = &args[1];
+    let directory = &args[2];
+    fs::create_dir_all("/res").expect("mkdir /res");
+    fs::create_dir_all(out).expect("mkdir out");
+    if Path::new("/view/inputs.tar").is_file() {
+        let st = Command::new("tar")
+            .args(["-xf", "/view/inputs.tar", "-C", "/"])
+            .status()
+            .expect("tar");
+        if !st.success() {
+            exit(1);
+        }
+    }
+    let jobs = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .to_string();
+    let output = Command::new("bash")
+        .arg(script)
+        .env("NUM_JOBS", &jobs)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .output()
+        .expect("run build script");
+    fs::write("/res/stdout", &output.stdout).expect("write stdout");
+
+    let mut status_str = output.status.code().unwrap_or(1).to_string();
+    if status_str == "0" {
+        let base = Path::new(directory);
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let watched = line
+                .strip_prefix("cargo::rerun-if-changed=")
+                .or_else(|| line.strip_prefix("cargo:rerun-if-changed="));
+            if let Some(w) = watched {
+                let resolved = realpath_m(base, Path::new(w));
+                if resolved == Path::new("/src") || resolved.starts_with("/src") {
+                    status_str = "workspace".to_string();
+                    break;
+                }
+            }
+        }
+    }
+    if status_str == "0" {
+        let rel_out = out.trim_start_matches('/');
+        let st = Command::new("tar")
+            .args([
+                "--sort=name",
+                "--mtime=@0",
+                "--owner=0",
+                "--group=0",
+                "--numeric-owner",
+                "-cf",
+                "/res/out.tar",
+                "-C",
+                "/",
+                rel_out,
+            ])
+            .status()
+            .expect("tar out");
+        if !st.success() {
+            exit(1);
+        }
+    }
+    fs::write("/res/status", format!("{status_str}\n")).expect("write status");
+}
+
+/// Report workspace symlinks under /src that point inside /src.
+fn cmd_links() {
+    let root = Path::new("/src");
+    let mut results: BTreeSet<String> = BTreeSet::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+            let ft = meta.file_type();
+            if ft.is_symlink() {
+                let linked = realpath_m(root, &p);
+                if let (Ok(rel), Ok(target)) = (p.strip_prefix(root), linked.strip_prefix(root)) {
+                    if let (Some(r), Some(t)) = (rel.to_str(), target.to_str()) {
+                        results.insert(format!("{r}\t{t}"));
+                    }
+                }
+            } else if ft.is_dir() {
+                stack.push(p);
+            }
+        }
+    }
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    for line in results {
+        let _ = writeln!(out, "{line}");
+    }
+}
+
+/// Resolve a path like `realpath -m`: follow existing symlink prefixes and
+/// lexically normalize any missing suffix.
+fn realpath_m(base: &Path, path: &Path) -> PathBuf {
+    let mut cur = lexical_abs(base, path);
+    for _ in 0..40 {
+        if let Ok(canon) = fs::canonicalize(&cur) {
+            return canon;
+        }
+        // Walk up until we find the deepest existing ancestor or symlink.
+        let mut suffix: Vec<std::ffi::OsString> = Vec::new();
+        let mut probe = cur.clone();
+        let mut expanded = false;
+        while let Some(name) = probe.file_name().map(|n| n.to_os_string()) {
+            if let Ok(meta) = fs::symlink_metadata(&probe) {
+                if meta.file_type().is_symlink() {
+                    if let Ok(target) = fs::read_link(&probe) {
+                        let parent = probe.parent().unwrap_or(Path::new("/"));
+                        let mut next = lexical_abs(parent, &target);
+                        for part in suffix.into_iter().rev() {
+                            next.push(part);
+                        }
+                        cur = lexical_abs(Path::new("/"), &next);
+                        expanded = true;
+                        break;
+                    }
+                } else if let Ok(canon) = fs::canonicalize(&probe) {
+                    let mut next = canon;
+                    for part in suffix.into_iter().rev() {
+                        next.push(part);
+                    }
+                    return lexical_abs(Path::new("/"), &next);
+                }
+            }
+            suffix.push(name);
+            if !probe.pop() {
+                break;
+            }
+        }
+        if !expanded {
+            return cur;
+        }
+    }
+    cur
 }
