@@ -13,7 +13,7 @@ let rendezvous(job: String!): String! {
   "python3 -c \"from urllib.request import urlopen; urlopen('http://gate:8080/" + job + "', timeout=35)\"\n"
 }
 
-let verifyCompilerDispatch(scripts: Directory!): Void {
+let verifyCompilerDispatch(unitSrc: Directory!): Void {
   # The slow producer cannot finish until the independent branch runs.
   # That branch needs a different producer, so waiting for a whole depth
   # to finish would deadlock. The timeout only bounds a failed check.
@@ -42,14 +42,13 @@ ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 '''
   let rustImage = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
   let unitBin = container.from(rustImage)
-    .withMountedDirectory("/unit", scripts)
-    .withExec(["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/unit", "/unit/unit.rs"], disableDaggerInDagger: true, noInit: true)
+    .withMountedDirectory("/unit", unitSrc)
+    .withExec(["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/unit", "/unit/main.rs"], disableDaggerInDagger: true, noInit: true)
     .file("/tmp/unit")
   let image = container.from("python:3.13-slim-bookworm")
   let gate = image.withNewFile("/gate.py", server).withExposedPort(8080)
     .asService(args: ["python3", "/gate.py"])
-  let toolchain = image.withMountedDirectory("/w", scripts)
-    .withFile("/w/unit", unitBin)
+  let toolchain = image.withFile("/w/unit", unitBin)
     .withServiceBinding("gate", gate)
     .withEnvVariable("DISPATCH_FIXTURE", UUID.v4)
   let slow = "set -eu\n" + rendezvous("slow") + "echo slow > /t/slow/output\n"

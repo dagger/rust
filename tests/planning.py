@@ -155,10 +155,10 @@ class CacheTrace(unittest.TestCase):
     def test_a_plan_printed_as_a_compiler_argument_has_not_run(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "trace"
-            path.write_text('''1 : withExec bash /w/plan.sh build partial build --workspace
+            path.write_text('''1 : withExec /w/planner plan build partial build --workspace
 1 : Container.withExec CACHED [0.0s]
 2 : compiler(
-2 :   built: withExec bash /w/plan.sh build partial build --workspace
+2 :   built: withExec /w/planner plan build partial build --workspace
 2 : compiler DONE [0.0s]
 3 : withExec /w/unit compile /rec/library.sh
 3 : Container.withExec DONE [0.1s]

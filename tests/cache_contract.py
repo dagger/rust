@@ -516,7 +516,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="rust-contract-mutations-") as scratch:
             root = Path(scratch)
             no_env = root / "no-primary"
-            broken_module(module, no_env, "compiler/scripts/record.rs", '"CARGO_MAKEFLAGS", "MAKEFLAGS",',
+            broken_module(module, no_env, "compiler/planner/record.rs", '"CARGO_MAKEFLAGS", "MAKEFLAGS",',
                           '"CARGO_PRIMARY_PACKAGE", "CARGO_MAKEFLAGS", "MAKEFLAGS",')
             verify_fault(args, args.output / "missing-primary", "missing-primary", no_env,
                          "Dagger missed the Cargo assertion")

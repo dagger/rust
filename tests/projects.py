@@ -50,7 +50,9 @@ def executed(log):
                 result["fmt"].add("workspace")
             else:
                 result["cargo"].add(parts[1])
-        elif parts[1] == "/w/plan.sh":
+        elif parts[0] == "/w/planner" and len(parts) >= 4 and parts[1] == "plan":
+            result["plans"].add(f"{parts[2]} {parts[3]}")
+        elif len(parts) >= 5 and parts[1] == "/w/plan.sh":
             result["plans"].add(f"{parts[2]} {parts[4]}")
         elif parts[0] == "/w/unit" and len(parts) >= 3 and parts[1] == "run":
             result["test"].add(parts[2])
