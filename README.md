@@ -10,7 +10,7 @@ test result. Other Cargo layouts run as a whole command in the engine.
 ## Try it
 
 From the directory with your workspace’s `Cargo.toml`, using Dagger
-v1.0.0-beta.31 with a Linux/amd64 engine:
+v1.0.0-beta.31 with a Linux (amd64 or arm64) engine:
 
 ```sh
 dagger init

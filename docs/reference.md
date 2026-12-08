@@ -72,7 +72,7 @@ edit and they can reuse the same compiler results.
 
 Put `Cargo.toml` at Dagger’s workspace root. In a monorepo, use the Cargo
 subtree as the workspace. The default engine image runs Debian bookworm on
-Linux/amd64. Your build dependencies must be available inside that image.
+Linux (amd64 or arm64). Your build dependencies must be available inside that image.
 
 | What Cargo needs | What Dagger does |
 |---|---|
