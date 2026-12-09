@@ -1,7 +1,10 @@
 let recordedUnit(name: String!, command: String!, prerequisite: String! = ""): String! {
   let deps = if (prerequisite == "") { [] } else { ["/t/" + prerequisite] }
+  let spec = JSON.encode({{
+    kind: "rustc", cwd: "/src", env: {{}}, argv: ["sh", "-ceu", command],
+  }}) :: String!
   JSON.encode({{
-    name: name, package: name, script: "/rec/" + name + ".sh", command: command, dir: "/src", root: "", files: [],
+    name: name, package: name, script: "/rec/" + name + ".json", command: spec, dir: "/src", root: "", files: [],
     out: "/t/" + name, kind: "lib", deps: deps,
     inputs: deps.map { dep => {{output: dep, path: dep + "/output", name: "output"}} },
     helpers: [], sources: [], prebuilt: [], view: "", runner: "", executable: "", runtime: [],

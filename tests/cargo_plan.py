@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
 import sys
 
@@ -51,9 +50,8 @@ def plan_inputs(directory):
     outputs = {}
     commands = []
     for unit in json.loads((directory / "plan.json").read_text())["units"]:
-        lines = (directory / Path(unit["script"]).name).read_text().splitlines()
-        environment = dict(shlex.split(line)[1].split("=", 1) for line in lines if line.startswith("export "))
-        command = invocation(shlex.split(lines[-1])[4:], environment, unit["kind"] == "doctest")
+        spec = json.loads((directory / Path(unit["script"]).name).read_text())
+        command = invocation(spec["argv"][1:], spec["env"], unit["kind"] == "doctest")
         if command is None:
             raise ValueError(f"Incomplete planned command: {unit['script']}")
         if unit["out"]:

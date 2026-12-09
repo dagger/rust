@@ -100,7 +100,9 @@ type unit struct {
 
 // name is what a unit's files are called: its recorded command's.
 func (u unit) name() string {
-	return strings.TrimSuffix(path.Base(u.Script), ".sh")
+	base := path.Base(u.Script)
+	base = strings.TrimSuffix(base, ".json")
+	return strings.TrimSuffix(base, ".sh")
 }
 
 // crate is a crates.io package source, as Cargo.lock pins it.
@@ -587,7 +589,7 @@ func runScripts(
 		go func() {
 			defer wg.Done()
 			fail := func(err error) { errs[i] = fmt.Errorf("build script %s: %w", s.Name, err) }
-			ctr := toolchain.WithNewFile("/rec/"+s.Name+".sh", s.Command)
+			ctr := toolchain.WithNewFile("/rec/"+s.Name+".json", s.Command)
 			if s.View != "" {
 				view, err := pass.Directory(path.Dir(s.View)).File(path.Base(s.View)).Sync(ctx, byContent)
 				if err != nil {
@@ -616,7 +618,7 @@ func runScripts(
 			}
 			step := ctr.
 				WithMountedFile(s.Program.Path, program, core.ContainerWithMountedFileOpts{ReadOnly: true}).
-				WithExec([]string{"/w/unit", "script-run", "/rec/" + s.Name + ".sh", s.Out, s.Dir}, bare)
+				WithExec([]string{"/w/unit", "script-run", "/rec/" + s.Name + ".json", s.Out, s.Dir}, bare)
 			status, err := step.File("/res/status").Contents(ctx)
 			if err != nil {
 				fail(execFailure(err))
@@ -943,7 +945,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			}()
 			defer close(r.done)
 			id := u.name()
-			dest := "/rec/" + id + ".sh"
+			dest := "/rec/" + id + ".json"
 
 			// The generated inputs depend only on the plan: they are read
 			// while the unit's dependencies build.

@@ -46,7 +46,7 @@ def trace_steps(log, *, require_steps=True):
             step[span] = ("fmt", None, None)
         if named and "withExec" in joined:
             script, first = named
-            found = re.search(r"/rec/(\S+?)\.sh", plain)
+            found = re.search(r"/rec/(\S+?)\.(?:json|sh)", plain)
             unit = found.group(1) if found else None
             # The passes over stubs, which see the manifests alone, are the
             # dependency layer; the plan layer is the passes that see the

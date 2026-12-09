@@ -9,6 +9,8 @@
 //! Compiled once per toolchain with zero third-party crates so crate steps
 //! mount a single binary (/w/unit) with no bash/python3/perl/sed/grep shims.
 
+mod json;
+
 use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -52,7 +54,10 @@ fn cmd_compile(meta_only: bool, args: &[String]) {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("unit");
-    let id = file_name.strip_suffix(".sh").unwrap_or(file_name);
+    let id = file_name
+        .strip_suffix(".json")
+        .or_else(|| file_name.strip_suffix(".sh"))
+        .unwrap_or(file_name);
     let status_path = format!("/res/{id}.status");
 
     fs::create_dir_all("/res").expect("mkdir /res");
@@ -92,8 +97,14 @@ fn cmd_compile(meta_only: bool, args: &[String]) {
         }
     }
 
-    let mut cmd = Command::new("bash");
-    cmd.arg(script);
+    let spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
+        eprintln!("unit compile: {e}");
+        exit(1);
+    });
+    let mut cmd = Command::new(&spec.argv[0]);
+    cmd.args(&spec.argv[1..])
+        .current_dir(&spec.cwd)
+        .envs(&spec.env);
     if !meta_only && state != "-" {
         cmd.arg("-C").arg(format!("incremental={state}"));
     }
@@ -453,7 +464,10 @@ fn cmd_run(args: &[String]) {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("test");
-    let id = file_name.strip_suffix(".sh").unwrap_or(file_name);
+    let id = file_name
+        .strip_suffix(".json")
+        .or_else(|| file_name.strip_suffix(".sh"))
+        .unwrap_or(file_name);
     let outcome = format!("/res/{id}.test");
 
     if deps.iter().any(|dep| Path::new(dep).join(".outside").exists()) {
@@ -472,8 +486,14 @@ fn cmd_run(args: &[String]) {
     if !temporary.is_empty() {
         fs::create_dir_all(temporary).expect("mkdir cargo-tmpdir");
     }
-    let code = Command::new("bash")
-        .arg(script)
+    let spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
+        eprintln!("unit run: {e}");
+        exit(1);
+    });
+    let code = Command::new(&spec.argv[0])
+        .args(&spec.argv[1..])
+        .current_dir(&spec.cwd)
+        .envs(&spec.env)
         .status()
         .map(|s| s.code().unwrap_or(1))
         .unwrap_or(1);
@@ -510,8 +530,14 @@ fn cmd_script_run(args: &[String]) {
         .map(|n| n.get())
         .unwrap_or(1)
         .to_string();
-    let output = Command::new("bash")
-        .arg(script)
+    let spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
+        eprintln!("unit script-run: {e}");
+        exit(1);
+    });
+    let output = Command::new(&spec.argv[0])
+        .args(&spec.argv[1..])
+        .current_dir(&spec.cwd)
+        .envs(&spec.env)
         .env("NUM_JOBS", &jobs)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())

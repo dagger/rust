@@ -357,8 +357,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         # A revision of a script Cargo plans with plans again. The steps of
         # the build hold only the scripts they run: every compiler, build
         # script and test result is kept.
-        with (local_module / "compiler/scripts/plan.py").open("a") as script:
-            script.write("\n# A revision of the planner.\n")
+        with (local_module / "compiler/planner/plan.rs").open("a") as script:
+            script.write("\n// A revision of the planner.\n")
         ran = trace(project, "test")
         assert ran["layers"] == {"deps", "plan"}, ran
         assert not (ran["compiled"] or ran["tested"] or "registry:num-traits" in ran["plan_ran"]), ran
