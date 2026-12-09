@@ -1,15 +1,29 @@
-//! Unified planning helper binary (/w/planner):
+//! Unified pure-Rust planning helper binary (/w/planner):
 //!   planner plan <kind> <wave|partial|full> <cargo args...>
 //!   planner stub [names-file]
 //!   planner fetch [cargo fetch args...]
+//!   planner registry
 //!   planner registry-cache <name> <version>
+//!   planner script-cache <index|restore> <records> <cache>
 //!   planner trace <program> [args...]
 //!
 //! When invoked through a symlink named `record`, `record-script`,
-//! `record-runner`, or `record-rustdoc`, dispatches directly to `record::run`.
+//! `record-runner`, or `record-rustdoc`, dispatches directly to `record::entry`.
 
+mod json;
+mod package_files;
+mod plan;
+mod plan_inputs;
 mod record;
+mod registry;
+mod script_cache;
+mod sha256;
+mod tar;
+mod toml;
 mod trace;
+
+#[cfg(test)]
+mod tests;
 
 use std::env;
 use std::ffi::OsString;
@@ -18,6 +32,8 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
 use std::time::Instant;
+
+use plan::PlanEnv;
 
 fn main() {
     let args: Vec<OsString> = env::args_os().collect();
@@ -33,10 +49,17 @@ fn main() {
         Some("plan") => cmd_plan(&args[2..]),
         Some("stub") => cmd_stub(args.get(2).map(PathBuf::from)),
         Some("fetch") => cmd_fetch(&args[2..]),
+        Some("registry") => registry::print_locked_crates_json(),
         Some("registry-cache") => cmd_registry_cache(&args[2..]),
+        Some("script-cache") => {
+            if let Err(err) = script_cache::run_cli(&args[2..]) {
+                eprintln!("planner script-cache: {err}");
+                exit(1);
+            }
+        }
         Some("trace") => trace::run(&args[2..]),
         _ => {
-            eprintln!("usage: planner <plan|stub|fetch|registry-cache|trace> [args...]");
+            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-cache|trace> [args...]");
             exit(2);
         }
     }
@@ -82,9 +105,10 @@ fn cmd_fetch(args: &[OsString]) {
     if !ok {
         exit(0);
     }
-    let _ = Command::new("python3")
-        .args(["-B", "/w/plan.py", "survey", "/boot"])
-        .status();
+    let env_cfg = PlanEnv::default();
+    if let Err(err) = plan::survey(&env_cfg) {
+        eprintln!("Cargo replay: {err}");
+    }
 }
 
 /// Discover Cargo's crates.io archive cache directory for an exact crate version.
@@ -137,17 +161,6 @@ fn touch(path: &str) {
     let _ = fs::OpenOptions::new().create(true).append(true).open(path);
 }
 
-fn run_plan_py(action: &str, coverage: &str) -> i32 {
-    let start = Instant::now();
-    let code = Command::new("python3")
-        .args(["-B", "/w/plan.py", action, "/rec/actions", coverage, "/tmp/pass-start"])
-        .status()
-        .map(|s| s.code().unwrap_or(1))
-        .unwrap_or(1);
-    eprintln!("rust planner {action}: {:.3} s", start.elapsed().as_secs_f64());
-    code
-}
-
 fn ensure_symlink(target: &str, link: &str) {
     let _ = fs::remove_file(link);
     symlink(target, link).expect("symlink recorder");
@@ -164,24 +177,23 @@ fn cmd_plan(args: &[OsString]) {
     let mut cargo_args: Vec<OsString> = args[2..].to_vec();
 
     let rec = "/rec/actions";
+    let rec_path = Path::new(rec);
+    let stamp = Path::new("/tmp/pass-start");
+    let env_cfg = PlanEnv::default();
+
     env::set_var("REC", rec);
-    fs::create_dir_all(rec).expect("mkdir REC");
+    fs::create_dir_all(rec_path).expect("mkdir REC");
     fs::create_dir_all("/t").expect("mkdir /t");
-    fs::write("/tmp/pass-start", b"").expect("touch pass-start");
+    fs::write(stamp, b"").expect("touch pass-start");
 
-    let has_py = Command::new("python3")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !has_py {
-        write_unsupported();
-    }
-
-    if coverage == "wave" && run_plan_py("begin", &coverage) != 0 {
-        write_unsupported();
+    if coverage == "wave" {
+        let start = Instant::now();
+        let res = plan::begin(rec_path, &env_cfg);
+        eprintln!("rust planner begin: {:.3} s", start.elapsed().as_secs_f64());
+        if let Err(err) = res {
+            eprintln!("Cargo replay: {err}");
+            write_unsupported();
+        }
     }
 
     ensure_symlink("/w/planner", "/tmp/record");
@@ -190,7 +202,6 @@ fn cmd_plan(args: &[OsString]) {
         ensure_symlink("/w/planner", "/tmp/record-runner");
         ensure_symlink("/w/planner", "/tmp/record-rustdoc");
         env::set_var("RUSTDOC", "/tmp/record-rustdoc");
-        // Drop leading `test --no-fail-fast` to append target runner cleanly, matching plan.sh.
         let rest = if cargo_args.len() >= 2 { &cargo_args[2..] } else { &[] };
         let mut rebuilt = vec![OsString::from("test"), OsString::from("--no-fail-fast")];
         rebuilt.extend_from_slice(rest);
@@ -217,7 +228,11 @@ fn cmd_plan(args: &[OsString]) {
         if !run_cargo(&cargo_args) {
             write_unsupported();
         }
-        if run_plan_py("wave", &coverage) != 0 {
+        let start = Instant::now();
+        let res = plan::run_wave(rec_path, &env_cfg);
+        eprintln!("rust planner wave: {:.3} s", start.elapsed().as_secs_f64());
+        if let Err(err) = res {
+            eprintln!("Cargo replay: {err}");
             write_unsupported();
         }
         exit(0);
@@ -237,12 +252,8 @@ fn cmd_plan(args: &[OsString]) {
     cmd_stub(Some(PathBuf::from("/view/rust-files")));
 
     if coverage == "partial" && Path::new("/boot/needs-source").is_file() {
-        let ok = Command::new("python3")
-            .args(["-B", "/w/plan.py", "required", rec, "/boot/needs-source"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !ok {
+        if let Err(err) = plan::run_required(rec_path, Path::new("/boot/needs-source"), &env_cfg) {
+            eprintln!("Cargo replay: {err}");
             touch("/rec/actions/needs-source");
         }
         if Path::new("/rec/actions/needs-source").exists() {
@@ -260,12 +271,8 @@ fn cmd_plan(args: &[OsString]) {
 
     if !run_cargo(&cargo_args) {
         if coverage == "partial" {
-            let ok = Command::new("python3")
-                .args(["-B", "/w/plan.py", "failed", rec, "/tmp/pass-start"])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            if !ok {
+            if let Err(err) = plan::run_failed(rec_path, stamp, &env_cfg) {
+                eprintln!("Cargo replay: {err}");
                 let _ = fs::write("/rec/actions/needs-source", b"");
             }
             exit(0);
@@ -274,14 +281,20 @@ fn cmd_plan(args: &[OsString]) {
     }
 
     fs::write("/rec/actions/cargo-complete", b"").expect("touch cargo-complete");
-    let _ = Command::new("python3")
-        .args(["-B", "/w/plan.py", "work", rec, "/tmp/pass-start"])
-        .status();
+    if let Err(err) = plan::work(rec_path, stamp, &env_cfg) {
+        eprintln!("Cargo replay: {err}");
+    }
 
-    let status = run_plan_py("project", &coverage);
-    if status == 2 && coverage == "partial" {
-        touch("/rec/actions/needs-source");
-    } else if status != 0 {
-        write_unsupported();
+    let start = Instant::now();
+    let res = plan::run_project(rec_path, &coverage, stamp, &env_cfg);
+    eprintln!("rust planner project: {:.3} s", start.elapsed().as_secs_f64());
+    match res {
+        Ok(0) => {}
+        Ok(2) if coverage == "partial" => touch("/rec/actions/needs-source"),
+        Ok(_) => write_unsupported(),
+        Err(err) => {
+            eprintln!("Cargo replay: {err}");
+            write_unsupported();
+        }
     }
 }

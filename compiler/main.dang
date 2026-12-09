@@ -308,7 +308,7 @@ type Compiler {
 
   # A unit's file name without its extension: what names its marks.
   let unitID(u: RustUnit!): String! {
-    let segments = u.script.trimSuffix(".sh").split("/")
+    let segments = u.script.trimSuffix(".json").trimSuffix(".sh").split("/")
     segments[segments.length - 1]!
   }
 
@@ -327,7 +327,7 @@ type Compiler {
   # file of the container, as under Cargo, not a mount: a test may link or
   # copy itself beside itself.
   let testMounts(u: RustUnit!): {{script: String!, path: String!, view: String!, reads: [ArtifactInput!]!, prebuilt: [String!]!, executable: String!}}! {
-    let path = "/rec/" + unitID(u) + ".sh"
+    let path = "/rec/" + unitID(u) + ".json"
     if (u.kind == "doctest") {
       {{script: u.script, path: path, view: u.view, reads: u.inputs + u.helpers, prebuilt: u.prebuilt, executable: ""}}
     } else {
@@ -616,7 +616,7 @@ type Compiler {
         ([u.out] + (u.runtime + u.helpers).map { input => input.output }).uniq
       }
       targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id),
-        command: ["/w/unit", "run", u.package, "/rec/" + unitID(u) + ".sh", u.runtimeTmp] + reads)]
+        command: ["/w/unit", "run", u.package, "/rec/" + unitID(u) + ".json", u.runtimeTmp] + reads)]
       at += 1
     }
     PreparedTests(targets: targets, source: source)

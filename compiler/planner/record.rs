@@ -1,14 +1,11 @@
 //! Cargo runs this while it plans, in place of the compiler (RUSTC_WRAPPER),
 //! of rustdoc, of a test runner and of a build script: the name it is run
 //! under says which. It writes the exact invocation (working directory,
-//! Cargo's environment, arguments) as a replayable script, and leaves what
-//! Cargo expects in return: placeholders for a compiler's outputs, or what a
-//! build script printed when it ran in a step of its own.
-//!
-//! Cargo starts it once per unit and per pass, so it is a program and not a
-//! shell script: it is compiled once per toolchain, with the toolchain's own
-//! compiler.
+//! Cargo's environment, arguments) as a canonical JSON action spec, and leaves
+//! what Cargo expects in return: placeholders for a compiler's outputs, or
+//! what a build script printed when it ran in a step of its own.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -17,7 +14,10 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command, Stdio};
+use std::process::{exit, Command};
+
+use crate::json::ActionSpec;
+use crate::sha256;
 
 /// What belongs to this recording, to the shell and the job server of the
 /// moment, or to the engine's tracing of this one step. Everything else
@@ -29,7 +29,7 @@ const OWN: &[&str] = &[
 ];
 const OWN_PREFIXES: &[&str] = &["OTEL_", "DAGGER_", "_DAGGER_"];
 
-/// What rustup and Clippy's launcher add to the environment (plan.py).
+/// What rustup and Clippy's launcher add to the environment (plan.rs).
 const LAUNCHER: &[&str] = &["CLIPPY_ARGS", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN_SOURCE", "RUST_RECURSION_COUNT"];
 
 pub fn entry() {
@@ -69,15 +69,9 @@ pub fn entry() {
 /// Record a compiler, rustdoc or test runner invocation.
 fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
     let records = PathBuf::from(env::var_os("REC").expect("REC is not set"));
-    // A unit's file is named after what it builds, so that the same plan
-    // names the same files on every engine.
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let mut name = after("--crate-name").unwrap_or_default();
     let out = after("--out-dir").map(PathBuf::from);
-    // Only Cargo's own commands are units. A build script may run the
-    // compiler too, through this same wrapper, to probe what it supports
-    // (the autocfg crate does): those are run as they are. Cargo's are known
-    // by the JSON messages it always asks for.
     if kind == "rustc" && !args.iter().any(|a| a.as_bytes().starts_with(b"--json=")) {
         name = OsString::new();
     }
@@ -91,32 +85,26 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
         _ => run(&program, &args),
     };
     fs::create_dir_all(&records).unwrap();
-    let file = records.join(OsStr::from_bytes(&join(&[&stem, b".sh"])));
-    record(&file, kind, &program, &args, &[]);
-    // Rustdoc and test execution are recorded for their own actions.
+    let file = records.join(OsStr::from_bytes(&join(&[&stem, b".json"])));
+    let recorded_bytes = record(&file, kind, &program, &args, &[]);
     if kind != "rustc" {
         exit(0);
     }
     let out = out.unwrap();
-    // A unit that a step built from this very command is given to Cargo as
-    // built: what a build script of the workspace is compiled from. The
-    // helper lists them, each with the checksum of its command.
     let built = Path::new("/built").join(OsStr::from_bytes(&stem));
     let given = fs::read("/built/sums").is_ok_and(|sums| {
+        let sum_hex = sha256::hex(&recorded_bytes);
         sums.split(|b| *b == b'\n')
             .filter_map(|line| line.strip_prefix(&stem[..])?.strip_prefix(b" "))
-            .any(|sum| sum == checksum(&file).as_bytes())
+            .any(|sum| sum == sum_hex.as_bytes())
     });
-    // Only what such a script still lacks is compiled during planning, in
-    // the passes that see the workspace.
-    if !given && fs::read("/boot/required").is_ok_and(|list| list.split(|b| *b == b'\n').any(|line| line == out.as_os_str().as_bytes())) {
+    if !given
+        && fs::read("/boot/required")
+            .is_ok_and(|list| list.split(|b| *b == b'\n').any(|line| line == out.as_os_str().as_bytes()))
+    {
         fs::write(with_suffix(&file, ".real"), b"").unwrap();
-        // One that does not compile is named to the planner: over stubs, a
-        // build script lacks the sources it includes.
         let status = Command::new(&program).args(&args).status();
         if status.as_ref().is_ok_and(|status| status.success()) {
-            // Wrap compiled workspace build scripts with the filesystem tracer
-            // so narrow planning passes learn every workspace path they inspect.
             if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/planner").is_file() {
                 let mut extra = Vec::new();
                 let mut prev: &[u8] = b"";
@@ -130,12 +118,15 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
                     prev = a;
                 }
                 let bin = out.join(OsStr::from_bytes(&join(&[name.as_bytes(), &extra])));
-                let real_bin = PathBuf::from(OsString::from_vec(join(&[bin.as_os_str().as_bytes(), b".real-bin"])));
+                let real_bin = PathBuf::from(OsString::from_vec(join(&[
+                    bin.as_os_str().as_bytes(),
+                    b".real-bin",
+                ])));
                 let _ = fs::remove_file(&real_bin);
                 if bin.is_file() && fs::rename(&bin, &real_bin).is_ok() {
                     let wrapper = join(&[
                         b"#!/bin/sh\nexec /w/planner trace ",
-                        &quoted(real_bin.as_os_str().as_bytes()),
+                        &sh_quote(real_bin.as_os_str().as_bytes()),
                         b" \"$@\"\n",
                     ]);
                     let _ = fs::write(&bin, wrapper);
@@ -175,20 +166,29 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
         previous = a;
     }
     let named = |prefix: &str, suffix: &str| {
-        out.join(OsStr::from_bytes(&join(&[prefix.as_bytes(), name.as_bytes(), &extra, suffix.as_bytes()])))
+        out.join(OsStr::from_bytes(&join(&[
+            prefix.as_bytes(),
+            name.as_bytes(),
+            &extra,
+            suffix.as_bytes(),
+        ])))
     };
-    // Probe output layouts may share a directory. The planner rejects those
-    // layouts before the placeholders can be used for any real compilation.
     fs::create_dir_all(&out).unwrap();
-    // Cargo checks before each pass the files a compiler said it read: the
-    // crate's root stands for them all.
     let root = root.unwrap_or_default();
     let dep_info = named("", ".d");
-    fs::write(&dep_info, join(&[dep_info.as_os_str().as_bytes(), b": ", root.as_os_str().as_bytes(), b"\n\n",
-                                root.as_os_str().as_bytes(), b":\n"])).unwrap();
+    fs::write(
+        &dep_info,
+        join(&[
+            dep_info.as_os_str().as_bytes(),
+            b": ",
+            root.as_os_str().as_bytes(),
+            b"\n\n",
+            root.as_os_str().as_bytes(),
+            b":\n",
+        ]),
+    )
+    .unwrap();
     if given {
-        // The step's own list of what it read names files only the step
-        // held: the placeholder's stays.
         for entry in fs::read_dir(&built).unwrap() {
             let entry = entry.unwrap();
             if entry.file_name().as_bytes().ends_with(b".d") {
@@ -212,8 +212,6 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
         for kind in types {
             match kind {
                 b"bin" => {
-                    // Cargo runs a build script: this program stands in
-                    // for it, under another name.
                     let program = named("", "");
                     let stub: &[u8] = if name.as_bytes().starts_with(b"build_script_") {
                         b"#!/bin/sh\nexec /tmp/record-script \"$0\" \"$@\"\n"
@@ -234,19 +232,19 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
 }
 
 /// Stand in for a build script: record how Cargo started it, and print what
-/// the script printed when it ran in a step of its own, if it has. Cargo
-/// then plans with the script's real answer.
+/// the script printed when it ran in a step of its own, if it has.
 fn script(program: OsString, args: Vec<OsString>) -> ! {
     let records = PathBuf::from(env::var_os("REC").expect("REC is not set")).join("scripts");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is not set"));
     let unit = out.parent().unwrap();
     let package = unit.parent().and_then(Path::file_name).unwrap_or_default();
-    let stem = join(&[package.as_bytes(), b"-", unit.file_name().unwrap_or_default().as_bytes()]);
+    let stem = join(&[
+        package.as_bytes(),
+        b"-",
+        unit.file_name().unwrap_or_default().as_bytes(),
+    ]);
     fs::create_dir_all(&records).unwrap();
-    let file = records.join(OsStr::from_bytes(&join(&[&stem, b".sh"])));
-    // A third-party script is given the launcher's variables only if its
-    // package names one: the same script then has one run under check and
-    // under Clippy. The count of jobs is the machine's, set where it runs.
+    let file = records.join(OsStr::from_bytes(&join(&[&stem, b".json"])));
     let mut directory = env::current_dir().unwrap().into_os_string().into_vec();
     directory.push(b'/');
     let reads_launcher = directory.starts_with(b"/src/")
@@ -255,21 +253,22 @@ fn script(program: OsString, args: Vec<OsString>) -> ! {
     if !reads_launcher {
         dropped.extend_from_slice(LAUNCHER);
     }
-    // Cargo puts the directory it copies finished artifacts to, the one
-    // above its build directory, on a script's library path when the command
-    // produces artifacts: a build does, a check does not. No step holds that
-    // directory, so the script has one run under both.
     if let Some(path) = env::var_os("LD_LIBRARY_PATH") {
-        let artifacts = out.ancestors().filter(|a| a.file_name().is_some_and(|n| n == "build")).last().and_then(Path::parent);
-        let kept: Vec<PathBuf> = env::split_paths(&path).filter(|entry| Some(entry.as_path()) != artifacts).collect();
+        let artifacts = out
+            .ancestors()
+            .filter(|a| a.file_name().is_some_and(|n| n == "build"))
+            .last()
+            .and_then(Path::parent);
+        let kept: Vec<PathBuf> = env::split_paths(&path)
+            .filter(|entry| Some(entry.as_path()) != artifacts)
+            .collect();
         match env::join_paths(kept) {
             Ok(kept) if !kept.is_empty() => env::set_var("LD_LIBRARY_PATH", kept),
             _ => env::remove_var("LD_LIBRARY_PATH"),
         }
     }
-    record(&file, "script", &program, &args, &dropped);
-    // The run is known by everything Cargo gave it.
-    let key = &checksum(&file)[..32];
+    let recorded_bytes = record(&file, "script", &program, &args, &dropped);
+    let key = &sha256::hex(&recorded_bytes)[..32];
     fs::write(with_suffix(&file, ".key"), format!("{key}\n")).unwrap();
     let served = with_suffix(&file, ".served");
     match fs::read(Path::new("/answers").join(key)) {
@@ -284,66 +283,39 @@ fn script(program: OsString, args: Vec<OsString>) -> ! {
     exit(0)
 }
 
-/// Write an invocation as a script that replays it, with its fields beside
-/// it for reading the plan.
-fn record(file: &Path, kind: &str, program: &OsStr, args: &[OsString], dropped: &[&str]) {
-    let directory = env::current_dir().unwrap();
-    // NUL separators preserve arguments with spaces, quotes and newlines.
-    let mut fields = join(&[kind.as_bytes(), b"\0", directory.as_os_str().as_bytes(), b"\0", program.as_bytes(), b"\0"]);
-    for arg in args {
-        fields.extend_from_slice(arg.as_bytes());
-        fields.push(0);
-    }
-    fs::write(with_suffix(file, ".args"), fields).unwrap();
-
-    let mut variables: Vec<(Vec<u8>, Vec<u8>)> = env::vars_os()
-        .map(|(name, value)| (name.into_vec(), value.into_vec()))
-        .filter(|(name, _)| {
-            let name = String::from_utf8_lossy(name);
-            !OWN.contains(&&*name) && !dropped.contains(&&*name) && !OWN_PREFIXES.iter().any(|p| name.starts_with(p))
-        })
-        .collect();
-    variables.sort();
-    let mut kept = Vec::new();
-    let mut text = join(&[b"# kind: ", kind.as_bytes(), b"\ncd ", &quoted(directory.as_os_str().as_bytes()), b"\nENVX=()\n"]);
-    for (name, value) in &variables {
-        kept.extend_from_slice(&join(&[name, b"=", value, b"\0"]));
-        // A name the shell cannot export (CARGO_BIN_EXE_my-app) goes through env.
-        let exportable = !name.is_empty()
-            && !name[0].is_ascii_digit()
-            && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_');
-        if exportable {
-            text.extend_from_slice(&join(&[b"export ", name, b"=", &quoted(value), b"\n"]));
-        } else {
-            text.extend_from_slice(&join(&[b"ENVX+=(", &quoted(&join(&[name, b"=", value])), b")\n"]));
+/// Write an invocation as a canonical JSON action spec and return its bytes.
+fn record(file: &Path, kind: &str, program: &OsStr, args: &[OsString], dropped: &[&str]) -> Vec<u8> {
+    let cwd = env::current_dir().unwrap().to_string_lossy().into_owned();
+    let mut env_map = BTreeMap::new();
+    for (name, value) in env::vars_os() {
+        let k = name.to_string_lossy().into_owned();
+        if OWN.contains(&k.as_str())
+            || dropped.contains(&k.as_str())
+            || OWN_PREFIXES.iter().any(|p| k.starts_with(p))
+        {
+            continue;
         }
+        env_map.insert(k, value.to_string_lossy().into_owned());
     }
-    fs::write(with_suffix(file, ".env"), kept).unwrap();
-    text.extend_from_slice(b"exec env \"${ENVX[@]}\" ");
-    text.extend_from_slice(&quoted(program.as_bytes()));
+    let mut argv = Vec::with_capacity(args.len() + 1);
+    argv.push(program.to_string_lossy().into_owned());
     for arg in args {
-        text.push(b' ');
-        text.extend_from_slice(&quoted(arg.as_bytes()));
+        argv.push(arg.to_string_lossy().into_owned());
     }
-    text.push(b'\n');
-    fs::write(file, &text).unwrap();
+    let spec = ActionSpec {
+        kind: kind.to_string(),
+        cwd,
+        env: env_map,
+        argv,
+    };
+    let mut json = spec.to_canonical_json();
+    json.push('\n');
+    let bytes = json.into_bytes();
+    fs::write(file, &bytes).unwrap();
+    bytes
 }
 
-/// The SHA-256 of a file, as sha256sum prints it. Only a build script's
-/// stand-in and a unit given as built ask: few of the units of a pass.
-fn checksum(file: &Path) -> String {
-    let output = Command::new("sha256sum").arg(file).stderr(Stdio::inherit()).output().expect("sha256sum");
-    let digest: String = String::from_utf8_lossy(&output.stdout).chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-    assert!(output.status.success() && digest.len() == 64, "sha256sum {}", file.display());
-    digest
-}
-
-/// A word as the shell reads it back.
-fn quoted(word: &[u8]) -> Vec<u8> {
-    let plain = |b: &u8| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(b);
-    if !word.is_empty() && word.iter().all(plain) {
-        return word.to_vec();
-    }
+fn sh_quote(word: &[u8]) -> Vec<u8> {
     let mut out = vec![b'\''];
     for b in word {
         if *b == b'\'' {

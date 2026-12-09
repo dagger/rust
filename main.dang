@@ -132,10 +132,6 @@ type Rust {
     }
   }
 
-  let helpers(names: [String!]! = []): Directory! {
-    helpersIn("compiler/scripts", names)
-  }
-
   # What runs each crate compile, test, build script, and symlink scan: a
   # stdlib-only Rust binary compiled once per toolchain from compiler/unit/.
   let unitRunner(rust: Container!): File! {
@@ -286,10 +282,9 @@ type Rust {
   # The manifests with a stub at each of the names: all Cargo needs to
   # resolve the workspace.
   let stubbedManifests(manifestFiles: Directory!, rust: Container!, names: [String!]!): Container! {
-    # Every planning step is built on this one: it holds the planner binary
-    # and Python analysis modules.
+    # Every planning step is built on this one: it holds only the compiled
+    # /w/planner binary with zero Python or shell scripts.
     let staged = rust
-      .withDirectory("/w", helpers)
       .withFile("/w/planner", plannerBinary(rust))
       .withWorkdir("/src")
       .withNewFile("/view/stub-names", names.join("\n") + "\n")
@@ -315,7 +310,7 @@ type Rust {
   let dependencySources(source: Directory!, stubbed: Container!): Container! {
     if (source.exists("Cargo.lock")) {
       let flags = if (target == null) { [] } else { ["--target", target!] }
-      let manifest = exec(stubbed, ["python3", "/w/registry.py"]).stdout rescue "[]"
+      let manifest = exec(stubbed, ["/w/planner", "registry"]).stdout rescue "[]"
       let archives: [LockedCrate!]! = JSON.decode(manifest)
       let prepared = if (archives.isEmpty) {
         stubbed
@@ -378,10 +373,10 @@ type Rust {
   # given to another's: Cargo shares them between commands. Only genuine
   # Cargo units are carried.
   let withScriptUnits(base: Container!, plan: Container!): Container! {
-    let indexed = exec(plan, ["python3", "-B", "/w/script_cache.py", "index", "/rec/actions", "/script-cache"])
+    let indexed = exec(plan, ["/w/planner", "script-cache", "index", "/rec/actions", "/script-cache"])
     let inputs = base.withMountedDirectory("/view/script-target", plan.directory("/t"))
       .withMountedDirectory("/view/script-cache", indexed.directory("/script-cache"))
-    exec(inputs, ["python3", "-B", "/w/script_cache.py", "restore", "/rec/actions", "/view/script-cache"])
+    exec(inputs, ["/w/planner", "script-cache", "restore", "/rec/actions", "/view/script-cache"])
       .withoutMount("/view/script-target").withoutMount("/view/script-cache")
   }
 
