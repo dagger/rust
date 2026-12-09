@@ -1139,6 +1139,16 @@ fn describe(
             let runner = runners.remove(&resolved_exe).ok_or_else(|| {
                 format!("Cargo did not report running {}", executable.display())
             })?;
+            // Mark `harness = false` test binaries (compiled without `--test`) so
+            // `/w/unit run` executes them directly without probing `libtest --list`.
+            if !cmd.args().iter().any(|a| a == "--test") && runner.spec.kind == "run" {
+                let mut custom = runner.spec.clone();
+                custom.kind = "run-custom".to_string();
+                let body = format!("{}\n", custom.to_canonical_json());
+                fs::write(&runner.script, body.as_bytes()).map_err(|e| {
+                    format!("write custom runner spec {}: {e}", runner.script.display())
+                })?;
+            }
             let tmp = cmd
                 .spec
                 .env

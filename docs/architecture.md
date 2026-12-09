@@ -35,9 +35,10 @@ compiler/replay/main.go
     ▼
 compiler/unit/     ──►  /w/unit     (compiled once per toolchain, -C opt-level=2)
   Pure-std Rust runtime helper (`compile`, `meta`, `run`, `script-run`, `links`).
-  Reads `<stem>.json`, spawns `rustc` or the test binary directly (no shell),
-  normalizes `.rlib` archive headers for determinism, and records `.outside`
-  if a compile reads outside its narrowed source view.
+  Reads `<stem>.json`, spawns `rustc` directly (no shell), normalizes `.rlib`
+  archive headers for determinism, records `.outside` if a compile reads outside
+  its narrowed source view, and executes compiled `libtest` binaries via a
+  nextest-style per-test-case runner (`runner.rs`).
 ```
 
 ## Why two separate Rust binaries (`/w/planner` and `/w/unit`)
@@ -64,9 +65,19 @@ During planning, Cargo invokes `/w/planner` via `RUSTC_WRAPPER`, `RUSTDOC`, and 
 }
 ```
 
-- `kind` is one of `"rustc"`, `"script"`, `"run"`, or `"rustdoc"`.
+- `kind` is one of `"rustc"`, `"script"`, `"run"` (`libtest` test binary), `"run-custom"` (`harness = false` test binary), or `"rustdoc"` (doctest).
 - `env` keys are serialized in deterministic sorted order (`BTreeMap`) so identical Cargo invocations produce byte-identical JSON specs and identical Dagger cache keys.
 - `/w/unit` parses the JSON directly (`compiler/unit/json.rs`) and spawns `Command::new(&spec.argv[0])` without a shell, avoiding shell-escaping bugs and `bash` startup overhead.
+
+## Per-test-case execution (`compiler/unit/runner.rs`)
+
+For standard Rust `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test cases with `--list --format terse` (and `--list --ignored --format terse`) and runs each test case in its own child process (`--exact <name> --nocapture`) across a bounded worker pool:
+
+- **Process isolation:** `set_var`, `set_current_dir`, global mutex poisoning, or `abort()`/`SIGSEGV` in one test cannot corrupt or terminate sibling tests.
+- **Process-group timeouts and leak cleanup:** Each test runs in its own `setsid()` session. When `testTimeoutSeconds > 0` expires (or if a leaked grandchild holds stdout/stderr open after exit), the runner sends `SIGKILL` to `-pid` to reap the entire process group.
+- **Per-test flake retries:** When `testRetries > 0`, only failing test cases are re-run (reporting `FLAKY` on recovery); passing sibling tests never re-run.
+- **Safe fallbacks:** Doctests (`kind == "rustdoc"`), custom test harnesses (`harness = false`, marked `kind == "run-custom"` at plan time because Cargo compiled them without `--test`), and any binary whose `--list --format terse` output is non-standard execute directly without probing or splitting.
+- **Cache invariance:** `testRetries`, `testTimeoutSeconds`, and `testFilter` apply only on the test execution container (`compiler/tests.dang`), so changing them never recompiles any crate or test binary.
 
 ## Cache-key boundaries
 

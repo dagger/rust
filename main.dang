@@ -65,6 +65,26 @@ type Rust {
   """
   pub denyWarnings: Boolean! = false
 
+  """
+  Retries per failing test case inside compiled `libtest` binaries. Only the
+  failing test case is re-run; passing sibling tests do not re-run. Changing
+  this recompiles nothing.
+  """
+  pub testRetries: Int! = 0
+
+  """
+  Hard per-test-case timeout in seconds (`0` disables timeouts). Exceeding this
+  terminates the test case's entire process group (`setsid` + `SIGKILL`) so
+  spawned child processes are reaped. Changing this recompiles nothing.
+  """
+  pub testTimeoutSeconds: Int! = 0
+
+  """
+  Optional substring filter selecting which test cases inside compiled `libtest`
+  binaries run. Changing this recompiles nothing.
+  """
+  pub testFilter: String
+
   let cargoFlags: [String!]! {
     let flags: [String!]! = ["--workspace"]
     if (locked) { flags += ["--locked"] }
@@ -569,15 +589,16 @@ type Rust {
     if (build != null) {
       let results = build!.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
-        build!.prepareTests([package!]).run(package)
+        build!.prepareTests([package!]).run(package, testRetries, testTimeoutSeconds, testFilter)
       } else {
-        results.run(package)
+        results.run(package, testRetries, testTimeoutSeconds, testFilter)
       }
     } else {
       # Cargo must resolve all selected packages together. Running one Cargo
       # command per check would change features and CARGO_PRIMARY_PACKAGE.
       let scope: [String!]! = if (packages.isEmpty) { [] } else { everyPackage(packages, workspacePackages(files.source, files.nonRust)) }
-      oneCommand(files.source, ["test", "--no-fail-fast"], [], scope).sync
+      let extra: [String!]! = if (testFilter != null and testFilter! != "") { ["--", testFilter!] } else { [] }
+      oneCommand(files.source, ["test", "--no-fail-fast"] + extra, [], scope).sync
     }
     null
   }

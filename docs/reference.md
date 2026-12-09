@@ -112,3 +112,6 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `allFeatures` | `false` | Pass `--all-features`. |
 | `noDefaultFeatures` | `false` | Pass `--no-default-features`. |
 | `denyWarnings` | `false` | Fail compiler and Clippy warnings in your code, including cached warnings. |
+| `testRetries` | `0` | Retries per failing test case in compiled `libtest` binaries (only failing cases re-run). Changing this recompiles nothing. |
+| `testTimeoutSeconds` | `0` | Hard per-test-case timeout in seconds (`0` disables). Kills the test's process group (`setsid` + `SIGKILL`) on timeout. Changing this recompiles nothing. |
+| `testFilter` | unset | Optional substring filter selecting which test cases run. Changing this recompiles nothing. |
