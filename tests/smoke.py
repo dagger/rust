@@ -635,6 +635,62 @@ pub fn two(_: TokenStream) -> TokenStream {
 }
 ''')
         check("workspace-manifest-read", "build")
+        # Nextest-style per-test-case runner: process isolation, custom
+        # `harness = false` fallback without probing `--list`, substring filter,
+        # per-test flake retries, and per-test process-group timeout.
+        configure("locked = true")
+        write("lib/Cargo.toml", (project / "lib/Cargo.toml").read_text()
+              + '\n[[test]]\nname = "custom_harness"\nharness = false\n')
+        write("lib/tests/custom_harness.rs", '''fn main() {
+    for arg in std::env::args().skip(1) {
+        assert_ne!(arg, "--list", "harness = false binary must not be probed with --list");
+    }
+}
+''')
+        write("lib/src/lib.rs", LIBRARY + '''
+#[cfg(test)]
+mod runner_tests {
+    #[test]
+    fn mutates_env() {
+        std::env::set_var("DAGGER_NEXTEST_POISON", "1");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+
+    #[test]
+    fn observes_clean_env() {
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        assert!(std::env::var("DAGGER_NEXTEST_POISON").is_err(), "env leaked across tests");
+    }
+
+    #[test]
+    fn flaky_once() {
+        let p = "/tmp/dagger-smoke-flaky";
+        let n: usize = std::fs::read_to_string(p).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) + 1;
+        std::fs::write(p, n.to_string()).unwrap();
+        assert!(n >= 2, "flaky first attempt");
+    }
+
+    #[test]
+    fn hangs_for_timeout() {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+    }
+}
+''')
+        # Filtered run executes only env-isolation tests + custom harness.
+        configure("locked = true", 'testFilter = "env"')
+        run("runner-isolation-and-custom-harness", ["check", "--rust", "--rust-crate=smoke-lib"])
+        # Flaky test fails without retries and passes with testRetries = 1.
+        configure("locked = true", 'testFilter = "flaky_once"')
+        run("runner-flaky-fails-without-retries", ["check", "--rust", "--rust-crate=smoke-lib"], False)
+        shown("runner-flaky-fails-without-retries", "flaky first attempt")
+        configure("locked = true", 'testFilter = "flaky_once"', "testRetries = 1")
+        run("runner-flaky-passes-with-retry", ["check", "--rust", "--rust-crate=smoke-lib"])
+        # Timeout kills the hung test's process group cleanly.
+        configure("locked = true", 'testFilter = "hangs_for_timeout"', "testTimeoutSeconds = 1")
+        run("runner-timeout-kills-hung-test", ["check", "--rust", "--rust-crate=smoke-lib"], False)
+        shown("runner-timeout-kills-hung-test", "timed out after 1s")
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 

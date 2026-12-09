@@ -10,6 +10,7 @@
 //! mount a single binary (/w/unit) with no bash/python3/perl/sed/grep shims.
 
 mod json;
+mod runner;
 
 use std::collections::BTreeSet;
 use std::env;
@@ -490,13 +491,8 @@ fn cmd_run(args: &[String]) {
         eprintln!("unit run: {e}");
         exit(1);
     });
-    let code = Command::new(&spec.argv[0])
-        .args(&spec.argv[1..])
-        .current_dir(&spec.cwd)
-        .envs(&spec.env)
-        .status()
-        .map(|s| s.code().unwrap_or(1))
-        .unwrap_or(1);
+    let cfg = runner::RunConfig::from_env();
+    let code = runner::run_test_spec(&spec, &cfg);
     if code == 0 {
         fs::write(&outcome, b"").expect("write outcome");
     } else {

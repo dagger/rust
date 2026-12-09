@@ -15,18 +15,40 @@ type PreparedTests {
   # leaves its result cached. A test may read any file of the workspace,
   # though, and nothing says which before it runs: a target that fails is
   # run again with all of it, and that run is the verdict.
-  pub run(package: String = null): Void {
+  let configured(base: Container!, retries: Int!, timeoutSeconds: Int!, filter: String): Container! {
+    let c = base
+    if (retries > 0) {
+      c = c.withEnvVariable("UNIT_TEST_RETRIES", JSON.encode(retries) :: String!)
+    }
+    if (timeoutSeconds > 0) {
+      c = c.withEnvVariable("UNIT_TEST_TIMEOUT", JSON.encode(timeoutSeconds) :: String!)
+    }
+    if (filter != null and filter! != "") {
+      c = c.withEnvVariable("UNIT_TEST_FILTER", filter!)
+    }
+    c
+  }
+
+  pub run(
+    package: String = null,
+    retries: Int! = 0,
+    timeoutSeconds: Int! = 0,
+    filter: String = null,
+  ): Void {
     let selected = targets.filter { target => package == null or target.package == package }
     let outcomes = directory.withFiles(".", selected.map { target =>
-      target.runner.withExec(target.command, disableDaggerInDagger: true, noInit: true, expect: ReturnType.ANY)
+      configured(target.runner, retries, timeoutSeconds, filter)
+        .withExec(target.command, disableDaggerInDagger: true, noInit: true, expect: ReturnType.ANY)
         .file("/res/" + target.id + ".test")
     })
-    # run.sh leaves a failed target's status in its outcome.
+    # /w/unit run leaves a failed target's status in its outcome.
     let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
       hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
     }
     directory.withFiles(".", selected.filter { target => failed.contains(target.id) }.map { target =>
-      target.runner.withMountedDirectory("/src", source).withExec(target.command, disableDaggerInDagger: true, noInit: true)
+      configured(target.runner, retries, timeoutSeconds, filter)
+        .withMountedDirectory("/src", source)
+        .withExec(target.command, disableDaggerInDagger: true, noInit: true)
         .file("/res/" + target.id + ".test")
     }).sync
     null
