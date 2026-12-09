@@ -276,7 +276,7 @@ type Rust {
   # lookup, RUSTC_WRAPPER recorder, build-script ptrace tracer, and plan driver.
   let plannerBinary(rust: Container!): File! {
     exec(rust.withMountedDirectory("/planner", helpersIn("compiler/planner")),
-      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/planner", "/planner/main.rs"]).file("/tmp/planner")
+      ["rustc", "--edition=2021", "-C", "opt-level=0", "-o", "/tmp/planner", "/planner/main.rs"]).file("/tmp/planner")
   }
 
   # The manifests with a stub at each of the names: all Cargo needs to
