@@ -1,8 +1,11 @@
-//! Minimal RFC-8259 JSON parser for /w/unit action specs (zero external crates).
+//! Minimal RFC-8259 JSON parser for /w/unit action specs and rustc diagnostics
+//! (zero external crates).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+
+const MAX_DEPTH: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionSpec {
@@ -17,32 +20,32 @@ impl ActionSpec {
         let text = fs::read_to_string(path)
             .map_err(|e| format!("read action spec {}: {e}", path.display()))?;
         let val = parse(&text).map_err(|e| format!("parse action spec {}: {e}", path.display()))?;
-        let obj = match val {
+        let mut obj = match val {
             Value::Object(m) => m,
             _ => return Err(format!("action spec {} is not a JSON object", path.display())),
         };
-        let kind = match obj.get("kind") {
-            Some(Value::Str(s)) => s.clone(),
+        let kind = match obj.remove("kind") {
+            Some(Value::Str(s)) => s,
             _ => String::new(),
         };
-        let cwd = match obj.get("cwd") {
-            Some(Value::Str(s)) => s.clone(),
+        let cwd = match obj.remove("cwd") {
+            Some(Value::Str(s)) => s,
             _ => return Err(format!("action spec {} missing cwd", path.display())),
         };
         let mut env = BTreeMap::new();
-        if let Some(Value::Object(map)) = obj.get("env") {
+        if let Some(Value::Object(map)) = obj.remove("env") {
             for (k, v) in map {
                 if let Value::Str(s) = v {
-                    env.insert(k.clone(), s.clone());
+                    env.insert(k, s);
                 }
             }
         }
-        let argv = match obj.get("argv") {
+        let argv = match obj.remove("argv") {
             Some(Value::Array(items)) => {
                 let mut out = Vec::with_capacity(items.len());
                 for item in items {
                     match item {
-                        Value::Str(s) => out.push(s.clone()),
+                        Value::Str(s) => out.push(s),
                         _ => return Err(format!("action spec {} non-string argv", path.display())),
                     }
                 }
@@ -54,6 +57,55 @@ impl ActionSpec {
             return Err(format!("action spec {} has empty argv", path.display()));
         }
         Ok(ActionSpec { kind, cwd, env, argv })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RustcMessage {
+    Diagnostic {
+        level: String,
+        rendered: Option<String>,
+    },
+    Artifact {
+        emit: String,
+    },
+    Other,
+}
+
+/// Parse a rustc `--error-format=json` line (identified by a top-level
+/// `"$message_type"` string field). Returns `None` for non-JSON lines or JSON
+/// objects without `"$message_type"`.
+pub fn parse_rustc_message(line: &str) -> Option<RustcMessage> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let Value::Object(mut obj) = parse(trimmed).ok()? else {
+        return None;
+    };
+    let Some(Value::Str(msg_type)) = obj.remove("$message_type") else {
+        return None;
+    };
+    match msg_type.as_str() {
+        "diagnostic" => {
+            let level = match obj.remove("level") {
+                Some(Value::Str(s)) => s,
+                _ => String::new(),
+            };
+            let rendered = match obj.remove("rendered") {
+                Some(Value::Str(s)) => Some(s),
+                _ => None,
+            };
+            Some(RustcMessage::Diagnostic { level, rendered })
+        }
+        "artifact" => {
+            let emit = match obj.remove("emit") {
+                Some(Value::Str(s)) => s,
+                _ => String::new(),
+            };
+            Some(RustcMessage::Artifact { emit })
+        }
+        _ => Some(RustcMessage::Other),
     }
 }
 
@@ -70,12 +122,14 @@ enum Value {
 struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 fn parse(input: &str) -> Result<Value, String> {
     let mut p = Parser {
         bytes: input.as_bytes(),
         pos: 0,
+        depth: 0,
     };
     let v = p.parse_value()?;
     p.skip_ws();
@@ -124,21 +178,59 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_number(&mut self) -> Result<Value, String> {
-        while self.pos < self.bytes.len() {
-            match self.bytes[self.pos] {
-                b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E' => self.pos += 1,
-                _ => break,
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        match self.peek() {
+            Some(b'0') => {
+                self.pos += 1;
+                if matches!(self.peek(), Some(b'0'..=b'9')) {
+                    return Err(format!("leading zero in number at {}", self.pos));
+                }
+            }
+            Some(b'1'..=b'9') => {
+                self.pos += 1;
+                while matches!(self.peek(), Some(b'0'..=b'9')) {
+                    self.pos += 1;
+                }
+            }
+            _ => return Err(format!("invalid number at {}", self.pos)),
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+                return Err(format!("expected digit after '.' at {}", self.pos));
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+                return Err(format!("expected digit in exponent at {}", self.pos));
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
             }
         }
         Ok(Value::Number)
     }
 
     fn parse_array(&mut self) -> Result<Value, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err("JSON nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
         self.pos += 1; // '['
         let mut items = Vec::new();
         self.skip_ws();
         if self.peek() == Some(b']') {
             self.pos += 1;
+            self.depth -= 1;
             return Ok(Value::Array(items));
         }
         loop {
@@ -148,6 +240,7 @@ impl<'a> Parser<'a> {
                 Some(b',') => self.pos += 1,
                 Some(b']') => {
                     self.pos += 1;
+                    self.depth -= 1;
                     return Ok(Value::Array(items));
                 }
                 _ => return Err(format!("expected ',' or ']' at {}", self.pos)),
@@ -156,11 +249,16 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_object(&mut self) -> Result<Value, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err("JSON nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
         self.pos += 1; // '{'
         let mut map = BTreeMap::new();
         self.skip_ws();
         if self.peek() == Some(b'}') {
             self.pos += 1;
+            self.depth -= 1;
             return Ok(Value::Object(map));
         }
         loop {
@@ -181,6 +279,7 @@ impl<'a> Parser<'a> {
                 Some(b',') => self.pos += 1,
                 Some(b'}') => {
                     self.pos += 1;
+                    self.depth -= 1;
                     return Ok(Value::Object(map));
                 }
                 _ => return Err(format!("expected ',' or '}}' at {}", self.pos)),
@@ -229,9 +328,12 @@ impl<'a> Parser<'a> {
                     }
                     _ => return Err(format!("invalid escape '\\{}'", esc as char)),
                 }
+            } else if b < 0x20 {
+                return Err(format!("unescaped control byte 0x{b:02x} at {}", self.pos));
             } else {
                 let start = self.pos;
                 while self.pos < self.bytes.len()
+                    && self.bytes[self.pos] >= 0x20
                     && self.bytes[self.pos] != b'"'
                     && self.bytes[self.pos] != b'\\'
                 {
@@ -253,5 +355,66 @@ impl<'a> Parser<'a> {
             .map_err(|_| "invalid hex escape")?;
         self.pos += 4;
         u16::from_str_radix(s, 16).map_err(|_| format!("invalid hex {s}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_number_accepts_valid_rfc8259_numbers() {
+        for valid in ["0", "-0", "42", "-123", "0.5", "-0.25", "1e10", "1E-10", "3.14e+2"] {
+            assert!(parse(valid).is_ok(), "expected valid number: {valid}");
+        }
+    }
+
+    #[test]
+    fn parse_number_rejects_malformed_numbers() {
+        for invalid in [
+            "-", "--1", "01", "-01", "1.", ".5", "1e", "1e+", "1e-", "1.2.3", "1--2", "1e2e3", "+1",
+        ] {
+            assert!(parse(invalid).is_err(), "expected invalid number: {invalid}");
+        }
+    }
+
+    #[test]
+    fn parse_rustc_message_handles_embedded_rendered_key_and_surrogates() {
+        let line = concat!(
+            r#"{"$message_type":"diagnostic","level":"error","#,
+            r#""rendered":"error: saw \"rendered\":\"decoy\" and \uD83D\uDE80\n","#,
+            r#""message":"saw \"rendered\":\"decoy\" in source","#,
+            r#""children":[{"level":"warning","message":"nested note"}]}"#,
+        );
+        assert_eq!(
+            parse_rustc_message(line),
+            Some(RustcMessage::Diagnostic {
+                level: "error".to_string(),
+                rendered: Some("error: saw \"rendered\":\"decoy\" and 🚀\n".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn parse_rustc_message_distinguishes_artifacts_and_plain_lines() {
+        let artifact = r#"{"$message_type":"artifact","artifact":"/out/libfoo.rmeta","emit":"metadata"}"#;
+        assert_eq!(
+            parse_rustc_message(artifact),
+            Some(RustcMessage::Artifact {
+                emit: "metadata".to_string(),
+            })
+        );
+
+        let diag_mentioning_artifact = r#"{"$message_type":"diagnostic","level":"warning","rendered":"note: \"$message_type\":\"artifact\" \"emit\":\"metadata\"\n"}"#;
+        assert_eq!(
+            parse_rustc_message(diag_mentioning_artifact),
+            Some(RustcMessage::Diagnostic {
+                level: "warning".to_string(),
+                rendered: Some("note: \"$message_type\":\"artifact\" \"emit\":\"metadata\"\n".to_string()),
+            })
+        );
+
+        assert_eq!(parse_rustc_message("plain stderr line"), None);
+        assert_eq!(parse_rustc_message(r#"{"not_rustc": true}"#), None);
     }
 }

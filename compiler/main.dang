@@ -57,23 +57,84 @@ type Compiler {
   # holding it, or "." for the root package.
   let owner(path: String!, members: [String!]!): String! {
     members.reduce(".") { best, member =>
-      if (path.hasPrefix(member + "/") and (best == "." or member.length > best.length)) { member } else { best }
+      if ((path == member or path.hasPrefix(member + "/")) and (best == "." or member.length > best.length)) { member } else { best }
+    }
+  }
+
+  # Extra mount target for a workspace-relative path: its owning workspace
+  # member if inside one, the specific root subpath if under the root package
+  # (so edits to unrelated root files like README.md stay out of the cache
+  # key), or "." for the workspace root itself.
+  let extraTarget(path: String!, members: [String!]!): String! {
+    let own = owner(path, members)
+    if (own != ".") {
+      own
+    } else if (path == "") {
+      "."
+    } else {
+      path
+    }
+  }
+
+  # A workspace member's own directory, excluding any nested workspace members
+  # beneath it (e.g. excluding `child` from `crates/parent` when `crates/parent/child`
+  # is itself a workspace member).
+  let memberDirectory(tree: Directory!, dir: String!, members: [String!]!): Directory! {
+    if (dir == "") {
+      rootPackage(tree, members)
+    } else {
+      let raw = tree.directory(dir)
+      let nested = members.filter { m => m.hasPrefix(dir + "/") }.map { m => m.trimPrefix(dir + "/") }
+      if (nested.isEmpty) { raw } else { raw.filter(exclude: nested) }
+    }
+  }
+
+  # Only the named root-owned subpaths (files or directories) from the workspace
+  # root, excluding workspace members so unrelated root files stay out of the
+  # cache key.
+  let rootSlice(tree: Directory!, members: [String!]!, paths: [String!]!): Directory! {
+    let includes = paths.reduce([] :: [String!]!) { acc, p => acc + [p, p + "/**"] }
+    if (members.isEmpty) {
+      tree.filter(include: includes)
+    } else {
+      tree.filter(include: includes, exclude: members)
+    }
+  }
+
+  # Order directory paths so any ancestor precedes its descendants.
+  let shallowFirst(dirs: [String!]!): [String!]! {
+    if (dirs.length <= 1) {
+      dirs
+    } else {
+      let tops = dirs.filter { d => !dirs.any { other => d != other and d.hasPrefix(other + "/") } }
+      let rest = dirs.filter { d => !tops.contains(d) }
+      if (tops.isEmpty or rest.isEmpty) { dirs } else { tops + shallowFirst(rest) }
     }
   }
 
   # Mount packages a unit reads from besides its own (extras), from a tree.
-  # The root package goes first so that the others sit on top of it, and
-  # under them all what the unit reads of the workspace whatever its package
-  # (beneath). Compiles mount leaf package directories read-only so Dagger
-  # does not copy and snapshot them as exec outputs; a mount at /src stays
-  # writable only when sub-mounts must create mountpoint stubs beneath it.
-  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null, readOnly: Boolean! = true, hasSubmounts: Boolean! = false): Container! {
-    let root = if (extras.contains(".")) { rootPackage(tree, members) } else { null }
+  # The root package (or only its named root-owned subpaths) goes first so that
+  # the others sit on top of it, and under them all what the unit reads of the
+  # workspace whatever its package (beneath). Compiles mount leaf package
+  # directories read-only so Dagger does not copy and snapshot them as exec
+  # outputs; a mount stays writable only when sub-mounts must create mountpoint
+  # stubs beneath it.
+  let withExtras(from: Container!, tree: Directory!, members: [String!]!, extras: [String!]!, beneath: Directory = null, readOnly: Boolean! = true, hasSubmounts: Boolean! = false, ownDir: String! = ""): Container! {
+    let memberExtras = shallowFirst(extras.filter { dir => dir != "." and members.contains(dir) })
+    let rootPaths = extras.filter { dir => dir != "." and !members.contains(dir) }
+    let root = if (extras.contains(".")) {
+      rootPackage(tree, members)
+    } else if (!rootPaths.isEmpty) {
+      rootSlice(tree, members, rootPaths)
+    } else {
+      null
+    }
     let ground = if (root == null) { beneath } else if (beneath == null) { root } else { root!.withDirectory("/", beneath!) }
-    let submounts = hasSubmounts or extras.any { dir => dir != "." }
+    let submounts = hasSubmounts or !memberExtras.isEmpty
     let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!, readOnly: readOnly and !submounts) }
-    extras.reduce(rooted) { mounted, dir =>
-      if (dir == ".") { mounted } else { mounted.withMountedDirectory("/src/" + dir, tree.directory(dir), readOnly: readOnly) }
+    memberExtras.reduce(rooted) { mounted, dir =>
+      let hasChild = (ownDir != "" and ownDir.hasPrefix(dir + "/")) or memberExtras.any { other => other.hasPrefix(dir + "/") }
+      mounted.withMountedDirectory("/src/" + dir, memberDirectory(tree, dir, members), readOnly: readOnly and !hasChild)
     }
   }
 
@@ -143,8 +204,15 @@ type Compiler {
       # what a unit reads above its package too.
       withExtras(from, source, members, others, packageSources(source, u, members, narrow, excludedRs), readOnly)
     } else {
-      withExtras(from, source, members, others, above(u, inherit, rootManifest, lintConfig), readOnly, true)
-        .withMountedDirectory(u.dir, packageSources(source, u, members, narrow, excludedRs), readOnly: readOnly)
+      let own = packageDir(u)
+      let outsideOwn = others.filter { dir => !dir.hasPrefix(own + "/") }
+      let insideOwn = shallowFirst(others.filter { dir => dir.hasPrefix(own + "/") and members.contains(dir) })
+      let withOwn = withExtras(from, source, members, outsideOwn, above(u, inherit, rootManifest, lintConfig), readOnly, true, own)
+        .withMountedDirectory(u.dir, packageSources(source, u, members, narrow, excludedRs), readOnly: readOnly and insideOwn.isEmpty)
+      insideOwn.reduce(withOwn) { mounted, dir =>
+        let hasChild = insideOwn.any { other => other.hasPrefix(dir + "/") }
+        mounted.withMountedDirectory("/src/" + dir, memberDirectory(source, dir, members), readOnly: readOnly and !hasChild)
+      }
     }
   }
 
@@ -152,8 +220,7 @@ type Compiler {
   # reachable Rust sources (keeping all non-Rust files intact) and/or the
   # manifest's package.include list.
   let packageSources(source: Directory!, u: RustUnit!, members: [String!]!, listed: Boolean!, excludedRs: [String!]! = []): Directory! {
-    let dir = packageDir(u)
-    let raw = if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+    let raw = memberDirectory(source, packageDir(u), members)
     let package = if (listed and !excludedRs.isEmpty) { raw.filter(exclude: excludedRs) } else { raw }
     # Clippy reads its configuration from the package's directory too.
     let kept = if (u.clippy) { u.files + ["clippy.toml", ".clippy.toml"] } else { u.files }
@@ -288,7 +355,7 @@ type Compiler {
       }
     }
     multiDirs.reduce(empty) { acc, dir =>
-      let pkg = if (dir == "") { rootPackage(source, members) } else { source.directory(dir) }
+      let pkg = memberDirectory(source, dir, members)
       let allRs = pkg.glob("**/*.rs")
       let hits = pkg.search(pattern: "\\bmod\\s+(r#)?[A-Za-z_][A-Za-z0-9_]*|\\bpath\\s*=\\s*\"[^\"]+\"|\\binclude!\\s*\\([^\"]*\"[^\"]+\\.rs\"", globs: ["*.rs"]).{{filePath, matchedLines}}
       let edges: Map[[String!]!]! = empty
@@ -389,15 +456,14 @@ type Compiler {
   # with the rest), and the reads outside each package the round was given.
   # The same call gives each of targets, the test targets to run, its
   # container.
-  # Apply `packageEnv` entries matching this unit's package (and optional
-  # `@<profile>` selector). Entries that do not match leave the container
-  # untouched so unrelated crates keep their exact cache digest.
-  let withPackageEnv(from: Container!, u: RustUnit!): Container! {
-    if (u.external or packageEnv.isEmpty) {
-      from
+  # Resolve `packageEnv` entries matching this unit's package (and optional
+  # `@<profile>` selector). Applies to both workspace and external crates.
+  let matchingPackageEnv(u: RustUnit!): [{{key: String!, value: String!}}!]! {
+    if (packageEnv.isEmpty) {
+      []
     } else {
-      let own = ownPackage(u)
-      packageEnv.reduce(from) { c, entry =>
+      let own = if (u.external) { "" } else { ownPackage(u) }
+      packageEnv.reduce([] :: [{{key: String!, value: String!}}!]!) { acc, entry =>
         let parts = entry.split(":")
         assert("invalid packageEnv entry \"" + entry + "\" (expected \"<package>[@<profile>]:<KEY>=<VALUE>\")") { parts.length >= 2 }
         let target = parts[0]!
@@ -406,14 +472,29 @@ type Compiler {
         assert("invalid packageEnv assignment \"" + entry + "\" (expected KEY=VALUE)") { kv.length >= 2 and kv[0]! != "" }
         let tparts = target.split("@")
         let pkg = tparts[0]!
-        let matchesPkg = pkg == u.package or pkg == own
+        let matchesPkg = pkg == u.package or (!u.external and pkg == own)
         let matchesProfile = if (tparts.length == 1) { true } else { tparts[1]! == activeProfile }
         if (matchesPkg and matchesProfile) {
-          c.withEnvVariable(kv[0]!, assign.trimPrefix(kv[0]! + "="))
+          acc + [{{key: kv[0]!, value: assign.trimPrefix(kv[0]! + "=")}}]
         } else {
-          c
+          acc
         }
       }
+    }
+  }
+
+  # Apply `packageEnv` entries matching this unit's package (and optional
+  # `@<profile>` selector). Entries that do not match leave the container
+  # untouched so unrelated crates keep their exact cache digest.
+  let withPackageEnv(from: Container!, u: RustUnit!): Container! {
+    let entries = matchingPackageEnv(u)
+    if (entries.isEmpty) {
+      from
+    } else {
+      let keys = entries.map { e => e.key }.uniq.join(",")
+      entries.reduce(from) { c, e =>
+        c.withEnvVariable(e.key, e.value)
+      }.withEnvVariable("DAGGER_RUST_PACKAGE_ENV_KEYS", keys)
     }
   }
 
@@ -428,7 +509,8 @@ type Compiler {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
     let compiles = requiredUnits(plan, only).filter { u => u.kind != "doctest" }
-    let detached = detachedUnits(plan)
+    let detachedAffected = !packageEnv.isEmpty and compiles.any { u => u.detached and !matchingPackageEnv(u).isEmpty }
+    let detached = if (detachedAffected) { null } else { detachedUnits(plan) }
     let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
     # One call into the compiled helper schedules every compile: a unit
     # starts when the units it reads are done and a slot is free.
@@ -545,22 +627,30 @@ type Compiler {
       }
       let start: [String!]! = if (raw.hasPrefix("/") or reader == ".") { none } else { reader.split("/") }
       let targetPath = normalized(start + raw.split("/")).join("/")
-      withExtra(extras, reader, owner(targetPath, members), true)
+      withExtra(extras, reader, extraTarget(targetPath, members), true)
     }
-    source.search(pattern: "include(_str|_bytes)?!|#\\[path|^\\s*\"[^\" ]*\\.\\./", globs: ["*.rs"]).{{filePath, matchedLines}}.reduce(configured) { found, hit =>
+    let result = configured
+    source.search(pattern: "include(_str|_bytes)?!|#\\[path|#\\[[^\\]]*\\bfolder\\s*=|^\\s*\"[^\" ]*\\.\\./", globs: ["*.rs"]).{{filePath, matchedLines}}.each { hit =>
       let reader = owner(hit.filePath, members)
       let fileSegments = hit.filePath.split("/")
       let fileDir = fileSegments.takeFirst(fileSegments.length - 1)
       let packageSegments = if (reader == ".") { none } else { reader.split("/") }
-      hit.matchedLines.split("\"").reduce(found) { extras, piece =>
-        if (piece.split("../").length > 1 and piece.split(" ").length == 1) {
-          let start = if (piece.hasPrefix("/")) { packageSegments } else { fileDir }
-          withExtra(extras, reader, owner(normalized(start + piece.split("/")).join("/"), members))
-        } else {
-          extras
+      hit.matchedLines.split("\n").each { line =>
+        let isFolder = line.contains("#[") and line.contains("folder") and line.contains("=")
+        let inQuote = false
+        line.split("\"").each { piece =>
+          if (inQuote and piece.split("../").length > 1 and piece.split(" ").length == 1) {
+            let clean = piece.trimPrefix("$CARGO_MANIFEST_DIR")
+            let start = if (isFolder or clean.hasPrefix("/")) { packageSegments } else { fileDir }
+            let targetPath = normalized(start + clean.split("/")).join("/")
+            let target = if (isFolder) { extraTarget(targetPath, members) } else { owner(targetPath, members) }
+            result = withExtra(result, reader, target)
+          }
+          inQuote = !inQuote
         }
       }
     }
+    result
   }
 
   # Build the units until none reads outside the inputs it was given. Each
