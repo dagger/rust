@@ -125,10 +125,11 @@ def beyond_cargo(what, ran, cargo, changed):
 def trace(project, check, packages=()):
     """Run one check and return the steps that ran, read from its trace."""
     calls[0] += 1
-    log = args.output / f"{calls[0]:03}-{check}.log"
+    log = args.output / f"{calls[0]:03}-{check.replace('/', '-')}.log"
     with log.open("w") as out:
         selectors = [f"--rust-crate={name}" for name in packages]
         command = (["api", "call", "rust", "dev-artifacts", "sync"] if check == "dev-artifacts"
+                   else ["check", f"rust/{check}"] if "/" in check
                    else ["check", "--rust", f"--check={check}", *selectors])
         code = subprocess.run([str(args.cli), "--progress=plain", "-vvv", *command],
                               cwd=project, env=env, stdout=out, stderr=subprocess.STDOUT, timeout=1800).returncode
@@ -378,7 +379,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         # Clippy reads the workspace's clippy.toml for every member.
         ("Clippy's configuration", "clippy.toml", set(), {"clippy": EVERY}),
     ]
-    checks = ("check", "clippy", "fmt")
+    checks = ("check", "clippy", "fmt/stale")
     # Cargo is the reference for the commands that compile.
     compared = ("check", "clippy")
     for kind in checks:
@@ -400,7 +401,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 file.write_bytes((original or b"") + b"\n" + comment + b" impact probe\n")
             ran = trace(project, kind)
             extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths(project)) if kind in compared else []
-            if kind == "fmt":
+            if kind == "fmt/stale":
                 expected = {"fmt"} if file and not path.startswith("target/") else set()
                 assert ran["layers"] == expected, (kind, what, ran, expected)
             else:

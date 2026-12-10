@@ -802,11 +802,19 @@ type Rust {
     action(ws, "build")
   }
 
-  """Check formatting (`cargo fmt --check`)."""
-  pub fmt(ws: Workspace!): Void @check {
+  """
+  Format all Rust sources in the workspace (`cargo fmt --all`).
+  `dagger generate --rust -y` applies formatting in-place; `dagger check --rust`
+  automatically checks formatting staleness via `fmt/stale`.
+  """
+  pub fmt(ws: Workspace!): Changeset! @generate {
     let files = projectFiles(ws)
-    exec(projectToolchain(files.nonRust, ["rustfmt"]).withWorkdir("/src").withMountedDirectory("/src", files.source, readOnly: true), ["cargo", "fmt", "--all", "--", "--check"]).sync
-    null
+    let before = files.source.filter(include: ["**/*.rs"])
+    let formatted = exec(
+      projectToolchain(files.nonRust, ["rustfmt"]).withWorkdir("/src").withDirectory("/src", files.source),
+      ["cargo", "fmt", "--all"],
+    ).directory("/src").filter(include: ["**/*.rs"])
+    formatted.changes(before)
   }
 
   """
@@ -839,6 +847,88 @@ type Rust {
   }
 
   """
+  Build the workspace and return a single compiled executable by name
+  (for example, `dagger api call rust binary --name my-cli export --path ./my-cli`).
+  Reuses the same per-crate cached build as `artifacts`.
+  """
+  pub binary(ws: Workspace!, name: String!): File! {
+    let out = artifacts(ws)
+    let hits = out.glob("**/" + name)
+    assert("binary \"" + name + "\" not found in build artifacts") { !hits.isEmpty }
+    out.file(hits[0]!)
+  }
+
+  """
+  Build and run a workspace binary (`cargo run --bin <name> -- <args...>`),
+  returning its stdout. Reuses the cached per-crate build from `binary`.
+  """
+  pub run(ws: Workspace!, name: String!, args: [String!]! = []): String! {
+    let files = projectFiles(ws)
+    let bin = binary(ws, name)
+    exec(
+      projectToolchain(files.nonRust)
+        .withMountedDirectory("/src", files.source, readOnly: true)
+        .withMountedFile("/tmp/rust-bin/" + name, bin)
+        .withWorkdir("/src"),
+      ["/tmp/rust-bin/" + name] + args,
+    ).stdout
+  }
+
+  """
+  Build workspace API documentation (`cargo doc --workspace --no-deps`).
+  Respects `denyWarnings` via `RUSTDOCFLAGS="-D warnings"`.
+  """
+  pub doc(ws: Workspace!): Void {
+    let files = projectFiles(ws)
+    let base = projectToolchain(files.nonRust).withDirectory("/src", files.source).withWorkdir("/src")
+    let configured = if (denyWarnings) { base.withEnvVariable("RUSTDOCFLAGS", "-D warnings") } else { base }
+    exec(configured, ["cargo", "doc", "--no-deps"] + cargoFlags).sync
+    null
+  }
+
+  """
+  Build and run workspace benchmarks (`cargo bench`). Pass `noRun: true` to
+  compile benchmark targets without executing them.
+  """
+  pub bench(ws: Workspace!, packages: [String!]! = [], noRun: Boolean! = false): Void {
+    let files = projectFiles(ws)
+    let flags: [String!]! = if (noRun) { ["--no-run"] } else { [] }
+    oneCommand(files.source, ["bench"] + flags, [], packages).sync
+    null
+  }
+
+  """
+  Build the workspace twice from a clean target directory (separated by a 1 s
+  clock tick) and compare SHA-256 digests of every published artifact. Fails
+  listing any non-deterministic files (such as embedded timestamps or random
+  build-script outputs) that would break cross-machine caching.
+  """
+  pub audit(ws: Workspace!): String! {
+    let files = projectFiles(ws)
+    let script = [
+      "set -eu",
+      "hash_out() {",
+      "  (cd /t && find . -type f ! -path '*/build/*' ! -path '*/deps/*' ! -path '*/incremental/*' ! -path '*/examples/*' ! -path '*/.fingerprint/*' ! -name '*.d' ! -name '.cargo-lock' ! -name '.cargo-artifact-lock' ! -name '.cargo-build-lock' ! -name 'CACHEDIR.TAG' ! -name '.rustc_info.json' | LC_ALL=C sort | xargs -r sha256sum) > \"$1\"",
+      "}",
+      "cargo build \"$@\"",
+      "hash_out /tmp/audit-1.sha256",
+      "rm -rf /t/*",
+      "sleep 1.1",
+      "cargo build \"$@\"",
+      "hash_out /tmp/audit-2.sha256",
+      "if ! diff -u /tmp/audit-1.sha256 /tmp/audit-2.sha256; then",
+      "  echo 'error: non-deterministic build artifacts detected between two clean builds' >&2",
+      "  exit 1",
+      "fi",
+      "count=$(wc -l < /tmp/audit-1.sha256)",
+      "echo \"deterministic: $count artifact(s) identical across two clean builds\"",
+      "cat /tmp/audit-1.sha256",
+    ].join("\n")
+    let ctr = withFallbackPackageEnv(projectToolchain(files.nonRust).withDirectory("/src", files.source).withWorkdir("/src"), "build")
+    exec(ctr, ["sh", "-c", script, "rust-audit"] + cargoFlags).stdout
+  }
+
+  """
   Build and return the same cached artifacts as `artifacts`.
   """
   pub devArtifacts(ws: Workspace!): Directory! {
@@ -846,8 +936,7 @@ type Rust {
   }
 
   """
-  Create or update Cargo.lock, the one file this module writes to a project.
-  Other dependencies keep their locked versions.
+  Create or update Cargo.lock. Other dependencies keep their locked versions.
   """
   pub lockfile(ws: Workspace!): Changeset! @generate {
     let files = projectFiles(ws)
