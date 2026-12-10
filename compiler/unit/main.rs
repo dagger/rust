@@ -12,7 +12,7 @@
 mod json;
 mod runner;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -20,6 +20,11 @@ use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{exit, Command, Stdio};
+
+const PACKAGE_ENV_KEYS_VAR: &str = "DAGGER_RUST_PACKAGE_ENV_KEYS";
+const NORMALIZE_CHUNK_SIZE: usize = 4 * 1024 * 1024;
+const NORMALIZE_OVERLAP: usize = 256;
+const SIGKILL: i32 = 9;
 
 extern "C" {
     fn setsid() -> i32;
@@ -51,14 +56,7 @@ fn cmd_compile(meta_only: bool, args: &[String]) {
     let state = &args[5];
     let deps = &args[6..];
 
-    let file_name = Path::new(script)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("unit");
-    let id = file_name
-        .strip_suffix(".json")
-        .or_else(|| file_name.strip_suffix(".sh"))
-        .unwrap_or(file_name);
+    let id = unit_id_from_script(script, "unit");
     let status_path = format!("/res/{id}.status");
 
     fs::create_dir_all("/res").expect("mkdir /res");
@@ -70,15 +68,7 @@ fn cmd_compile(meta_only: bool, args: &[String]) {
         exit(0);
     }
 
-    if Path::new("/view/inputs.tar").is_file() {
-        let st = Command::new("tar")
-            .args(["-xf", "/view/inputs.tar", "-C", "/"])
-            .status()
-            .expect("tar");
-        if !st.success() {
-            exit(1);
-        }
-    }
+    unpack_view_tar();
 
     let reads_path = format!("{script}.reads");
     if let Ok(reads) = fs::read_to_string(&reads_path) {
@@ -98,14 +88,17 @@ fn cmd_compile(meta_only: bool, args: &[String]) {
         }
     }
 
-    let spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
+    let mut spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
         eprintln!("unit compile: {e}");
         exit(1);
     });
+    let pkg_env_keys = env::var(PACKAGE_ENV_KEYS_VAR).ok();
+    apply_package_env_overrides(&mut spec.env, pkg_env_keys.as_deref(), |k| env::var(k).ok());
     let mut cmd = Command::new(&spec.argv[0]);
     cmd.args(&spec.argv[1..])
         .current_dir(&spec.cwd)
-        .envs(&spec.env);
+        .envs(&spec.env)
+        .env_remove(PACKAGE_ENV_KEYS_VAR);
     if !meta_only && state != "-" {
         cmd.arg("-C").arg(format!("incremental={state}"));
     }
@@ -165,25 +158,27 @@ fn cmd_compile(meta_only: bool, args: &[String]) {
     let mut warnings: usize = 0;
 
     for line in stderr_str.lines() {
-        if line.starts_with(r#"{"$message_type":"diagnostic""#) {
-            if is_workspace && line.contains(r#""level":"warning""#) {
-                warnings += 1;
+        match json::parse_rustc_message(line) {
+            Some(json::RustcMessage::Diagnostic { level, rendered }) => {
+                if is_workspace && level == "warning" {
+                    warnings += 1;
+                }
+                if let Some(text) = rendered {
+                    rendered_log.push_str(&text);
+                }
             }
-            if let Some(text) = extract_json_rendered(line) {
-                rendered_log.push_str(&text);
+            Some(json::RustcMessage::Artifact { .. } | json::RustcMessage::Other) => {
+                // Skip non-diagnostic JSON artifact messages.
             }
-        } else if line.starts_with(r#"{"$message_type""#) {
-            // Skip non-diagnostic JSON artifact messages.
-        } else {
-            rendered_log.push_str(line);
-            rendered_log.push('\n');
+            None => {
+                rendered_log.push_str(line);
+                rendered_log.push('\n');
+            }
         }
     }
 
     fs::write("/res/log", rendered_log.as_bytes()).expect("write /res/log");
-    if !rendered_log.is_empty() && !meta_only {
-        let _ = std::io::stderr().write_all(rendered_log.as_bytes());
-    } else if !rendered_log.is_empty() && code != 0 {
+    if !rendered_log.is_empty() && (!meta_only || code != 0) {
         let _ = std::io::stderr().write_all(rendered_log.as_bytes());
     }
     if is_workspace {
@@ -200,7 +195,9 @@ fn run_quit_on_rmeta(cmd: &mut Command, out_dir: &Path) -> (i32, Vec<u8>) {
     cmd.stdout(Stdio::inherit()).stderr(Stdio::piped());
     unsafe {
         cmd.pre_exec(|| {
-            setsid();
+            if setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
             Ok(())
         });
     }
@@ -218,10 +215,13 @@ fn run_quit_on_rmeta(cmd: &mut Command, out_dir: &Path) -> (i32, Vec<u8>) {
             Ok(0) => break,
             Ok(_) => {
                 captured.extend_from_slice(line.as_bytes());
-                if line.contains(r#""$message_type":"artifact""#) && line.contains(r#""emit":"metadata""#) {
+                if matches!(
+                    json::parse_rustc_message(&line),
+                    Some(json::RustcMessage::Artifact { ref emit }) if emit == "metadata"
+                ) {
                     got_rmeta = true;
                     unsafe {
-                        kill(-pid, 9);
+                        kill(-pid, SIGKILL);
                     }
                     break;
                 }
@@ -245,12 +245,40 @@ fn run_quit_on_rmeta(cmd: &mut Command, out_dir: &Path) -> (i32, Vec<u8>) {
     (status.code().unwrap_or(1), captured)
 }
 
+/// Re-apply explicit `packageEnv` overrides from the container environment so
+/// they take precedence over any stale value captured in `spec.env` at plan time.
+fn apply_package_env_overrides<F>(
+    spec_env: &mut BTreeMap<String, String>,
+    keys_csv: Option<&str>,
+    lookup: F,
+) where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(keys) = keys_csv else {
+        return;
+    };
+    for key in keys.split(',').filter(|k| !k.is_empty()) {
+        if let Some(val) = lookup(key) {
+            spec_env.insert(key.to_string(), val);
+        }
+    }
+}
+
 /// Normalize random incremental session tokens in `.rlib` ar archives in-place.
 /// Only the ar member headers, GNU `//` long-filename table, and `lib.rmeta*`
 /// metadata members contain `.<token>.rcgu.o` strings; large `.rcgu.o` object
 /// payloads are skipped via seek so normalization takes < 1 ms even on 100 MB
-/// archives.
+/// archives. Large `lib.rmeta` members are streamed in overlapped chunks with
+/// no arbitrary size cap.
 fn normalize_rlib(path: &Path) -> std::io::Result<()> {
+    normalize_rlib_with_chunk(path, NORMALIZE_CHUNK_SIZE, NORMALIZE_OVERLAP)
+}
+
+fn normalize_rlib_with_chunk(
+    path: &Path,
+    chunk_size: usize,
+    overlap: usize,
+) -> std::io::Result<()> {
     let mut f = OpenOptions::new().read(true).write(true).open(path)?;
     let mut magic = [0u8; 8];
     if f.read_exact(&mut magic).is_err() || &magic != b"!<arch>\n" {
@@ -270,6 +298,14 @@ fn normalize_rlib(path: &Path) -> std::io::Result<()> {
             Ok(s) => s,
             Err(_) => break,
         };
+        let member_start = match pos.checked_add(60) {
+            Some(s) => s,
+            None => break,
+        };
+        let member_end = match member_start.checked_add(size) {
+            Some(e) if e <= file_len => e,
+            _ => break,
+        };
         let mut name_buf = [0u8; 16];
         name_buf.copy_from_slice(&hdr[0..16]);
         if zero_rcgu_tokens(&mut name_buf) {
@@ -278,17 +314,40 @@ fn normalize_rlib(path: &Path) -> std::io::Result<()> {
         }
         let name = std::str::from_utf8(&hdr[0..16]).unwrap_or("").trim();
         let is_meta = name == "//" || name.starts_with("lib.rmeta");
-        if is_meta && size > 0 && size <= 64 * 1024 * 1024 {
-            let mut body = vec![0u8; size as usize];
-            f.seek(SeekFrom::Start(pos + 60))?;
-            f.read_exact(&mut body)?;
-            if zero_rcgu_tokens(&mut body) {
-                f.seek(SeekFrom::Start(pos + 60))?;
-                f.write_all(&body)?;
-            }
+        if is_meta && size > 0 {
+            normalize_member_range(&mut f, member_start, size, chunk_size, overlap)?;
         }
-        let advance = 60 + size + (size & 1);
-        pos += advance;
+        pos = match member_end.checked_add(size & 1) {
+            Some(next) => next,
+            None => break,
+        };
+    }
+    Ok(())
+}
+
+fn normalize_member_range(
+    f: &mut fs::File,
+    member_start: u64,
+    size: u64,
+    chunk_size: usize,
+    overlap: usize,
+) -> std::io::Result<()> {
+    let chunk = chunk_size.max(overlap + 1);
+    let buf_len = usize::try_from(size).map_or(chunk, |s| s.min(chunk));
+    let mut buf = vec![0u8; buf_len];
+    let mut offset: u64 = 0;
+    while offset < size {
+        let len = usize::try_from(size - offset).map_or(buf.len(), |r| r.min(buf.len()));
+        f.seek(SeekFrom::Start(member_start + offset))?;
+        f.read_exact(&mut buf[..len])?;
+        if zero_rcgu_tokens(&mut buf[..len]) {
+            f.seek(SeekFrom::Start(member_start + offset))?;
+            f.write_all(&buf[..len])?;
+        }
+        if offset + (len as u64) >= size {
+            break;
+        }
+        offset += (len - overlap) as u64;
     }
     Ok(())
 }
@@ -326,19 +385,29 @@ fn is_lower_alnum(b: u8) -> bool {
 
 fn collect_missing_from_stderr(stderr: &str, own_rel: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    for needle in ["couldn't read `", "couldn't find file `", "couldn\u{2019}t read `", "couldn\u{2019}t find file `"] {
+    let patterns: &[(&str, char, &str)] = &[
+        ("couldn't read `", '`', ""),
+        ("couldn't find file `", '`', ""),
+        ("couldn\u{2019}t read `", '`', ""),
+        ("couldn\u{2019}t find file `", '`', ""),
+        ("folder '", '\'', " does not exist"),
+    ];
+    for &(needle, close, suffix) in patterns {
         let mut rest = stderr;
         while let Some(idx) = rest.find(needle) {
             let after = &rest[idx + needle.len()..];
-            if let Some(end) = after.find('`') {
+            if let Some(end) = after.find(close) {
                 let raw = &after[..end];
-                let abs = lexical_abs(Path::new("/src"), Path::new(raw));
-                if let Some(rel) = abs.to_str().and_then(|s| s.strip_prefix("/src/")) {
-                    if !abs.exists() {
-                        out.insert(format!("{own_rel}\t{rel}"));
+                let trailing = &after[end + close.len_utf8()..];
+                if suffix.is_empty() || trailing.starts_with(suffix) {
+                    let abs = lexical_abs(Path::new("/src"), Path::new(raw));
+                    if let Some(rel) = abs.to_str().and_then(|s| s.strip_prefix("/src/")) {
+                        if !rel.is_empty() && !abs.exists() {
+                            out.insert(format!("{own_rel}\t{rel}"));
+                        }
                     }
                 }
-                rest = &after[end + 1..];
+                rest = trailing;
             } else {
                 break;
             }
@@ -401,53 +470,32 @@ fn lexical_abs(base: &Path, path: &Path) -> PathBuf {
     res
 }
 
-/// Extract and unescape the `"rendered":"..."` field from a rustc JSON diagnostic line.
-fn extract_json_rendered(line: &str) -> Option<String> {
-    let key = r#""rendered":""#;
-    let start = line.rfind(key)? + key.len();
-    let bytes = line.as_bytes();
-    let mut i = start;
-    let mut out = String::new();
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => return Some(out),
-            b'\\' => {
-                i += 1;
-                if i >= bytes.len() {
-                    break;
-                }
-                match bytes[i] {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'b' => out.push('\u{0008}'),
-                    b'f' => out.push('\u{000c}'),
-                    b'u' if i + 4 < bytes.len() => {
-                        if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 5]) {
-                            if let Ok(code) = u32::from_str_radix(hex, 16) {
-                                if let Some(ch) = char::from_u32(code) {
-                                    out.push(ch);
-                                }
-                            }
-                        }
-                        i += 4;
-                    }
-                    other => out.push(other as char),
-                }
-                i += 1;
-            }
-            _ => {
-                let s = &line[i..];
-                let ch = s.chars().next()?;
-                out.push(ch);
-                i += ch.len_utf8();
-            }
+/// Extract the unit identifier from an action script path by stripping `.json` or `.sh`.
+fn unit_id_from_script<'a>(script: &'a str, fallback: &'a str) -> &'a str {
+    let file_name = Path::new(script)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(fallback);
+    file_name
+        .strip_suffix(".json")
+        .or_else(|| file_name.strip_suffix(".sh"))
+        .unwrap_or(file_name)
+}
+
+/// Unpack `/view/inputs.tar` into `/` when present.
+fn unpack_view_tar() {
+    if Path::new("/view/inputs.tar").is_file() {
+        let st = Command::new("tar")
+            .args(["-xf", "/view/inputs.tar", "-C", "/"])
+            .status()
+            .unwrap_or_else(|e| {
+                eprintln!("unpack /view/inputs.tar: {e}");
+                exit(1);
+            });
+        if !st.success() {
+            exit(1);
         }
     }
-    None
 }
 
 /// Replay a test invocation recorded by Cargo's runner or rustdoc.
@@ -461,36 +509,24 @@ fn cmd_run(args: &[String]) {
     let temporary = &args[2];
     let deps = &args[3..];
     fs::create_dir_all("/res").expect("mkdir /res");
-    let file_name = Path::new(script)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("test");
-    let id = file_name
-        .strip_suffix(".json")
-        .or_else(|| file_name.strip_suffix(".sh"))
-        .unwrap_or(file_name);
+    let id = unit_id_from_script(script, "test");
     let outcome = format!("/res/{id}.test");
 
     if deps.iter().any(|dep| Path::new(dep).join(".outside").exists()) {
         fs::write(&outcome, b"").expect("write outcome");
         exit(0);
     }
-    if Path::new("/view/inputs.tar").is_file() {
-        let st = Command::new("tar")
-            .args(["-xf", "/view/inputs.tar", "-C", "/"])
-            .status()
-            .expect("tar");
-        if !st.success() {
-            exit(1);
-        }
-    }
+    unpack_view_tar();
     if !temporary.is_empty() {
         fs::create_dir_all(temporary).expect("mkdir cargo-tmpdir");
     }
-    let spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
+    let mut spec = json::ActionSpec::read(Path::new(script)).unwrap_or_else(|e| {
         eprintln!("unit run: {e}");
         exit(1);
     });
+    let pkg_env_keys = env::var(PACKAGE_ENV_KEYS_VAR).ok();
+    apply_package_env_overrides(&mut spec.env, pkg_env_keys.as_deref(), |k| env::var(k).ok());
+    spec.env.remove(PACKAGE_ENV_KEYS_VAR);
     let cfg = runner::RunConfig::from_env();
     let code = runner::run_test_spec(&spec, &cfg);
     if code == 0 {
@@ -513,15 +549,7 @@ fn cmd_script_run(args: &[String]) {
     let directory = &args[2];
     fs::create_dir_all("/res").expect("mkdir /res");
     fs::create_dir_all(out).expect("mkdir out");
-    if Path::new("/view/inputs.tar").is_file() {
-        let st = Command::new("tar")
-            .args(["-xf", "/view/inputs.tar", "-C", "/"])
-            .status()
-            .expect("tar");
-        if !st.success() {
-            exit(1);
-        }
-    }
+    unpack_view_tar();
     let jobs = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
@@ -655,4 +683,114 @@ fn realpath_m(base: &Path, path: &Path) -> PathBuf {
         }
     }
     cur
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_ar_member(out: &mut Vec<u8>, name: &str, body: &[u8]) {
+        let mut hdr = [b' '; 60];
+        let name_bytes = name.as_bytes();
+        let copy_len = name_bytes.len().min(16);
+        hdr[..copy_len].copy_from_slice(&name_bytes[..copy_len]);
+        let size_str = format!("{}", body.len());
+        hdr[48..48 + size_str.len()].copy_from_slice(size_str.as_bytes());
+        hdr[58] = b'`';
+        hdr[59] = b'\n';
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(body);
+        if body.len() & 1 == 1 {
+            out.push(b'\n');
+        }
+    }
+
+    #[test]
+    fn collect_missing_handles_rust_embed_panic() {
+        let stderr = r#"{"$message_type":"diagnostic","message":"proc-macro derive panicked","children":[{"message":"message: #[derive(RustEmbed)] folder '/src/crates/assets/../../assets' does not exist. cwd: '/src'"}],"rendered":"= help: message: #[derive(RustEmbed)] folder '/src/crates/assets/../../assets/' does not exist. cwd: '/src'\n"}"#;
+        let got = collect_missing_from_stderr(stderr, "crates/assets");
+        assert_eq!(got, BTreeSet::from(["crates/assets\tassets".to_string()]));
+    }
+
+    #[test]
+    fn collect_missing_ignores_non_missing_folder_quote() {
+        let stderr = "note: folder '/src/crates/assets/../../assets' is ignored\n";
+        let got = collect_missing_from_stderr(stderr, "crates/assets");
+        assert!(got.is_empty());
+    }
+
+    #[test]
+    fn collect_missing_handles_include_and_rust_embed_together() {
+        let stderr = "error: couldn't read `/src/crates/app/../../NOTE.txt`: No such file\n\
+                      #[derive(RustEmbed)] folder '/src/crates/app/../../assets' does not exist\n";
+        let got = collect_missing_from_stderr(stderr, "crates/app");
+        assert_eq!(
+            got,
+            BTreeSet::from([
+                "crates/app\tNOTE.txt".to_string(),
+                "crates/app\tassets".to_string(),
+            ])
+        );
+    }
+
+    #[test]
+    fn normalize_rlib_streams_across_chunk_boundaries_and_skips_objects() {
+        let mut archive = b"!<arch>\n".to_vec();
+        // Long filename table with random rcgu token
+        write_ar_member(&mut archive, "//", b"foo.ab12cd34ef56.rcgu.o/\n");
+        // lib.rmeta with a token placed right across a 64-byte chunk boundary
+        let mut rmeta = vec![b'X'; 56];
+        rmeta.extend_from_slice(b"crate.9z8y7x6w5v4u.rcgu.o");
+        rmeta.extend_from_slice(&[b'Y'; 64]);
+        rmeta.extend_from_slice(b"tail.1a2b3c4d.rcgu.o");
+        write_ar_member(&mut archive, "lib.rmeta", &rmeta);
+        // Object member payload must NOT be modified, though its header name is
+        let obj_body = b"keep.deadbeef1234.rcgu.o";
+        write_ar_member(&mut archive, "a.1234abcd.rcgu.o", obj_body);
+
+        let tmp = env::temp_dir().join(format!(
+            "dagger-unit-norm-chunk-{}.rlib",
+            std::process::id()
+        ));
+        fs::write(&tmp, &archive).expect("write temp rlib");
+        normalize_rlib_with_chunk(&tmp, 64, 32).expect("normalize");
+        let after = fs::read(&tmp).expect("read normalized");
+        let _ = fs::remove_file(&tmp);
+
+        let text = String::from_utf8_lossy(&after);
+        assert!(text.contains("foo.000000000000.rcgu.o/"), "long filename table normalized");
+        assert!(text.contains("crate.000000000000.rcgu.o"), "boundary-spanning token in lib.rmeta normalized");
+        assert!(text.contains("tail.00000000.rcgu.o"), "trailing token in lib.rmeta normalized");
+        assert!(text.contains("keep.deadbeef1234.rcgu.o"), "object payload left untouched");
+    }
+
+    #[test]
+    fn unit_id_from_script_strips_known_suffixes() {
+        assert_eq!(unit_id_from_script("/plan/u001.json", "unit"), "u001");
+        assert_eq!(unit_id_from_script("/plan/t042.sh", "test"), "t042");
+        assert_eq!(unit_id_from_script("/plan/raw", "unit"), "raw");
+        assert_eq!(unit_id_from_script("/", "fallback"), "fallback");
+    }
+
+    #[test]
+    fn package_env_overrides_stale_spec_env() {
+        let mut spec_env = BTreeMap::from([
+            ("PATH".to_string(), "/usr/bin:/t/deps".to_string()),
+            ("BASE_TAG".to_string(), "stale-plan-time".to_string()),
+            ("KEEP_ME".to_string(), "from-cargo".to_string()),
+        ]);
+        let container_env = BTreeMap::from([
+            ("BASE_TAG".to_string(), "fresh-override".to_string()),
+            ("NEW_VAR".to_string(), "added-val".to_string()),
+        ]);
+        apply_package_env_overrides(
+            &mut spec_env,
+            Some("BASE_TAG,NEW_VAR"),
+            |k| container_env.get(k).cloned(),
+        );
+        assert_eq!(spec_env.get("BASE_TAG").map(String::as_str), Some("fresh-override"));
+        assert_eq!(spec_env.get("NEW_VAR").map(String::as_str), Some("added-val"));
+        assert_eq!(spec_env.get("PATH").map(String::as_str), Some("/usr/bin:/t/deps"));
+        assert_eq!(spec_env.get("KEEP_ME").map(String::as_str), Some("from-cargo"));
+    }
 }

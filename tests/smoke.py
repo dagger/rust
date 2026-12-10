@@ -715,29 +715,136 @@ mod runner_tests {
         assert b"mold " in mold_bin, "expected mold linker signature in exported binary"
         print("PASS linker-mold-verified-elf", flush=True)
 
-        # `extraInputs` mounts the declared owner upfront on pass 1 without
-        # triggering the full-workspace fallback (so undeclared siblings stay unmounted).
+        # `extraInputs` mounts ONLY the declared root subpath(s) upfront on pass 1
+        # without mounting unrelated root files or triggering the full-workspace fallback.
         write("shared-fixture.txt", "extra-input-ok\n")
+        write("assets/greeting.txt", "hello-assets\n")
+        write("UNRELATED_ROOT.txt", "do-not-mount\n")
         write("app/tests/reads_extra.rs", '''#[test]
 fn reads_declared_extra_input() {
     let text = std::fs::read_to_string("../shared-fixture.txt").expect("shared-fixture.txt");
     assert_eq!(text.trim(), "extra-input-ok");
+    let asset = std::fs::read_to_string("../assets/greeting.txt").expect("assets/greeting.txt");
+    assert_eq!(asset.trim(), "hello-assets");
+    assert!(
+        !std::path::Path::new("../UNRELATED_ROOT.txt").exists(),
+        "unrelated root file should stay unmounted when extraInputs slices a root subpath"
+    );
     assert!(
         !std::path::Path::new("../lib/src/lib.rs").exists(),
         "undeclared sibling package should stay unmounted (must not fall back to full /src)"
     );
 }
 ''')
-        configure("locked = true", 'extraInputs = ["smoke-app:../shared-fixture.txt"]', 'testFilter = "reads_declared_extra_input"')
+        configure("locked = true", 'extraInputs = ["smoke-app:../shared-fixture.txt", "smoke-app:../assets"]', 'testFilter = "reads_declared_extra_input"')
         run("extra-inputs-narrow-test", ["check", "--rust", "--rust-crate=smoke-app"])
 
-        # Per-package scoped env (`packageEnv`) reaches `option_env!()` in the compiled binary.
+        # `extraInputs` also includes the declared path in narrow planning (`extraPlanGlobs`
+        # must emit `"!"`-prefixed includes so `planFiles` mounts it on pass 1).
+        orig_build_rs_extra = (project / "lib/build.rs").read_text()
+        write("lib/build.rs", '''fn main() {
+    println!("cargo:rerun-if-changed=../shared-fixture.txt");
+    let text = std::fs::read_to_string("../shared-fixture.txt").expect("shared-fixture.txt");
+    let value = if text.trim() == "extra-input-ok" { 40 } else { 0 };
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("value.rs"), format!("pub const BUILT: u32 = {value};\\n")).unwrap();
+}
+''')
+        configure("locked = true", 'extraInputs = ["smoke-lib:../shared-fixture.txt"]')
+        built("extra-inputs-narrow-plan-build-script", "artifacts", 42)
+        write("lib/build.rs", orig_build_rs_extra)
+
+        # Nested workspace member directories are excluded from their parent
+        # package's mounted sources (e.g. `app/sub` excluded when compiling/testing `app`).
+        orig_root_toml = (project / "Cargo.toml").read_text()
+        orig_lock = (project / "Cargo.lock").read_text()
+        write("Cargo.toml", orig_root_toml.replace('members = ["lib", "macro", "app"]', 'members = ["lib", "macro", "app", "app/sub"]'))
+        write("app/sub/Cargo.toml", '[package]\nname = "smoke-sub"\nversion = "0.1.0"\nedition = "2021"\n')
+        write("app/sub/src/lib.rs", "pub fn sub_val() -> u32 { 7 }\n#[test]\nfn sub_ok() { assert_eq!(sub_val(), 7); }\n")
+        write("app/tests/nested_excluded.rs", '''#[test]
+fn excludes_nested_workspace_member() {
+    assert!(
+        !std::path::Path::new("sub/src/lib.rs").exists(),
+        "nested workspace member app/sub should be excluded from app packageSources"
+    );
+}
+''')
+        configure('testFilter = "excludes_nested_workspace_member"')
+        run("nested-member-excluded-from-parent", ["check", "--rust", "--rust-crate=smoke-app"])
+        configure()
+        run("nested-member-tests-pass", ["check", "--rust", "--rust-crate=smoke-sub"])
+        write("Cargo.toml", orig_root_toml)
+        write("Cargo.lock", orig_lock)
+        (project / "app/tests/nested_excluded.rs").unlink()
+        subprocess.run(["rm", "-rf", str(project / "app/sub")], check=True)
+
+        # `rust-embed` support: both static `#[folder = "..."]` detection in
+        # `declaredExtras` (narrow root subpath mount, pass 1) AND `settledUnits`
+        # recovery on `folder '...' does not exist` when not statically declared.
+        orig_macro_rs = (project / "macro/src/lib.rs").read_text()
+        write("dynamic-assets/token.txt", "dyn-ok\n")
+        write("macro/src/lib.rs", orig_macro_rs + '''
+#[proc_macro_derive(EmbedFolder, attributes(folder))]
+pub fn embed_folder(input: TokenStream) -> TokenStream {
+    let text = input.to_string();
+    let needle = "folder = \\"";
+    let start = text.find(needle).expect("folder attr") + needle.len();
+    let end = text[start..].find('"').expect("closing quote");
+    let rel = &text[start..start + end];
+    let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(rel);
+    if !dir.exists() {
+        panic!("#[derive(RustEmbed)] folder '{}' does not exist", dir.display());
+    }
+    let _ = std::fs::read_to_string(dir.join("greeting.txt")).expect("greeting.txt");
+    assert!(
+        !dir.parent().unwrap().join("UNRELATED_ROOT.txt").exists(),
+        "#[folder = ...] should slice only the target root subpath, not whole root"
+    );
+    "".parse().unwrap()
+}
+
+#[proc_macro]
+pub fn check_dynamic_folder(_: TokenStream) -> TokenStream {
+    let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../dynamic-assets");
+    if !dir.exists() {
+        panic!("#[derive(RustEmbed)] folder '{}' does not exist", dir.display());
+    }
+    let _ = std::fs::read_to_string(dir.join("token.txt")).expect("token.txt");
+    "true".parse().unwrap()
+}
+''')
+        write("app/src/main.rs", '''#[derive(smoke_macro::EmbedFolder)]
+#[folder = "../assets"]
+struct AppAssets;
+
+fn main() {
+    let _ = AppAssets;
+    println!("embed-static-ok");
+}
+''')
+        configure("locked = true")
+        built("rust-embed-static-folder", "artifacts", "embed-static-ok")
+        write("app/src/main.rs", '''fn main() {
+    assert!(smoke_macro::check_dynamic_folder!());
+    println!("embed-settled-ok");
+}
+''')
+        built("rust-embed-settled-recovery", "artifacts", "embed-settled-ok")
+        write("macro/src/lib.rs", orig_macro_rs)
+
+        # Per-package scoped env (`packageEnv`) reaches `option_env!()`, overrides
+        # stale plan-time `spec.env` values (e.g. from `.cargo/config.toml` `[env]`),
+        # and applies to external crates without breaking detached compilation.
+        write(".cargo/config.toml", '[env]\nSMOKE_TAG = "stale-plan-time"\n')
         write("app/src/main.rs", '''fn main() {
     println!("{}", option_env!("SMOKE_TAG").unwrap_or("unset"));
 }
 ''')
-        configure("locked = true", 'packageEnv = ["smoke-app:SMOKE_TAG=scoped-ok"]')
+        configure("locked = true")
+        built("package-env-plan-time-default", "artifacts", "stale-plan-time")
+        configure("locked = true", 'packageEnv = ["smoke-app:SMOKE_TAG=scoped-ok", "itoa:SMOKE_EXT_TAG=ext-ok"]')
         built("package-env-scoped-artifacts", "artifacts", "scoped-ok")
+        (project / ".cargo/config.toml").unlink()
 
         # `binary` exports one executable and `run` executes it with args.
         write("app/src/main.rs", '''fn main() {

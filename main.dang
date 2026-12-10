@@ -565,7 +565,8 @@ type Rust {
         if (dir == "") { [] } else { dir.split("/") }
       }
       let rel = normalizePath(baseSegs + raw.split("/")).join("/")
-      if (rel == "" or acc.contains(rel)) { acc } else { acc + [rel, rel + "/**"] }
+      let inc = "!" + rel
+      if (rel == "" or acc.contains(inc)) { acc } else { acc + [inc, inc + "/**"] }
     }
   }
 
@@ -617,11 +618,16 @@ type Rust {
         # ones the build's passes settled on are given from the start, in
         # the order that settled them.
         let lacked = lackedSources(partial)
-        let found = if (build == null or lacked.isEmpty) { [] :: [String!]! } else { build!.named }
-        let settled = widened(again, source, manifestFiles, crates, kind, packages, exclude, found + lacked.filter { glob => !found.contains(glob) })
+        let seed = if (lacked.isEmpty) {
+          [] :: [String!]!
+        } else {
+          let fromBuild = if (build == null) { [] :: [String!]! } else { build!.named }
+          (declaredGlobs + fromBuild + lacked).uniq
+        }
+        let settled = widened(again, source, manifestFiles, crates, kind, packages, exclude, seed)
         {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives, answers: waves.answers}}
       } else {
-        {{partial: partial, plan: partial, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
+        {{partial: partial, plan: partial, named: declaredGlobs, archives: waves.archives, answers: waves.answers}}
       }
     } else {
       {{partial: waves.pass, plan: waves.pass, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
