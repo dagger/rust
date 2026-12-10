@@ -130,9 +130,9 @@ For standard `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test 
 | --- | --- |
 | `dagger check tests/planning` | Native `rustc --test -D warnings` suites for both `compiler/planner/` (JSON, TOML, SHA-256, tar, `package_files`, `wave`, `script_cache`, adversarial `narrow_needed`) and `compiler/unit/` (9 adversarial runner tests: env/cwd isolation, `abort()` sibling survival, `setsid` timeout + orphan reaping, leaked-FD child cleanup, 512 KiB pipe drain, per-test flake retries, `run-custom`, ignored/filter), plus `trace_steps` checks. |
 | `dagger check tests/scheduling` | Proves ready compiles start immediately without waiting on unrelated branches. |
-| `dagger check tests/cache-contract` | Differential check comparing recorded DAG, test targets, and compiler/test failures against fresh Cargo, plus fault-injection mutations (`cache-contract-mutations`). |
+| `dagger check tests/cache-contract` | Differential check comparing recorded DAG, test targets, and compiler/test failures against fresh Cargo. |
+| `dagger check tests/cache-contract-mutations` | Fault-injection gate verifying `cache-contract` catches missing compiler inputs, skipped doctests, over-broad selection keys, and hidden helper binaries. |
 | `dagger check tests/impact` | End-to-end trace assertions on exact compiled/tested sets across edits, commits, multi-target isolation, adversarial `build.rs` reads, `unifyFeatures`/`unifyExclude`, and `packageEnv`. |
 | `dagger check tests/smoke` | Public CLI checks across workspace layouts, features, build scripts, profiles, `denyWarnings`, nextest runner settings, `linker = "mold"` ELF verification, `extraInputs` narrow-mount verification, `packageEnv`, and `perCrate = false` fallback. |
 | `dagger check tests/soundness` | Randomized edit/commit/revert differential fuzzer asserting output identity against `perCrate = false`. |
 | `dagger check go-sdk/generate/stale` | Verifies generated Go SDK dispatch files in `compiler/replay/` match `compiler/replay/main.go`. |
-| `tests/tla/RustCache.tla` | Standalone executable TLA+ specification (run via `dagger api call tests cache-model`, not in CI) documenting the four abstract cache-key invariants (`PlanComplete`, `CacheSound`, `ReuseUnchanged`, `EmitsEveryUnit`) with 15 fault mutations. |

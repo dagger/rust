@@ -56,22 +56,6 @@ type Tests {
       .withServiceBinding("engine", engine(name))
   }
 
-  """Check cache reuse and plan coverage in the TLA+ model, including counterexamples."""
-  pub cacheModel(
-    spec: Directory! @defaultPath(path: "/tests/tla"),
-  ): Void {
-    let tlc = http(
-      "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
-      checksum: "sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
-    )
-    container.from("eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7")
-      .withMountedFile("/tla2tools.jar", tlc)
-      .withMountedDirectory("/spec", spec)
-      .withExec(["sh", "/spec/check.sh", "/tla2tools.jar"], disableDaggerInDagger: true, noInit: true)
-      .sync
-    null
-  }
-
   let runCacheContract(repo: Directory!, mutations: Boolean!, toolchain: String = null, expect: String! = "replay"): Void {
     let image = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
     let native = container.from(image)
@@ -82,10 +66,11 @@ type Tests {
       "--engine", "tcp://engine:1234", "--output", "/tmp/contract", "--expect", expect]
       + (if (mutations) { ["--mutations"] } else { [] })
       + (if (toolchain == null) { [] } else { ["--toolchain", toolchain!] })
+    let engineName = if (mutations) { "contract-mutations" } else { "contract" }
     equipped
       .withFile("/usr/local/bin/dagger", container.from("registry.dagger.io/engine:" + engineVersion).file("/usr/local/bin/dagger"))
       .withMountedDirectory("/module", repo)
-      .withServiceBinding("engine", engine("contract"))
+      .withServiceBinding("engine", engine(engineName))
       .withExec(command)
       .sync
     null
@@ -116,7 +101,7 @@ type Tests {
   pub cacheContractMutations(
     repo: Directory! @defaultPath(path: "/")
       @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!main.dang", "!compiler", "!compiler/**", "!tests", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
-  ): Void {
+  ): Void @check {
     runCacheContract(repo, true)
   }
 

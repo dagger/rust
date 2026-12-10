@@ -65,19 +65,15 @@ fresh Cargo. The impact check catches excess work. For example, the first
 selection of an unchanged package must reuse its compiler and test results
 when the workspace run provided the same inputs.
 
-Run the deliberate failures when changing a cache boundary.
+Run the deliberate failure gate when changing a cache boundary (also wired as `@check` in CI):
 
 ```sh
-dagger api call tests cache-contract-mutations
-dagger api call tests cache-model
+dagger check tests/cache-contract-mutations
 ```
 
-The first command removes a compiler environment variable, skips a
-doctest, adds the whole selection to a key and hides a helper binary from
-an integration test that embeds it. The contract must catch all four.
-The TLA+ model enumerates edits, commits, reversions and selections
-on a small graph. It checks whether metadata, link artifacts and test
-inputs reach every consumer and whether equal inputs reuse work.
+This removes a compiler environment variable, skips a doctest, adds the whole
+selection to a key and hides a helper binary from an integration test that
+embeds it. The contract must catch all four.
 
 When changing the Rust toolchain, compare against that exact version of
 Cargo. Use `--expect=replay` for a version the module should replay and
@@ -93,9 +89,7 @@ targets and failures. A supported replay also has to match Cargo’s compiler
 graph and reuse unchanged results across selections.
 
 Cargo differential tests check the behavior of actual build scripts, proc
-macros and test programs. The TLA+ model covers crate and test keys. Both
-can pass while a real build script repeats inside two different plans.
-[TLA+ model](../tests/tla/RustCache.tla)
+macros and test programs directly against fresh Cargo.
 
 ## Reuse across Cargo commands
 
