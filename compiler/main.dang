@@ -13,6 +13,8 @@ type Compiler {
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
   extraInputs: [String!]! = []
+  packageEnv: [String!]! = []
+  activeProfile: String! = "dev"
 
   # Run a command as the command alone. No step here calls Dagger or needs an
   # init process, and a build of many steps would pay for both in each one.
@@ -385,6 +387,34 @@ type Compiler {
   # with the rest), and the reads outside each package the round was given.
   # The same call gives each of targets, the test targets to run, its
   # container.
+  # Apply `packageEnv` entries matching this unit's package (and optional
+  # `@<profile>` selector). Entries that do not match leave the container
+  # untouched so unrelated crates keep their exact cache digest.
+  let withPackageEnv(from: Container!, u: RustUnit!): Container! {
+    if (u.external or packageEnv.isEmpty) {
+      from
+    } else {
+      let own = ownPackage(u)
+      packageEnv.reduce(from) { c, entry =>
+        let parts = entry.split(":")
+        assert("invalid packageEnv entry \"" + entry + "\" (expected \"<package>[@<profile>]:<KEY>=<VALUE>\")") { parts.length >= 2 }
+        let target = parts[0]!
+        let assign = entry.trimPrefix(target + ":")
+        let kv = assign.split("=")
+        assert("invalid packageEnv assignment \"" + entry + "\" (expected KEY=VALUE)") { kv.length >= 2 and kv[0]! != "" }
+        let tparts = target.split("@")
+        let pkg = tparts[0]!
+        let matchesPkg = pkg == u.package or pkg == own
+        let matchesProfile = if (tparts.length == 1) { true } else { tparts[1]! == activeProfile }
+        if (matchesPkg and matchesProfile) {
+          c.withEnvVariable(kv[0]!, assign.trimPrefix(kv[0]! + "="))
+        } else {
+          c
+        }
+      }
+    }
+  }
+
   let buildUnits(
     plan: RustPlan!,
     source: Directory!,
@@ -407,10 +437,10 @@ type Compiler {
     let bases = scheduled.map { u =>
       let base = if (u.clippy) { clippyToolchain! } else { toolchain }
       let drop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(packageDir(u) + "\t" + u.root) ?? noExtras }
-      withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, false, drop)
+      withPackageEnv(withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, false, drop), u)
     }
     let runners = targets.map { u =>
-      withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true)
+      withPackageEnv(withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true), u)
     }
     let request = JSON.encode({{
       jobs: scheduled.map { u =>

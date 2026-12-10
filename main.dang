@@ -36,6 +36,12 @@ type Rust {
 
   """Debian bookworm Rust image (amd64/arm64). The default is pinned by digest."""
   pub image: String! = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
+  """
+  Optional pre-built toolchain base container (used instead of `image` when set).
+  Useful for programmatic callers supplying custom pinned tools (`protoc`,
+  `sqlx`, private CAs, or cross toolchains).
+  """
+  pub base: Container
   """Pass --locked to Cargo and require an up-to-date Cargo.lock."""
   pub locked: Boolean! = false
   """
@@ -125,6 +131,16 @@ type Rust {
   """
   pub unifyExclude: [String!]! = []
 
+  """
+  Per-package scoped environment variables in `"<package>:<KEY>=<VALUE>"` or
+  `"<package>@<profile>:<KEY>=<VALUE>"` form (for example,
+  `["app@release:COMMIT_SHA=abc1234"]`). Applied only to the matching package's
+  compile and test containers (visible to `env!()`/`option_env!()` and tests)
+  so Cargo planning, third-party crates, and sibling workspace crates stay
+  cached when values change.
+  """
+  pub packageEnv: [String!]! = []
+
   let selectedLinker: String {
     if (linker == null or linker! == "") {
       null
@@ -175,11 +191,12 @@ type Rust {
   # autotools-driven C builds and whatever extraPackages names. make is pinned
   # by checksum so the layer is reproducible.
   let toolchain: Container! {
+    let origin = base ?? container.from(image)
     let aptPackages = (extraPackages + (if (selectedLinker == null) { [] } else { [selectedLinker!] })).uniq
-    let base = if (aptPackages.isEmpty) {
-      container.from(image)
+    let root = if (aptPackages.isEmpty) {
+      origin
     } else {
-      exec(container.from(image), ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + aptPackages.join(" ")])
+      exec(origin, ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + aptPackages.join(" ")])
     }
     let makeAmd64 = http(
       "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
@@ -190,7 +207,7 @@ type Rust {
       checksum: "sha256:7ef5f5c0e3f909c811f941598107119af0a0554641b5cc590f584cea6a55d204",
     )
     exec(
-      base
+      root
         .withMountedFile("/tmp/make-amd64.deb", makeAmd64)
         .withMountedFile("/tmp/make-arm64.deb", makeArm64),
       ["sh", "-c", "command -v make >/dev/null || dpkg -i \"/tmp/make-$(dpkg --print-architecture).deb\""],
@@ -650,9 +667,10 @@ type Rust {
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
+    let activeProfile = cargoProfile ?? (if (kind == "test") { "test" } else { "dev" })
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
-      workspaceMembers: members, extraInputs: extraInputs)
+      workspaceMembers: members, extraInputs: extraInputs, packageEnv: packageEnv, activeProfile: activeProfile)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.
@@ -683,9 +701,26 @@ type Rust {
     if (status.supported) { build } else { null }
   }
 
+  # Apply matching `packageEnv` entries for the whole-workspace fallback.
+  let withFallbackPackageEnv(from: Container!, kind: String!): Container! {
+    let activeProfile = cargoProfile ?? (if (kind == "test") { "test" } else { "dev" })
+    packageEnv.reduce(from) { c, entry =>
+      let parts = entry.split(":")
+      assert("invalid packageEnv entry \"" + entry + "\" (expected \"<package>[@<profile>]:<KEY>=<VALUE>\")") { parts.length >= 2 }
+      let target = parts[0]!
+      let assign = entry.trimPrefix(target + ":")
+      let kv = assign.split("=")
+      assert("invalid packageEnv assignment \"" + entry + "\" (expected KEY=VALUE)") { kv.length >= 2 and kv[0]! != "" }
+      let tparts = target.split("@")
+      let matchesProfile = if (tparts.length == 1) { true } else { tparts[1]! == activeProfile }
+      if (matchesProfile) { c.withEnvVariable(kv[0]!, assign.trimPrefix(kv[0]! + "=")) } else { c }
+    }
+  }
+
   # One Cargo command over the whole source tree, where compile gives null.
   let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], packages: [String!]! = []): Container! {
-    let ran = exec(projectToolchain(source, components).withDirectory("/src", source).withWorkdir("/src"), ["cargo"] + command + selectedFlags(packages))
+    let kind = if (command.isEmpty) { "build" } else { command[0]! }
+    let ran = exec(withFallbackPackageEnv(projectToolchain(source, components).withDirectory("/src", source).withWorkdir("/src"), kind), ["cargo"] + command + selectedFlags(packages))
     if (denyWarnings) {
       # Cargo ends a crate's warnings with "warning: `name` generated N warnings".
       let output = ran.stderr

@@ -49,5 +49,9 @@ also compares the two revisions.
 [Benchmark methods and raw timings](docs/benchmarks.md)
 
 Use `perCrate = false` if your tests need a Cargo target runner or read
-fixtures outside their own package. Dagger will run Cargo over the
-workspace. [Commands, toolchain selection and when caching applies](docs/reference.md)
+fixtures outside their own package (or declare cross-package paths with
+`extraInputs`). Dagger will run Cargo over the workspace.
+
+- [Commands, settings and when caching applies](docs/reference.md)
+- [Architecture and cache-key boundaries](docs/architecture.md)
+- [Compiler implementation guide](compiler/README.md)

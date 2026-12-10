@@ -540,4 +540,38 @@ pub fn adv() -> (&'static str, &'static str, &'static str) {
     assert "e" in auto_isolated["tested"], ("default-members auto-isolated root ran", auto_isolated)
     print("PASS test   workspace.default-members auto-excludes non-default roots with zero config (e)", flush=True)
 
+    # Scoped per-package env (`packageEnv`): changing a value on `app` skips
+    # Cargo planning and recompiles ONLY `app` (all libs and third-party crates
+    # stay cached). A `@release`-scoped entry does not touch `dev` builds at all.
+    write("app/src/main.rs", f'// run {RUN}\nfn main() {{\n    println!("{{}} {{}}", b::value(), option_env!("APP_BUILD_ID").unwrap_or("none"));\n}}\n')
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+        'packageEnv = ["app:APP_BUILD_ID=v1"]',
+    ]) + "\n")
+    trace(project, "build")
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+        'packageEnv = ["app:APP_BUILD_ID=v2"]',
+    ]) + "\n")
+    scoped = trace(project, "build")
+    assert scoped["layers"] == set() and scoped["compiled"] == {"app"}, ("packageEnv scoped recompile", scoped)
+    print("PASS build  packageEnv change recompiles only app and skips planning", flush=True)
+
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+        'packageEnv = ["app@release:APP_BUILD_ID=rel1"]',
+    ]) + "\n")
+    trace(project, "build")
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+        'packageEnv = ["app@release:APP_BUILD_ID=rel2"]',
+    ]) + "\n")
+    rel_only = trace(project, "build")
+    assert rel_only["layers"] == set() and rel_only["compiled"] == set(), ("packageEnv @release skips dev", rel_only)
+    print("PASS build  packageEnv @release change leaves dev build 100% cached", flush=True)
+
 print("All cache impact checks passed", flush=True)
