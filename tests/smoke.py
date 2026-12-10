@@ -721,6 +721,14 @@ fn reads_declared_extra_input() {
 ''')
         configure("locked = true", 'extraInputs = ["smoke-app:../shared-fixture.txt"]', 'testFilter = "reads_declared_extra_input"')
         run("extra-inputs-narrow-test", ["check", "--rust", "--rust-crate=smoke-app"])
+
+        # Per-package scoped env (`packageEnv`) reaches `option_env!()` in the compiled binary.
+        write("app/src/main.rs", '''fn main() {
+    println!("{}", option_env!("SMOKE_TAG").unwrap_or("unset"));
+}
+''')
+        configure("locked = true", 'packageEnv = ["smoke-app:SMOKE_TAG=scoped-ok"]')
+        built("package-env-scoped-artifacts", "artifacts", "scoped-ok")
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 

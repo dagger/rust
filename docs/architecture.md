@@ -1,60 +1,79 @@
 # Architecture
 
-`dagger/rust` turns an unmodified Cargo workspace into a per-crate Dagger DAG without using `cacheVolume`. Cargo still decides *what* to build (dependency resolution, features, target triples, and `rustc` flags); Dagger schedules and caches each compiler invocation, build script, and test target independently.
+`dagger/rust` turns an unmodified Cargo workspace into a per-crate Dagger DAG with **zero `cacheVolume` usage**.
+
+The central design split is simple:
+- **Cargo** still decides *what* to build (dependency resolution, feature unification, target triples, `build.rs` outputs, and exact `rustc` flags).
+- **Dagger** executes and caches every compiler invocation, build script, and test binary as an independent content-addressed step.
+
+When you edit one `.rs` file, unchanged third-party crates, unchanged sibling workspace crates, unrelated binary/library targets in the same package, and passing test binaries all stay cached — locally and across remote caches.
+
+---
 
 ## End-to-end pipeline
 
 ```
 main.dang
-  Public checks (`build`, `test`, `check`, `clippy`, `fmt`), workspace views
-  (`source`, `nonRust`, `manifests`), toolchain container, and two compiled
-  Rust helpers: `/w/planner` and `/w/unit`.
+  Public checks (`check`, `clippy`, `build`, `fmt`, `crates.<name>.test`) and
+  settings (`image`/`base`, `linker`, `extraInputs`, `unifyFeatures`,
+  `packageEnv`, `testRetries`, `testTimeoutSeconds`, `testFilter`, `denyWarnings`).
+  Builds workspace views (`source`, `nonRust`, `manifests`) and compiles two
+  separate zero-dependency Rust helpers inside the workspace's own toolchain.
     │
     ▼
-compiler/planner/  ──►  /w/planner  (compiled once per toolchain, -C opt-level=0)
-  Pure-std Rust binary (zero external crates, zero Python/Bash runtime deps).
-  Runs Cargo over empty `.rs` stubs with `RUSTC_WRAPPER` and `ptrace`-traced
-  workspace build scripts. Emits:
-    • `/rec/actions/plan.json`  (crate graph, deps, outputs, target roots)
-    • `/rec/actions/<stem>.json` (per-unit canonical JSON action specs)
+compiler/planner/  ──►  /w/planner  (-C opt-level=0, ~1.1 s cold)
+  Runs Cargo over empty `.rs` stubs with `RUSTC_WRAPPER`, `RUSTDOC`, and runner
+  symlinks. Traces workspace `build.rs` scripts via Linux `ptrace`.
+  Emits:
+    • `/rec/actions/plan.json`      (crate DAG, deps, outputs, target roots)
+    • `/rec/actions/detached.json`  (third-party crates with zero workspace reads)
+    • `/rec/actions/<stem>.json`    (canonical JSON action specs)
     │
     ▼
 compiler/main.dang
-  Decodes `plan.json`, slices each crate's package directory (read-only),
-  excludes sibling target `.rs` files in multi-target packages
-  (`targetExcludedRs`), and widens mounts automatically if a unit probes
-  outside its slice (`settledUnits`).
+  Decodes `plan.json`. Builds read-only package slices, excludes sibling target
+  `.rs` files (`targetExcludedRs`), mounts `extraInputs` and `packageEnv` per
+  package, and retries with widened mounts if any unit probes outside (`settledUnits`).
     │
     ▼
-compiler/replay/main.go
-  Private Go Dagger module (Rust counterpart of `dagger/go`'s `gobuild`).
-  Goroutine critical-path scheduler that executes units as soon as their
-  upstream dependencies settle, with `KeyByContent` early cutoff on `.rmeta`
-  and async `.rlib` hashing.
+compiler/replay/main.go  (private Go Dagger module, like dagger/go's gobuild)
+  • `Detached`: builds all third-party crates once, keyed by `detached.json`.
+  • `Schedule`: goroutine critical-path scheduler for workspace crates; syncs
+    `.rmeta` with `KeyByContent: true` to unblock downstream libraries early and
+    hashes `.rlib` archives asynchronously off the critical path.
     │
     ▼
-compiler/unit/     ──►  /w/unit     (compiled once per toolchain, -C opt-level=2)
-  Pure-std Rust runtime helper (`compile`, `meta`, `run`, `script-run`, `links`).
+compiler/unit/     ──►  /w/unit     (-C opt-level=2, ~0.9 s cold)
   Reads `<stem>.json`, spawns `rustc` directly (no shell), normalizes `.rlib`
-  archive headers for determinism, records `.outside` if a compile reads outside
-  its narrowed source view, and executes compiled `libtest` binaries via a
-  nextest-style per-test-case runner (`runner.rs`).
+  headers, records `.outside` if a compile misses a file, and runs compiled
+  `libtest` binaries via a nextest-style per-test-case runner (`runner.rs`).
 ```
 
-## Why two separate Rust binaries (`/w/planner` and `/w/unit`)
+See [compiler/README.md](../compiler/README.md) for the file-by-file developer guide.
 
-Both helpers are zero-dependency `std` Rust binaries compiled inside the workspace's own toolchain container (so they always match the container's architecture and libc without shipping prebuilt binaries or requiring `python3` or `bash`).
+---
 
-They are intentionally split into two separate directories and binaries:
+## Why every major mechanism exists
 
-- **`compiler/planner/` (`/w/planner`)** is mounted only into planning containers. Compiled at `-C opt-level=0` (~1.1 s cold) because planning runs infrequently and its workload is small JSON/TOML parsing and graph construction.
-- **`compiler/unit/` (`/w/unit`)** is mounted into every crate compile and test container. Compiled at `-C opt-level=2` (~0.9 s cold) because it runs on every unit and normalizes `.rlib` archives.
+### 1. Stubbed planning (why `.rs` edits skip Cargo completely)
+Running `cargo` directly over real `.rs` files would make the planning step depend on every `.rs` byte in the workspace — so every code edit would re-run Cargo planning.
 
-Keeping them separate ensures that edits to planner logic never change `/w/unit`'s digest and never invalidate cached crate compilations.
+Instead, `main.dang` constructs a stubbed workspace holding real manifests (`Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`) and empty `.rs` stubs at the workspace's target roots. Cargo resolves the full dependency graph and invokes our `RUSTC_WRAPPER` (`/tmp/record` → `/w/planner`) instead of running real compiles. Because planning sees only manifest contents and `.rs` file *names*, editing code inside any existing `.rs` file skips planning completely.
 
-## Action spec contract (`/rec/actions/<stem>.json`)
+### 2. Traced narrow `build.rs` planning (why `README.md` edits skip planning too)
+When a workspace crate has a `build.rs`, Cargo must compile and run it during planning so its `cargo:rustc-cfg` / `cargo:rustc-env` / `OUT_DIR` outputs are captured. Mounting the whole workspace into that pass would invalidate planning on every unrelated `README.md` or CI file edit.
 
-During planning, Cargo invokes `/w/planner` via `RUSTC_WRAPPER`, `RUSTDOC`, and target runner symlinks (`record`, `record-script`, `record-runner`, `record-rustdoc`). Instead of generating shell scripts, `compiler/planner/record.rs` writes one canonical JSON file per unit:
+`compiler/planner/record.rs` wraps compiled workspace `build.rs` binaries with `/w/planner trace` (`compiler/planner/trace.rs`, Linux `ptrace` on `x86_64` and `aarch64`), which records `openat`, `statx`, `readlinkat`, `getdents64`, `chdir`, and `execve` — including `ENOENT` probes (optional files that don't exist yet) and reads inside child processes. `plan_inputs.rs` (`narrow_needed`) mounts only the traced paths (plus any user-declared `extraInputs`). If `ptrace` is unavailable or a script escapes `/src`, planning falls back safely to mounting the full workspace (`full`).
+
+### 3. Two separate Rust binaries (`/w/planner` vs `/w/unit`)
+Both helpers are zero-dependency `std` Rust binaries compiled inside the workspace's own toolchain image (zero `python3`, `bash`, `sha256sum`, or `grep` runtime deps; always matches target arch and libc):
+- `/w/planner` (`compiler/planner/`, `-C opt-level=0`) is mounted **only** during planning. Compiled at `opt-level=0` because cold compile drops from ~4.8 s to ~1.1 s while runtime stays ~5–8 ms (6–8× faster than the former Python planner).
+- `/w/unit` (`compiler/unit/`, `-C opt-level=2`) is mounted into every crate compile and test container. Compiled at `opt-level=2` (~0.9 s cold) because it runs on every crate and normalizes `.rlib` archives.
+
+Keeping them in separate directories guarantees planner edits never invalidate compiled crate caches.
+
+### 4. Canonical JSON action specs (`/rec/actions/<stem>.json`)
+Each recorded Cargo step is serialized as one canonical JSON file with `BTreeMap`-sorted environment keys:
 
 ```json
 {
@@ -66,43 +85,54 @@ During planning, Cargo invokes `/w/planner` via `RUSTC_WRAPPER`, `RUSTDOC`, and 
 ```
 
 - `kind` is one of `"rustc"`, `"script"`, `"run"` (`libtest` test binary), `"run-custom"` (`harness = false` test binary), or `"rustdoc"` (doctest).
-- `env` keys are serialized in deterministic sorted order (`BTreeMap`) so identical Cargo invocations produce byte-identical JSON specs and identical Dagger cache keys.
-- `/w/unit` parses the JSON directly (`compiler/unit/json.rs`) and spawns `Command::new(&spec.argv[0])` without a shell, avoiding shell-escaping bugs and `bash` startup overhead.
+- `/w/unit` parses the JSON directly (`compiler/unit/json.rs`) and spawns `Command::new(&spec.argv[0])` without a shell, eliminating shell-escaping edge cases and `bash` startup overhead.
 
-## Per-test-case execution (`compiler/unit/runner.rs`)
+### 5. Per-target `.rs` slicing + `settledUnits` safety net
+In packages with both a library and binaries (e.g. `src/lib.rs` + `src/main.rs`), mounting the whole package directory makes editing `src/main.rs` rebuild the library.
 
-For standard Rust `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test cases with `--list --format terse` (and `--list --ignored --format terse`) and runs each test case in its own child process (`--exact <name> --nocapture`) across a bounded worker pool:
+`plan.rs` records each target's `crate_root`, and `compiler/main.dang` (`targetExcludedRs`) walks `mod`, `#[path]`, and `include!` via in-engine `Directory.search` (no container spawn) to exclude sibling targets' `.rs` files while keeping all non-Rust files mounted. If a macro-generated read fails because a file was excluded, `/w/unit` records `.outside` (`tolerate=1`) and `settledUnits` widens that unit's mounts and retries automatically.
 
-- **Process isolation:** `set_var`, `set_current_dir`, global mutex poisoning, or `abort()`/`SIGSEGV` in one test cannot corrupt or terminate sibling tests.
-- **Process-group timeouts and leak cleanup:** Each test runs in its own `setsid()` session. When `testTimeoutSeconds > 0` expires (or if a leaked grandchild holds stdout/stderr open after exit), the runner sends `SIGKILL` to `-pid` to reap the entire process group.
-- **Per-test flake retries:** When `testRetries > 0`, only failing test cases are re-run (reporting `FLAKY` on recovery); passing sibling tests never re-run.
-- **Safe fallbacks:** Doctests (`kind == "rustdoc"`), custom test harnesses (`harness = false`, marked `kind == "run-custom"` at plan time because Cargo compiled them without `--test`), and any binary whose `--list --format terse` output is non-standard execute directly without probing or splitting.
-- **Cache invariance:** `testRetries`, `testTimeoutSeconds`, and `testFilter` apply only on the test execution container (`compiler/tests.dang`), so changing them never recompiles any crate or test binary.
+### 6. `.rmeta` early cutoff and `.rlib` normalization
+`compiler/replay/main.go` schedules library compiles so downstream library units mount only upstream `.rmeta` files (synced with `KeyByContent: true`), while `.rlib` archives hash asynchronously off the critical path (`r.linkDone`). In optimized profiles (`opt-level=2|3|s|z`), a dedicated `meta` unit terminates `rustc` as soon as `.rmeta` is emitted (`quit-on-rmeta`) so downstream libraries start before LLVM finishes codegen. `normalize_rlib` zeroes non-deterministic incremental session tokens in `.rlib` archive headers.
+
+### 7. Nextest-style per-test-case runner (`compiler/unit/runner.rs`)
+For standard `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test cases with `--list --format terse` and `--list --ignored --format terse`, then executes each test in its own child process (`--exact <name> --nocapture`) inside a `setsid()` process group across a bounded worker pool:
+- **Isolation:** `set_var`, `set_current_dir`, poisoned global mutexes, or `abort()`/`SIGSEGV` cannot corrupt or kill sibling tests.
+- **Timeouts & leak cleanup:** Dedicated reader threads drain stdout/stderr concurrently (no 64 KiB pipe deadlock). When `testTimeoutSeconds == 0`, waiting uses blocking `child.wait()`. When `testTimeoutSeconds > 0` expires (or if a leaked grandchild holds stdout/stderr open >100 ms after exit), `kill(-pid, SIGKILL)` terminates the entire process group.
+- **Per-test retries:** When `testRetries > 0`, only failing test cases re-run (`FLAKY` on recovery); passing siblings never re-run.
+- **Safe fallbacks:** Doctests (`rustdoc`) and `harness = false` targets (marked `run-custom` in `plan.rs` whenever Cargo compiled without `--test`) execute directly without probing `--list`.
+- **Cache invariance:** `testRetries`, `testTimeoutSeconds`, and `testFilter` apply only on the test execution container (`compiler/tests.dang`), so changing them recompiles nothing.
+
+### 8. Workspace ergonomics (`linker`, `extraInputs`, `unifyFeatures`, `packageEnv`, `base`)
+- **`linker` (`"mold"` / `"lld"`):** Installs the linker into the toolchain layer and appends `--config 'target."cfg(all())".rustflags=["-C","link-arg=-fuse-ld=<linker>"]'` without overriding project `.cargo/config.toml` `rustflags`.
+- **`extraInputs` (`"<package>:<path>"`):** Mounts declared cross-package/root inputs upfront on narrow planning and compile/test pass 1, avoiding narrow→wide full-`/src` fallbacks so unrelated sibling packages stay unmounted.
+- **`unifyFeatures` + `unifyExclude`:** Plans single-crate `--rust-crate=NAME` checks with `--workspace [--exclude <excluded>]` while `requiredUnits(plan, only)` still compiles and tests only `NAME` and its deps — eliminating feature-drift recompiles between workspace and single-crate checks while isolating excluded roots (e.g. `wasm`).
+- **`packageEnv` (`"<package>[@<profile>]:<KEY>=<VALUE>"`):** Injects env vars only onto the matching package's compile and test containers, so changing a build-stamped var like `COMMIT_SHA` skips Cargo planning and recompiles only that package (and `@release` changes leave `dev` builds 100% cached).
+- **`base` (`Container`):** Optional custom base container for programmatic Dagger callers supplying pinned tools or custom toolchains.
+
+---
 
 ## Cache-key boundaries
 
 | Layer | Inputs in `Call.Digest` | Excluded from `Call.Digest` | Why |
 | --- | --- | --- | --- |
-| Toolchain & helpers (`main.dang`) | Pinned `rust:1.100.1-bookworm` digest, `make.deb` (`amd64`/`arm64`), `rust-toolchain(.toml)`, one helper source directory | All workspace files, `README.md`, `compiler/planner/` (for `/w/unit`) | Workspace edits never recompile helpers; planner edits never bust crate caches |
-| Planner (`/w/planner`) | Toolchain, `/w/planner`, `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, empty `.rs` stubs, workspace paths traced by `planner trace` | Real `.rs` contents, unrelated non-Rust files (`README.md`, CI, docs) | Editing `.rs` code or unrelated docs skips Cargo planning completely |
-| Third-party crates (`Replay.Detached`) | Toolchain, `/w/unit`, pinned crates.io source (`Cargo.lock`), JSON action spec, upstream content-hashed `.rmeta`/`.rlib` | All workspace files | Shared across every branch, PR, and workspace |
-| Workspace crate (`Replay.Schedule`) | Toolchain, `/w/unit`, JSON action spec, crate's own package slice (read-only, sibling targets excluded), upstream `.rmeta` (`.rlib` for linkers) | Sibling crates, sibling target `.rs` files | Editing crate B never rebuilds crate A; editing `src/main.rs` keeps `src/lib.rs` cached |
+| Toolchain & helpers (`main.dang`) | `base` or pinned `image` digest, `extraPackages`, `linker`, `make.deb`, `rust-toolchain(.toml)`, one helper source directory | All workspace files, `README.md`, `compiler/planner/` (for `/w/unit`) | Workspace edits never recompile helpers; planner edits never bust crate caches |
+| Planner (`/w/planner`) | Toolchain, `/w/planner`, `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, empty `.rs` stubs, traced `build.rs` paths + `extraInputs` | Real `.rs` contents, unrelated non-Rust files (`README.md`, docs, CI), `packageEnv` | Editing `.rs` code, docs, or `packageEnv` skips Cargo planning completely |
+| Third-party crates (`Replay.Detached`) | Toolchain, `/w/unit`, pinned crates.io source (`Cargo.lock`), `detached.json`, upstream content-hashed `.rmeta`/`.rlib` | All workspace files, `packageEnv` | Shared across every branch, PR, and workspace |
+| Workspace crate (`Replay.Schedule`) | Toolchain, `/w/unit`, JSON action spec, crate's package slice (read-only, sibling targets excluded), declared `extraInputs`, matching `packageEnv`, upstream `.rmeta` (`.rlib` for linkers) | Sibling crates, sibling target `.rs` files, non-matching `packageEnv`, `testRetries`/`testTimeoutSeconds`/`testFilter` | Editing crate B or `src/main.rs` keeps crate A and `src/lib.rs` cached |
+| Test execution (`PreparedTests.run`) | Compiled test binary + helpers/dylibs, crate's package slice (+ `extraInputs`), matching `packageEnv`, non-default `testRetries`/`testTimeoutSeconds`/`testFilter` | Unrelated workspace crates (unless pass 1 fails and retries with full `/src`) | Editing crate B reuses crate A's passing test result |
 
-## Key invariants and where they live
-
-- **Zero `cacheVolume`:** enforced by `tests/smoke.py`. Every cached unit is a pure content-addressed DAG step.
-- **Planner soundness on workspace `build.rs`:** `compiler/planner/trace.rs` (`/w/planner trace`) traces `openat`/`statx`/`readlinkat`/`getdents64`/`chdir`/`execve` (including `ENOENT` probes and child processes) via Linux `ptrace` (`x86_64` and `aarch64`) so `compiler/planner/plan_inputs.rs` (`narrow_needed`) discovers every workspace path a build script inspects. If `ptrace` is unavailable or a path escapes `/src`, planning falls back safely to mounting the full workspace.
-- **Per-target `.rs` slicing soundness:** `compiler/main.dang` (`targetExcludedRs`) walks `mod`/`#[path]`/`include!` from each target's `crate_root` (`compiler/planner/plan.rs`) to exclude sibling targets' `.rs` files. If a macro-generated read fails because a file was excluded, `/w/unit` records `.outside` (`tolerate=1`) and `settledUnits` widens that unit's mounts and retries.
-- **`.rmeta` early cutoff:** `compiler/replay/main.go` syncs `.rmeta` with `KeyByContent: true` before unblocking downstream library compiles, and hashes `.rlib` asynchronously behind `r.linkDone`; `compiler/unit/main.rs` (`normalize_rlib`) zeroes non-deterministic `.rlib` archive metadata.
-- **Go SDK dispatch files:** editing `compiler/replay/main.go` shifts line numbers referenced in generated source maps (`compiler/replay/internal/dagger/entrypoint/main.dang`). Run `dagger generate -y "dag://?generator=go-sdk/generate"` after modifying `compiler/replay/main.go`.
+---
 
 ## Verification
 
-- `dagger check tests/planning`: native `rustc --test` unit suite (`compiler/planner/tests.rs`) covering JSON, TOML, SHA-256, deterministic tar, `package_files`, `wave`, `script_cache`, and adversarial `narrow_needed` cases, plus `trace_steps` checks.
-- `dagger check tests/scheduling`: verifies ready compiles start without waiting on unrelated branches.
-- `dagger check tests/cache-contract`: differential check comparing recorded graph, test targets, and failure modes against fresh Cargo, plus fault-injection mutations (`cache-contract-mutations`).
-- `dagger check tests/impact`: end-to-end cache-invalidation checks (including multi-target isolation, planner-revision isolation, and adversarial `build.rs` cases).
-- `dagger check tests/smoke`: public CLI checks across workspace layouts, features, build scripts, profiles, and toolchain fallback.
-- `dagger check tests/soundness`: randomized edit/commit/revert differential fuzzer asserting output identity against `perCrate = false`.
-- `dagger check go-sdk/generate/stale`: verifies `compiler/replay` generated files match `compiler/replay/main.go`.
-- `tests/tla/RustCache.tla`: TLC model check for `PlanComplete`, `CacheSound`, `ReuseUnchanged`, and `EmitsEveryUnit`.
+| Check | What it enforces |
+| --- | --- |
+| `dagger check tests/planning` | Native `rustc --test -D warnings` suites for both `compiler/planner/` (JSON, TOML, SHA-256, tar, `package_files`, `wave`, `script_cache`, adversarial `narrow_needed`) and `compiler/unit/` (9 adversarial runner tests: env/cwd isolation, `abort()` sibling survival, `setsid` timeout + orphan reaping, leaked-FD child cleanup, 512 KiB pipe drain, per-test flake retries, `run-custom`, ignored/filter), plus `trace_steps` checks. |
+| `dagger check tests/scheduling` | Proves ready compiles start immediately without waiting on unrelated branches. |
+| `dagger check tests/cache-contract` | Differential check comparing recorded DAG, test targets, and compiler/test failures against fresh Cargo, plus fault-injection mutations (`cache-contract-mutations`). |
+| `dagger check tests/impact` | End-to-end trace assertions on exact compiled/tested sets across edits, commits, multi-target isolation, adversarial `build.rs` reads, `unifyFeatures`/`unifyExclude`, and `packageEnv`. |
+| `dagger check tests/smoke` | Public CLI checks across workspace layouts, features, build scripts, profiles, `denyWarnings`, nextest runner settings, `linker = "mold"` ELF verification, `extraInputs` narrow-mount verification, `packageEnv`, and `perCrate = false` fallback. |
+| `dagger check tests/soundness` | Randomized edit/commit/revert differential fuzzer asserting output identity against `perCrate = false`. |
+| `dagger check go-sdk/generate/stale` | Verifies generated Go SDK dispatch files in `compiler/replay/` match `compiler/replay/main.go`. |
+| `tests/tla/RustCache.tla` | Standalone executable TLA+ specification (run via `dagger api call tests cache-model`, not in CI) documenting the four abstract cache-key invariants (`PlanComplete`, `CacheSound`, `ReuseUnchanged`, `EmitsEveryUnit`) with 15 fault mutations. |

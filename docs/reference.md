@@ -103,6 +103,7 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | Setting | Default | Meaning |
 |---|---|---|
 | `image` | Rust 1.100.1 on Debian bookworm, pinned by digest | Container image for the toolchain. |
+| `base` | unset | Optional pre-built toolchain `Container` (overrides `image` for programmatic callers supplying custom tools). |
 | `locked` | `false` | Pass `--locked` to Cargo. |
 | `perCrate` | `true` | Cache crate builds and test results separately. |
 | `extraPackages` | `[]` | Extra Debian packages such as `cmake` or `libssl-dev`. |
@@ -119,3 +120,4 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `extraInputs` | `[]` | Extra workspace paths a package reads outside its directory (`"<package>:<path>"`, e.g. `["app:../fixtures"]`). Mounted upfront on narrow planning, compile, and test steps. |
 | `unifyFeatures` | `true` | Unify dependency features across the workspace during single-crate `--rust-crate` runs so workspace and single-crate checks share the same Cargo plan and compiled dependencies. Automatically falls back to isolated `--package` planning on feature incompatibility. |
 | `unifyExclude` | `[]` | Extra packages excluded from workspace feature unification upfront (e.g. WASM or `no_std` roots) to skip even the fallback retry. Non-default members omitted from `[workspace].default-members` are also excluded automatically. |
+| `packageEnv` | `[]` | Scoped per-package env vars (`"<package>[@<profile>]:<KEY>=<VALUE>"`, e.g. `["app@release:COMMIT_SHA=abc"]`). Changing a value recompiles only the matching package and skips Cargo planning. |
