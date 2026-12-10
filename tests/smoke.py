@@ -201,7 +201,10 @@ fn prints_the_answer() {
             print(f"PASS {label}", flush=True)
 
         def check(label, name, success=True):
-            run(label, ["check", "--rust", f"--check={name}"], success)
+            if "/" in name:
+                run(label, ["check", f"rust/{name}"], success)
+            else:
+                run(label, ["check", "--rust", f"--check={name}"], success)
 
         def built(label, function, expected, binary="debug/smoke-app"):
             output = args.output / label
@@ -260,7 +263,13 @@ fn prints_the_answer() {
         write("app/src/main.rs", lint)
         check("lint-passes-check", "check")
         broken("clippy", "clippy", "app/src/main.rs", lint, APP)
-        broken("format", "fmt", "app/src/main.rs", APP.replace("fn main() {\n", "fn main()   {\n"), APP)
+        broken("format", "fmt/stale", "app/src/main.rs", APP.replace("fn main() {\n", "fn main()   {\n"), APP)
+        # `dagger generate --rust --generator=fmt -y` formats Rust sources in-place.
+        write("app/src/main.rs", APP.replace("fn main() {\n", "fn main()   {\n"))
+        check("format-dirty-before-generate", "fmt/stale", False)
+        run("format-generate", ["generate", "--rust", "--generator=fmt", "-y"])
+        assert "fn main() {\n" in (project / "app/src/main.rs").read_text()
+        check("format-clean-after-generate", "fmt/stale")
 
         # Each package's tests are a check of their own. A failing test, or a
         # compile error, in one package leaves another package's check alone.
@@ -729,6 +738,50 @@ fn reads_declared_extra_input() {
 ''')
         configure("locked = true", 'packageEnv = ["smoke-app:SMOKE_TAG=scoped-ok"]')
         built("package-env-scoped-artifacts", "artifacts", "scoped-ok")
+
+        # `binary` exports one executable and `run` executes it with args.
+        write("app/src/main.rs", '''fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    println!("{}:{}", smoke_lib::value(), args.join(","));
+}
+''')
+        configure("locked = true")
+        bin_export = args.output / "single-bin-smoke-app"
+        run("binary-export", ["api", "call", "rust", "binary", "--name", "smoke-app", "export", "--path", str(bin_export)])
+        assert subprocess.check_output([str(bin_export), "hi", "there"], text=True).strip() == "40:hi,there"
+        print("PASS binary-single-file", flush=True)
+        run("run-binary-with-args", ["api", "call", "rust", "run", "--name", "smoke-app", "--args", "alpha,beta"])
+        shown("run-binary-with-args", "40:alpha,beta")
+
+        # `doc` builds workspace docs and respects `denyWarnings`.
+        run("doc-passes", ["api", "call", "rust", "doc"])
+        write("lib/src/lib.rs", LIBRARY + "\n/// Broken [`NoSuchType`] link.\npub fn documented() {}\n")
+        configure("locked = true", "denyWarnings = true")
+        run("doc-deny-warnings-fails", ["api", "call", "rust", "doc"], False)
+        write("lib/src/lib.rs", LIBRARY)
+        configure("locked = true")
+
+        # `bench` compiles and runs workspace `[[bench]]` targets.
+        write("app/Cargo.toml", (project / "app/Cargo.toml").read_text()
+              + '\n[[bench]]\nname = "smoke_bench"\nharness = false\n')
+        write("app/benches/smoke_bench.rs", 'fn main() { println!("bench-ok"); }\n')
+        run("bench-no-run", ["api", "call", "rust", "bench", "--no-run"])
+        run("bench-run", ["api", "call", "rust", "bench"])
+
+        # `audit` passes on deterministic builds and fails on timestamp non-determinism.
+        run("audit-deterministic-passes", ["api", "call", "rust", "audit"])
+        shown("audit-deterministic-passes", "deterministic:")
+        orig_build_rs = (project / "lib/build.rs").read_text()
+        write("lib/build.rs", '''use std::time::{SystemTime, UNIX_EPOCH};
+fn main() {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("value.rs"), format!("const BUILT: u32 = {};\\n", (now % 1000) + 40)).unwrap();
+}
+''')
+        run("audit-nondeterministic-fails", ["api", "call", "rust", "audit"], False)
+        shown("audit-nondeterministic-fails", "non-deterministic build artifacts")
+        write("lib/build.rs", orig_build_rs)
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 

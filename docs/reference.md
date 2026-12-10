@@ -6,16 +6,23 @@ Run these from the Cargo workspace root.
 
 | Command | What it does |
 |---|---|
-| `dagger check --rust` | Run every check, including checking that `Cargo.lock` is current. |
+| `dagger check --rust` | Run every check, including `fmt.stale` and `lockfile.stale`. |
 | `dagger check -l --all --rust` | List checks and package names. |
 | `dagger check --rust --check=check` | Type-check with `cargo check --workspace`. |
 | `dagger check --rust --check=clippy` | Run Clippy under your project’s lint policy. |
-| `dagger check --rust --check=fmt` | Check formatting with `cargo fmt --all -- --check`. |
+| `dagger check rust/fmt/stale` | Check formatting staleness against `cargo fmt --all`. |
 | `dagger check --rust --check=test` | Run workspace unit tests, integration tests and doctests. |
 | `dagger check --rust --rust-crate=NAME` | Test one package. Repeat the flag to test several. |
 | `dagger check --rust --check=build` | Build the workspace in the engine. |
-| `dagger generate --rust -y` | Write or update `Cargo.lock`. |
+| `dagger generate --rust -y` | Format Rust sources (`cargo fmt --all`) and update `Cargo.lock`. |
+| `dagger generate --rust --generator=fmt -y` | Format Rust sources in-place without touching `Cargo.lock`. |
+| `dagger generate --rust --generator=lockfile -y` | Write or update `Cargo.lock` alone. |
 | `dagger api call rust artifacts export --path ./target/dagger` | Build and export binaries and libraries. |
+| `dagger api call rust binary --name NAME export --path ./NAME` | Build and export one compiled binary. |
+| `dagger api call rust run --name NAME --args ARG1,ARG2` | Build and run a workspace binary inside the toolchain container. |
+| `dagger api call rust doc` | Build workspace API documentation (`cargo doc --no-deps`). |
+| `dagger api call rust bench` | Build and run workspace benchmarks (`--no-run` to compile only). |
+| `dagger api call rust audit` | Build twice from clean across a 1 s clock tick and fail on any non-deterministic artifact SHA-256. |
 | `dagger api call rust dev-artifacts export --path ./target/dagger` | Alias for `artifacts`. |
 
 Use `sync` in place of `export --path …` to build inside the engine and time
