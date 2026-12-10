@@ -115,3 +115,5 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `testRetries` | `0` | Retries per failing test case in compiled `libtest` binaries (only failing cases re-run). Changing this recompiles nothing. |
 | `testTimeoutSeconds` | `0` | Hard per-test-case timeout in seconds (`0` disables). Kills the test's process group (`setsid` + `SIGKILL`) on timeout. Changing this recompiles nothing. |
 | `testFilter` | unset | Optional substring filter selecting which test cases run. Changing this recompiles nothing. |
+| `linker` | unset | Fast ELF linker (`"mold"` or `"lld"`). Installs the linker package and appends `-C link-arg=-fuse-ld=<linker>` via Cargo config without overriding project rustflags. |
+| `extraInputs` | `[]` | Extra workspace paths a package reads outside its directory (`"<package>:<path>"`, e.g. `["app:../fixtures"]`). Mounted upfront on narrow planning, compile, and test steps. |

@@ -12,6 +12,7 @@ type Compiler {
   manifests: Directory!
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
+  extraInputs: [String!]! = []
 
   # Run a command as the command alone. No step here calls Dagger or needs an
   # init process, and a build of many steps would pay for both in each one.
@@ -487,14 +488,32 @@ type Compiler {
   # rustfmt puts a macro's argument too long for the macro's own. A path the
   # text does not spell out is found when the unit is compiled
   # (settledUnits).
-  let declaredExtras(source: Directory!, members: [String!]!, links: String!): Map[[String!]!]! {
+  let declaredExtras(source: Directory!, plan: RustPlan!, members: [String!]!, links: String!): Map[[String!]!]! {
     let none: [String!]! = []
     let empty: Map[[String!]!]! = [:]
     let linked = links.split("\n").reduce(empty) { extras, line =>
       let parts = line.split("\t")
       if (parts.length == 2) { withExtra(extras, owner(parts[0]!, members), owner(parts[1]!, members)) } else { extras }
     }
-    source.search(pattern: "include(_str|_bytes)?!|#\\[path|^\\s*\"[^\" ]*\\.\\./", globs: ["*.rs"]).{{filePath, matchedLines}}.reduce(linked) { found, hit =>
+    let configured = extraInputs.reduce(linked) { extras, entry =>
+      let parts = entry.split(":")
+      assert("invalid extraInputs entry \"" + entry + "\" (expected \"<package>:<path>\")") { parts.length >= 2 }
+      let pkg = parts[0]!
+      let raw = entry.trimPrefix(pkg + ":")
+      let matched = plan.units.filter { u => !u.external and u.package == pkg }
+      let reader = if (pkg == "." or pkg == "") {
+        "."
+      } else if (!matched.isEmpty) {
+        ownPackage(matched[0]!)
+      } else {
+        let trimmed = pkg.trimPrefix("./").trimPrefix("/")
+        if (trimmed == "") { "." } else { trimmed }
+      }
+      let start: [String!]! = if (raw.hasPrefix("/") or reader == ".") { none } else { reader.split("/") }
+      let targetPath = normalized(start + raw.split("/")).join("/")
+      withExtra(extras, reader, owner(targetPath, members), true)
+    }
+    source.search(pattern: "include(_str|_bytes)?!|#\\[path|^\\s*\"[^\" ]*\\.\\./", globs: ["*.rs"]).{{filePath, matchedLines}}.reduce(configured) { found, hit =>
       let reader = owner(hit.filePath, members)
       let fileSegments = hit.filePath.split("/")
       let fileDir = fileSegments.takeFirst(fileSegments.length - 1)
@@ -568,7 +587,7 @@ type Compiler {
     let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["/w/unit", "links"]).stdout
     let none: [RustUnit!]! = []
     let targets = if (tests) { testUnits(plan, only) } else { none }
-    let result = settledUnits(plan, source, declaredExtras(source, memberDirs(plan), links), true, only, targets)
+    let result = settledUnits(plan, source, declaredExtras(source, plan, memberDirs(plan), links), true, only, targets)
     if (denyWarnings) {
       let warnings = result.build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
       if (!warnings.isEmpty) {

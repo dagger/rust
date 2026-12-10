@@ -85,6 +85,36 @@ type Rust {
   """
   pub testFilter: String
 
+  """
+  Optional fast ELF linker (`"mold"` or `"lld"`). Installs the linker package
+  into the toolchain layer and appends `-C link-arg=-fuse-ld=<linker>` via
+  Cargo config without overriding the project's own rustflags. Leave unset to
+  use the toolchain's default linker (Rust 1.100.1 defaults to `rust-lld` on
+  x86_64 Linux).
+  """
+  pub linker: String
+
+  """
+  Extra workspace files or directories a package reads outside its own
+  directory, in `"<package>:<path>"` form (e.g. `["app:../fixtures",
+  "lib:/shared/schema.json"]`). Paths are resolved relative to `<package>` (or
+  the workspace root when prefixed with `/`). Mounted upfront on both narrow
+  planning and compile/test steps so reads do not fall back to a full-workspace
+  retry.
+  """
+  pub extraInputs: [String!]! = []
+
+  let selectedLinker: String {
+    if (linker == null or linker! == "") {
+      null
+    } else {
+      assert("unsupported linker \"" + linker! + "\" (expected \"mold\" or \"lld\")") {
+        linker! == "mold" or linker! == "lld"
+      }
+      linker!
+    }
+  }
+
   let cargoFlags: [String!]! {
     let flags: [String!]! = ["--workspace"]
     if (locked) { flags += ["--locked"] }
@@ -93,6 +123,9 @@ type Rust {
     if (!features.isEmpty) { flags += ["--features", features.join(",")] }
     if (allFeatures) { flags += ["--all-features"] }
     if (noDefaultFeatures) { flags += ["--no-default-features"] }
+    if (selectedLinker != null) {
+      flags += ["--config", "target.\"cfg(all())\".rustflags=[\"-C\",\"link-arg=-fuse-ld=" + selectedLinker! + "\"]"]
+    }
     flags
   }
 
@@ -119,10 +152,11 @@ type Rust {
   # autotools-driven C builds and whatever extraPackages names. make is pinned
   # by checksum so the layer is reproducible.
   let toolchain: Container! {
-    let base = if (extraPackages.isEmpty) {
+    let aptPackages = (extraPackages + (if (selectedLinker == null) { [] } else { [selectedLinker!] })).uniq
+    let base = if (aptPackages.isEmpty) {
       container.from(image)
     } else {
-      exec(container.from(image), ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + extraPackages.join(" ")])
+      exec(container.from(image), ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends " + aptPackages.join(" ")])
     }
     let makeAmd64 = http(
       "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.3-4.1_amd64.deb",
@@ -454,6 +488,46 @@ type Rust {
   # or read (named: the patterns of those the plan was made over). The archives
   # are of what the scripts that ran in steps generated, by the name a plan
   # gives each.
+  # Normalize path segments (collapsing `.` and `..`) without touching the engine.
+  let normalizePath(segments: [String!]!): [String!]! {
+    segments.reduce([] :: [String!]!) { out, part =>
+      if (part == "" or part == ".") {
+        out
+      } else if (part == "..") {
+        if (out.isEmpty) { out } else { out.takeFirst(out.length - 1) }
+      } else {
+        out + [part]
+      }
+    }
+  }
+
+  # Resolve `extraInputs` entries (`"<package>:<path>"`) to workspace-relative
+  # globs for narrow planning. Returns `[]` when unset so existing plans stay
+  # byte-identical.
+  let extraPlanGlobs(crates: [CargoPackage!]!): [String!]! {
+    extraInputs.reduce([] :: [String!]!) { acc, entry =>
+      let parts = entry.split(":")
+      assert("invalid extraInputs entry \"" + entry + "\" (expected \"<package>:<path>\")") { parts.length >= 2 }
+      let pkg = parts[0]!
+      let raw = entry.trimPrefix(pkg + ":")
+      let baseSegs: [String!]! = if (raw.hasPrefix("/")) {
+        []
+      } else if (pkg == "." or pkg == "") {
+        []
+      } else {
+        let matched = crates.filter { c => c.name == pkg }
+        let dir = if (!matched.isEmpty) {
+          matched[0]!.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
+        } else {
+          pkg.trimPrefix("./").trimPrefix("/")
+        }
+        if (dir == "") { [] } else { dir.split("/") }
+      }
+      let rel = normalizePath(baseSegs + raw.split("/")).join("/")
+      if (rel == "" or acc.contains(rel)) { acc } else { acc + [rel, rel + "/**"] }
+    }
+  }
+
   let planning(
     source: Directory!,
     manifestFiles: Directory!,
@@ -481,12 +555,13 @@ type Rust {
       let deps = waves.pass.withMountedFile("/view/rust-files", directory.withNewFile("names", sources.join("\n") + "\n").file("names"), readOnly: true)
       # Only genuine Cargo units are carried across commands.
       let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
-      let files = if (workspaceScripts) { planFiles(source, manifestFiles, crates) } else { directory }
+      let declaredGlobs = extraPlanGlobs(crates)
+      let files = if (workspaceScripts) { planFiles(source, manifestFiles, crates, declaredGlobs) } else { directory }
       let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
       let partial = exec(
         base
           .withMountedDirectory("/view/files", files, readOnly: true)
-          .withMountedFile("/view/named", namedFile([]), readOnly: true),
+          .withMountedFile("/view/named", namedFile(declaredGlobs), readOnly: true),
         ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages),
       )
       if (partial.directory("/rec/actions").exists("needs-source")) {
@@ -530,7 +605,8 @@ type Rust {
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
-      source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings, workspaceMembers: members)
+      source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
+      workspaceMembers: members, extraInputs: extraInputs)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.
