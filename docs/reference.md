@@ -117,3 +117,5 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `testFilter` | unset | Optional substring filter selecting which test cases run. Changing this recompiles nothing. |
 | `linker` | unset | Fast ELF linker (`"mold"` or `"lld"`). Installs the linker package and appends `-C link-arg=-fuse-ld=<linker>` via Cargo config without overriding project rustflags. |
 | `extraInputs` | `[]` | Extra workspace paths a package reads outside its directory (`"<package>:<path>"`, e.g. `["app:../fixtures"]`). Mounted upfront on narrow planning, compile, and test steps. |
+| `unifyFeatures` | `true` | Unify dependency features across the workspace during single-crate `--rust-crate` runs so workspace and single-crate checks share the same Cargo plan and compiled dependencies. Automatically falls back to isolated `--package` planning on feature incompatibility. |
+| `unifyExclude` | `[]` | Extra packages excluded from workspace feature unification upfront (e.g. WASM or `no_std` roots) to skip even the fallback retry. Non-default members omitted from `[workspace].default-members` are also excluded automatically. |

@@ -482,4 +482,62 @@ pub fn adv() -> (&'static str, &'static str, &'static str) {
     assert "plan" in ran["layers"] and "c" in ran["compiled"], ("adv read_dir new entry", ran)
     print("PASS build  adversarial build.rs catches read_dir directory addition", flush=True)
 
+    # Workspace-wide feature unification (`unifyFeatures` + `unifyExclude`):
+    # `b` enables `a/extra`, while `a` and `e` do not. Without `unifyFeatures`,
+    # switching from `[a, b]` to `[a]` drops `extra` and recompiles `a`. With
+    # `unifyFeatures = true` and `unifyExclude = ["e"]`, `[a]` reuses the exact
+    # plan, compiled crates, and test results from `[a, b]` while `e` keeps its
+    # isolated feature set (`!a::has_extra()`).
+    append("a/Cargo.toml", '\n[features]\nextra = []\n')
+    write("a/src/lib.rs", f"// run {RUN}\npub fn value() -> u32 {{\n    1\n}}\npub fn has_extra() -> bool {{\n    cfg!(feature = \"extra\")\n}}\n\n#[test]\nfn one() {{\n    assert_eq!(value(), 1);\n}}\n")
+    write("b/Cargo.toml", (project / "b/Cargo.toml").read_text().replace(
+        'a = { path = "../a" }', 'a = { path = "../a", features = ["extra"] }'))
+    append("e/Cargo.toml", 'a = { path = "../a" }\n')
+    write("e/src/lib.rs", f"// run {RUN}\npub fn name() -> &'static str {{\n    \"FIELDS\"\n}}\n\n#[test]\nfn isolated_without_extra() {{\n    assert!(!a::has_extra(), \"excluded root should not inherit unified extra feature\");\n}}\n")
+
+    # Opt-out (`unifyFeatures = false`): switching from [a, b] -> [a] recompiles `a`.
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+        "unifyFeatures = false",
+    ]) + "\n")
+    trace(project, "test", ("a", "b"))
+    drift = trace(project, "test", ("a",))
+    assert "a" in drift["compiled"], ("expected feature drift when unifyFeatures = false", drift)
+    print("PASS test   unifyFeatures = false preserves per-selection feature drift on a", flush=True)
+
+    # Default (`unifyFeatures = true`, zero config) with explicit `unifyExclude = ["e"]`:
+    # [a] hits 100% cache after [a, b], and excluded root `e` stays isolated.
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+        'unifyExclude = ["e"]',
+    ]) + "\n")
+    trace(project, "test", ("a", "b"))
+    unified = trace(project, "test", ("a",))
+    assert unified["layers"] == set() and unified["compiled"] == set() and unified["tested"] == set(), ("unifyFeatures default hit", unified)
+    print("PASS test   default unifyFeatures reuses plan, compiles, and tests across [a, b] -> [a]", flush=True)
+
+    isolated = trace(project, "test", ("e",))
+    assert "e" in isolated["tested"], ("unifyExclude isolated root ran", isolated)
+    print("PASS test   unifyExclude keeps excluded root isolated (e)", flush=True)
+
+    # Zero-config exclusion via Cargo's `[workspace].default-members` with zero
+    # unification settings in `dagger.toml`: omitting `e` from `default-members`
+    # excludes it automatically.
+    write("Cargo.toml", '[workspace]\nmembers = ["a", "b", "c", "d", "e", "app"]\n'
+                        'default-members = ["a", "b", "c", "d", "app"]\nresolver = "2"\n'
+                        '[workspace.package]\nedition = "2021"\n')
+    write("dagger.toml", "\n".join([
+        "[modules.rust]", f"source = {json.dumps(str(module))}",
+        "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}",
+    ]) + "\n")
+    trace(project, "test", ("a", "b"))
+    unified_default = trace(project, "test", ("a",))
+    assert unified_default["layers"] == set() and unified_default["compiled"] == set() and unified_default["tested"] == set(), ("default-members unify hit", unified_default)
+    append("e/src/lib.rs", "\n// verify fresh run under default-members\n")
+    auto_isolated = trace(project, "test", ("e",))
+    assert "e" in auto_isolated["tested"], ("default-members auto-isolated root ran", auto_isolated)
+    print("PASS test   workspace.default-members auto-excludes non-default roots with zero config (e)", flush=True)
+
 print("All cache impact checks passed", flush=True)
