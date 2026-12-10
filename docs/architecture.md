@@ -1,6 +1,6 @@
 # Architecture
 
-`dagger/rust` turns an unmodified Cargo workspace into a per-crate Dagger DAG with **zero `cacheVolume` usage**.
+`dagger/rust` turns an unmodified Cargo workspace into a per-crate Dagger DAG. Third-party dependencies (`detachedUnits`), build scripts, test runs, and release/LTO builds stay 100% pure with zero `cacheVolume` usage; workspace debug/test compiles optionally mount a `CacheSharingMode.SHARED` `CacheVolume` for `rustc -C incremental` (enabled by default via `incremental = true`).
 
 The central design split is simple:
 - **Cargo** still decides *what* to build (dependency resolution, feature unification, target triples, `build.rs` outputs, and exact `rustc` flags).
@@ -92,8 +92,11 @@ In packages with both a library and binaries (e.g. `src/lib.rs` + `src/main.rs`)
 
 `plan.rs` records each target's `crate_root`, and `compiler/main.dang` (`targetExcludedRs`) walks `mod`, `#[path]`, and `include!` via in-engine `Directory.search` (no container spawn) to exclude sibling targets' `.rs` files while keeping all non-Rust files mounted. If a macro-generated read fails because a file was excluded, `/w/unit` records `.outside` (`tolerate=1`) and `settledUnits` widens that unit's mounts and retries automatically.
 
-### 6. `.rmeta` early cutoff and `.rlib` normalization
-`compiler/replay/main.go` schedules library compiles so downstream library units mount only upstream `.rmeta` files (synced with `KeyByContent: true`), while `.rlib` archives hash asynchronously off the critical path (`r.linkDone`). In optimized profiles (`opt-level=2|3|s|z`), a dedicated `meta` unit terminates `rustc` as soon as `.rmeta` is emitted (`quit-on-rmeta`) so downstream libraries start before LLVM finishes codegen. `normalize_rlib` zeroes non-deterministic incremental session tokens in `.rlib` archive headers.
+### 6. `.rmeta` early cutoff, incremental workspace compiles, and `.rlib` normalization
+`compiler/replay/main.go` schedules library compiles so downstream library units mount only upstream `.rmeta` files (synced with `KeyByContent: true`), while `.rlib` archives hash asynchronously off the critical path (`r.linkDone`).
+
+- **Intra-crate incremental builds (`incremental = true`, default):** On workspace dev/test compiles (excluding external crates, doctests, build scripts, LTO, and `opt-level=3|s|z`), `compiler/replay/main.go` mounts a `CacheSharingMode.SHARED` `CacheVolume` at `/inc/state` keyed by SHA-256 of `(toolchain, dir, out, argv, env)`. `rustc` isolates each compile in a private `s-*-working/` dir (`FLOCK WRITE`), holds `FLOCK READ` on the prior finalized session (working across concurrent Dagger containers), atomically renames on exit 0, and auto-GCs stale `-working/` dirs after 10 s. `/w/unit` normalizes random incremental session tokens in `.rlib` archive headers (`normalize_rlib`) so `KeyByContent` and `audit` remain byte-reproducible.
+- **Optimized pipelining (`opt-level=3|s|z` or `incremental = false`):** A dedicated `meta` unit terminates `rustc` as soon as `.rmeta` is emitted (`quit-on-rmeta`) so downstream libraries start before LLVM finishes codegen.
 
 ### 7. Nextest-style per-test-case runner (`compiler/unit/runner.rs`)
 For standard `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test cases with `--list --format terse` and `--list --ignored --format terse`, then executes each test in its own child process (`--exact <name> --nocapture`) inside a `setsid()` process group across a bounded worker pool:

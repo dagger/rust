@@ -55,6 +55,13 @@ type Rust {
   express.
   """
   pub perCrate: Boolean! = true
+  """
+  Enable `rustc -C incremental` for workspace crates backed by a shared
+  `CacheVolume` (`CacheSharingMode.SHARED`). Speeds up intra-crate rebuilds
+  on local and persistent engines while keeping third-party crates and
+  release/LTO builds pure. Turn off for strictly cache-volume-free builds.
+  """
+  pub incremental: Boolean! = true
 
   # Forwarded to every Cargo invocation. Unset values leave the project's own
   # Cargo configuration authoritative.
@@ -668,9 +675,13 @@ type Rust {
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     let activeProfile = cargoProfile ?? (if (kind == "test") { "test" } else { "dev" })
+    let tcConfig = nr.filter(include: ["rust-toolchain", "rust-toolchain.toml"])
+    let tcSpec = tcConfig.entries.map { name => name + ":" + tcConfig.file(name).contents }.join("\n")
+    let toolchainKey = (if (base != null) { "custom" } else { image }) + "\n" + tcSpec
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
-      workspaceMembers: members, extraInputs: extraInputs, packageEnv: packageEnv, activeProfile: activeProfile)
+      workspaceMembers: members, extraInputs: extraInputs, packageEnv: packageEnv,
+      activeProfile: activeProfile, incremental: incremental, toolchainKey: toolchainKey)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.

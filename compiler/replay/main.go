@@ -12,6 +12,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,6 +82,8 @@ type artifact struct {
 
 // unit is one recorded compiler invocation, as the plan indexes it.
 type unit struct {
+	Name    string     `json:"name"`
+	Kind    string     `json:"kind"`
 	Script  string     `json:"script"`
 	Command string     `json:"command"`
 	Dir     string     `json:"dir"`
@@ -188,11 +192,13 @@ type target struct {
 }
 
 type request struct {
-	Jobs     []job            `json:"jobs"`
-	Tests    []target         `json:"tests"`
-	Crates   []crate          `json:"crates"`
-	Prebuilt []prebuiltOutput `json:"prebuilt"`
-	Tolerate bool             `json:"tolerate"`
+	Jobs        []job            `json:"jobs"`
+	Tests       []target         `json:"tests"`
+	Crates      []crate          `json:"crates"`
+	Prebuilt    []prebuiltOutput `json:"prebuilt"`
+	Tolerate    bool             `json:"tolerate"`
+	Incremental bool             `json:"incremental"`
+	Toolchain   string           `json:"toolchain"`
 }
 
 // detachedPlan is the plan of the third-party units that read nothing of
@@ -217,6 +223,65 @@ var pkgExec = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: 
 // readsDir is where a unit finds the files it reads of other units; unit.sh
 // links each from the path Cargo's command names.
 const readsDir = "/reads"
+
+// stateDir is where a workspace unit's shared rustc -C incremental cache
+// volume is mounted. rustc isolates each compile in a private s-*-working/
+// session directory (FLOCK WRITE) while taking a shared FLOCK READ lock on
+// the prior finalized session and auto-GC'ing stale sessions after 10s, so
+// CacheSharingMode.SHARED is safe across concurrent containers.
+const stateDir = "/inc/state"
+
+// unitIncrementalKey returns a stable, toolchain- and flag-scoped CacheVolume
+// key for a workspace crate's rustc -C incremental directory, or "" for units
+// that should remain non-incremental (external crates, doctests, build scripts,
+// or LTO / release-level optimization builds).
+//
+// Hashing the full normalized argv, sorted env, and toolchain identity ensures
+// two builds with different rustc CLI flags or compiler versions never share a
+// crate directory and trigger rustc's invalidate_old_session_dir path, while
+// remaining stable across .rs source edits.
+func unitIncrementalKey(u unit, toolchain string) string {
+	if u.External || u.Kind == "doctest" || strings.HasPrefix(u.Name, "build_script_") {
+		return ""
+	}
+	var spec struct {
+		Argv []string          `json:"argv"`
+		Env  map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal([]byte(u.Command), &spec); err != nil || len(spec.Argv) == 0 {
+		return ""
+	}
+	for i := 1; i < len(spec.Argv); i++ {
+		opt := ""
+		if spec.Argv[i] == "-C" && i+1 < len(spec.Argv) {
+			opt = spec.Argv[i+1]
+		} else if after, ok := strings.CutPrefix(spec.Argv[i], "-C"); ok && after != "" {
+			opt = after
+		}
+		if opt == "lto" || (strings.HasPrefix(opt, "lto=") && opt != "lto=off" && opt != "lto=no") {
+			return ""
+		}
+		if opt == "opt-level=3" || opt == "opt-level=s" || opt == "opt-level=z" {
+			return ""
+		}
+	}
+	keys := make([]string, 0, len(spec.Env))
+	for k := range spec.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	h.Write([]byte(toolchain + "\x00" + u.Dir + "\x00" + u.Out + "\x00"))
+	for _, arg := range spec.Argv {
+		h.Write([]byte(arg + "\x00"))
+	}
+	h.Write([]byte("\x01"))
+	for _, k := range keys {
+		h.Write([]byte(k + "=" + spec.Env[k] + "\n"))
+	}
+	sum := h.Sum(nil)
+	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:16])
+}
 
 // concurrency is how many unit execs run at once, as gobuild measured it for
 // package compiles: 12, or one and a half times the CPUs if that's fewer.
@@ -784,13 +849,15 @@ func (m *Replay) Schedule(
 		}
 	}
 	w := &walk{
-		units:    units,
-		base:     func(i int) *dagger.Container { return bases[i] },
-		views:    func(dir string) *dagger.Directory { return planner.Directory(dir) },
-		unpacked: unpacked,
-		tolerate: req.Tolerate,
-		listed:   func(i int) bool { return req.Jobs[i].Listed },
-		built:    built,
+		units:       units,
+		base:        func(i int) *dagger.Container { return bases[i] },
+		views:       func(dir string) *dagger.Directory { return planner.Directory(dir) },
+		unpacked:    unpacked,
+		tolerate:    req.Tolerate,
+		incremental: req.Incremental,
+		toolchain:   req.Toolchain,
+		listed:      func(i int) bool { return req.Jobs[i].Listed },
+		built:       built,
 	}
 	for _, t := range req.Tests {
 		w.reads = append(w.reads, t.Reads...)
@@ -836,6 +903,10 @@ type walk struct {
 	// tolerate lets a unit report a read outside its inputs in its status
 	// in place of failing.
 	tolerate bool
+	// incremental mounts a shared CacheVolume for workspace rustc -C incremental.
+	incremental bool
+	// toolchain scopes incremental CacheVolume keys across rustc upgrades.
+	toolchain string
 	// listed says the unit at an index compiles from the files its
 	// package's manifest lists, not the whole directory. Nil for none.
 	listed func(i int) bool
@@ -1038,6 +1109,17 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			if w.listed != nil && w.listed(i) {
 				listed = "1"
 			}
+			state := "-"
+			incKey := ""
+			if w.incremental {
+				if key := unitIncrementalKey(u, w.toolchain); key != "" {
+					state = stateDir
+					incKey = key
+					ctr = ctr.WithMountedCache(stateDir, dag.CacheVolume(incKey), core.ContainerWithMountedCacheOpts{
+						Sharing: core.CacheSharingModeShared,
+					})
+				}
+			}
 
 			var metaNames, linkNames []string
 			for name := range publish[u.Out] {
@@ -1082,7 +1164,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			// heavy LLVM optimization runs in parallel. In debug builds
 			// (opt-level=0) frontend is ~50-65% of compile time, so duplicating
 			// the frontend hurts on CPU-bound hosts.
-			pipeline := !u.External && !skipped && len(metaNames) > 0 &&
+			pipeline := incKey == "" && !u.External && !skipped && len(metaNames) > 0 &&
 				isOptimizedBuild(u.Command) &&
 				strings.Contains(u.Command, "--emit=") &&
 				strings.Contains(u.Command, "link") &&
@@ -1127,7 +1209,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 					defer close(r.linkDone)
 					slots.acquire(heights[u.Out])
 					defer slots.release()
-					ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+					ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...), pkgExec)
 					status := ran.File("/res/" + id + ".status")
 					if _, err := status.Contents(ctx); err != nil {
 						r.linkErr = execFailure(err)
@@ -1145,7 +1227,7 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				return
 			}
 
-			ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
+			ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...), pkgExec)
 
 			if !first[u.Out] {
 				slots.acquire(heights[u.Out])
