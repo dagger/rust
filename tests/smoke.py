@@ -691,6 +691,32 @@ mod runner_tests {
         configure("locked = true", 'testFilter = "hangs_for_timeout"', "testTimeoutSeconds = 1")
         run("runner-timeout-kills-hung-test", ["check", "--rust", "--rust-crate=smoke-lib"], False)
         shown("runner-timeout-kills-hung-test", "timed out after 1s")
+
+        # Fast ELF linker (`mold`) and explicit `extraInputs`.
+        configure("locked = true", 'linker = "bogus"')
+        check("linker-invalid-rejected", "build", False)
+        shown("linker-invalid-rejected", "unsupported linker")
+        configure("locked = true", 'linker = "mold"')
+        mold_out = built("linker-mold-artifacts", "artifacts", 42)
+        mold_bin = (mold_out / "debug/smoke-app").read_bytes()
+        assert b"mold " in mold_bin, "expected mold linker signature in exported binary"
+        print("PASS linker-mold-verified-elf", flush=True)
+
+        # `extraInputs` mounts the declared owner upfront on pass 1 without
+        # triggering the full-workspace fallback (so undeclared siblings stay unmounted).
+        write("shared-fixture.txt", "extra-input-ok\n")
+        write("app/tests/reads_extra.rs", '''#[test]
+fn reads_declared_extra_input() {
+    let text = std::fs::read_to_string("../shared-fixture.txt").expect("shared-fixture.txt");
+    assert_eq!(text.trim(), "extra-input-ok");
+    assert!(
+        !std::path::Path::new("../lib/src/lib.rs").exists(),
+        "undeclared sibling package should stay unmounted (must not fall back to full /src)"
+    );
+}
+''')
+        configure("locked = true", 'extraInputs = ["smoke-app:../shared-fixture.txt"]', 'testFilter = "reads_declared_extra_input"')
+        run("extra-inputs-narrow-test", ["check", "--rust", "--rust-crate=smoke-app"])
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 
