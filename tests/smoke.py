@@ -306,6 +306,9 @@ fn prints_the_answer() {
 
         # Cargo makes package selection observable to a library through
         # env!(), even when both selections pass the same flags to rustc.
+        # Strict non-unified mode (`unifyFeatures = false`) preserves exact
+        # per-selection `CARGO_PRIMARY_PACKAGE` visibility.
+        configure("locked = true", "unifyFeatures = false")
         write("lib/src/lib.rs", LIBRARY + '\npub const PRIMARY: bool = option_env!("CARGO_PRIMARY_PACKAGE").is_some();\n')
         write("app/src/main.rs", APP + '\n#[test]\nfn library_is_a_dependency() {\n'
               '    assert!(!smoke_lib::PRIMARY, "library compiled as a primary package");\n}\n')
@@ -314,6 +317,7 @@ fn prints_the_answer() {
         run("primary-in-workspace", ["check", "--rust", "--check=test"], False)
         shown("primary-in-workspace", "library compiled as a primary package")
         run("primary-as-dependency-again", app_tests)
+        configure("locked = true")
         write("lib/src/lib.rs", LIBRARY)
         write("app/src/main.rs", APP)
 

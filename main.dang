@@ -18,6 +18,7 @@ type CargoTarget {
 
 type CargoMetadata {
   packages: [CargoPackage!]!
+  workspace_default_members: [String!]
 }
 
 type PlanStatus {
@@ -104,6 +105,26 @@ type Rust {
   """
   pub extraInputs: [String!]! = []
 
+  """
+  Unify dependency features across the workspace when running single-package
+  or subset checks (`--rust-crate=NAME`), so workspace and single-crate runs
+  share the same Cargo plan and compiled dependencies instead of splitting on
+  `-Cmetadata`. Non-default members omitted from `[workspace].default-members`
+  and packages listed in `unifyExclude` stay isolated, and any compile-time
+  feature incompatibility automatically falls back to isolated `--package`
+  planning with zero config.
+  """
+  pub unifyFeatures: Boolean! = true
+
+  """
+  Workspace package names excluded from workspace-wide feature unification
+  (for example, WASM or `no_std` crates whose features conflict with the rest
+  of the workspace). Non-default members omitted from Cargo's
+  `[workspace].default-members` are also excluded automatically. Effective when
+  `unifyFeatures` is enabled.
+  """
+  pub unifyExclude: [String!]! = []
+
   let selectedLinker: String {
     if (linker == null or linker! == "") {
       null
@@ -129,15 +150,17 @@ type Rust {
     flags
   }
 
-  let selectedFlags(packages: [String!]!): [String!]! {
-    if (packages.isEmpty) { cargoFlags } else {
+  let selectedFlags(packages: [String!]!, exclude: [String!]! = []): [String!]! {
+    if (packages.isEmpty) {
+      exclude.reduce(cargoFlags) { args, name => args + ["--exclude", name] }
+    } else {
       packages.reduce(cargoFlags.filter { flag => flag != "--workspace" }) { args, name => args + ["--package", name] }
     }
   }
 
   # In a per-crate plan Cargo prepares tests and each binary runs in its own step.
-  let cargoCommand(kind: String!, packages: [String!]!): [String!]! {
-    (if (kind == "test") { ["test", "--no-run"] } else { [kind] }) + selectedFlags(packages)
+  let cargoCommand(kind: String!, packages: [String!]!, exclude: [String!]! = []): [String!]! {
+    (if (kind == "test") { ["test", "--no-run"] } else { [kind] }) + selectedFlags(packages, exclude)
   }
 
   # Toolchain
@@ -455,21 +478,22 @@ type Rust {
     crates: [CargoPackage!]!,
     kind: String!,
     packages: [String!]!,
+    exclude: [String!]!,
     named: [String!]!,
     rounds: Int! = 6,
   ): {{pass: Container!, named: [String!]!}}! {
     if (named.isEmpty or rounds == 0) {
-      {{pass: exec(again.withMountedDirectory("/view/files", source, readOnly: true), ["/w/planner", "plan", kind, "full"] + cargoCommand(kind, packages)), named: [] :: [String!]!}}
+      {{pass: exec(again.withMountedDirectory("/view/files", source, readOnly: true), ["/w/planner", "plan", kind, "full"] + cargoCommand(kind, packages, exclude)), named: [] :: [String!]!}}
     } else {
       let pass = exec(
         again
           .withMountedDirectory("/view/files", planFiles(source, manifestFiles, crates, named), readOnly: true)
           .withMountedFile("/view/named", namedFile(named), readOnly: true),
-        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages),
+        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages, exclude),
       )
       if (pass.directory("/rec/actions").exists("needs-source")) {
         let more = lackedSources(pass).filter { glob => !named.contains(glob) }
-        widened(again, source, manifestFiles, crates, kind, packages, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
+        widened(again, source, manifestFiles, crates, kind, packages, exclude, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
       } else {
         {{pass: pass, named: named}}
       }
@@ -536,14 +560,15 @@ type Rust {
     crates: [CargoPackage!]!,
     kind: String!,
     packages: [String!]!,
+    exclude: [String!]!,
     sources: [String!]!,
   ): {{partial: Container!, plan: Container!, named: [String!]!, archives: Directory!, answers: Directory!}}! {
     let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
     # Cargo's normal build gives the other commands a common starting point:
     # what the dependencies' build scripts answered, which Cargo starts the
     # same way under each, and the workspace's own build scripts.
-    let build = if (kind == "build") { null } else { planning(source, manifestFiles, rust, fetched, crates, "build", packages, sources) }
-    let command = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages)
+    let build = if (kind == "build") { null } else { planning(source, manifestFiles, rust, fetched, crates, "build", packages, exclude, sources) }
+    let command = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages, exclude)
     let waves = if (build == null) {
       replay.waves(toolchain: rust, planner: planner, command: command)
     } else {
@@ -562,7 +587,7 @@ type Rust {
         base
           .withMountedDirectory("/view/files", files, readOnly: true)
           .withMountedFile("/view/named", namedFile(declaredGlobs), readOnly: true),
-        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages),
+        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages, exclude),
       )
       if (partial.directory("/rec/actions").exists("needs-source")) {
         # A command's own first pass compiled the build scripts' dependencies
@@ -576,7 +601,7 @@ type Rust {
         # the order that settled them.
         let lacked = lackedSources(partial)
         let found = if (build == null or lacked.isEmpty) { [] :: [String!]! } else { build!.named }
-        let settled = widened(again, source, manifestFiles, crates, kind, packages, found + lacked.filter { glob => !found.contains(glob) })
+        let settled = widened(again, source, manifestFiles, crates, kind, packages, exclude, found + lacked.filter { glob => !found.contains(glob) })
         {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives, answers: waves.answers}}
       } else {
         {{partial: partial, plan: partial, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
@@ -587,7 +612,13 @@ type Rust {
   }
 
   # A command's compiler, its layers built once.
-  let planned(source: Directory!, kind: String!, packages: [String!]! = [], nonRust: Directory = null): Compiler! {
+  let planned(
+    source: Directory!,
+    kind: String!,
+    packages: [String!]! = [],
+    nonRust: Directory = null,
+    allowUnify: Boolean! = true,
+  ): Compiler! {
     let nr = nonRust ?? source.filter(exclude: ["**/*.rs"])
     let manifestFiles = manifests(nr)
     let selected = selectedToolchain(nr)
@@ -595,11 +626,26 @@ type Rust {
     let rust = stepTools(tools)
     let sources = rustFileNames(source)
     let readmes = readmeNames(nr)
-    let crates = metadata(stubbedManifests(manifestFiles, tools, sources + readmes)).packages
+    let meta = metadata(stubbedManifests(manifestFiles, tools, sources + readmes))
+    let crates = meta.packages
     # The dependencies are planned over the targets' roots alone, so that
     # a new module does not plan them again.
     let stubbed = stubbedManifests(manifestFiles, tools, targetRoots(manifestFiles, crates, sources) + readmes)
-    let passes = planning(source, manifestFiles, rust, dependencySources(manifestFiles, stubbed), crates, kind, everyPackage(packages, crates), sources)
+    let requested = everyPackage(packages, crates)
+    let defaultIds = meta.workspace_default_members ?? ([] :: [String!]!)
+    let nonDefault: [String!]! = if (defaultIds.isEmpty) {
+      []
+    } else {
+      crates.filter { p =>
+        let dir = p.manifest_path.trimSuffix("/Cargo.toml")
+        !defaultIds.any { m => m.contains("path+file://" + dir + "#") or m.contains("path+file://" + dir + ")") }
+      }.map { p => p.name }
+    }
+    let excluded = (unifyExclude + nonDefault).uniq
+    let unified = allowUnify and unifyFeatures and !requested.isEmpty and !requested.any { p => excluded.contains(p) }
+    let planPackages: [String!]! = if (unified) { [] } else { requested }
+    let planExclude: [String!]! = if (unified) { excluded } else { [] }
+    let passes = planning(source, manifestFiles, rust, dependencySources(manifestFiles, stubbed), crates, kind, planPackages, planExclude, sources)
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
@@ -617,8 +663,19 @@ type Rust {
   # That compiler where the plan can be followed crate by crate. Null with
   # perCrate off, and where Cargo or the selected toolchain needs the full
   # source tree in one command.
-  let compile(source: Directory!, kind: String!, packages: [String!]! = [], nonRust: Directory = null): Compiler {
-    if (perCrate) { followed(planned(source, kind, packages, nonRust)) rescue null } else { null }
+  let compile(source: Directory!, kind: String!, packages: [String!]! = [], nonRust: Directory = null, allowUnify: Boolean! = true): Compiler {
+    if (!perCrate) {
+      null
+    } else {
+      let primary = followed(planned(source, kind, packages, nonRust, allowUnify)) rescue null
+      if (primary != null or !allowUnify or !unifyFeatures or packages.isEmpty) {
+        primary
+      } else {
+        # If workspace-wide unified planning cannot run (e.g. an unrelated sibling
+        # fails to plan), fall back to planning the selected packages alone.
+        followed(planned(source, kind, packages, nonRust, false)) rescue null
+      }
+    }
   }
 
   let followed(build: Compiler!): Compiler {
@@ -663,9 +720,23 @@ type Rust {
     let files = projectFiles(ws)
     let build = compile(files.source, "test", packages, files.nonRust)
     if (build != null) {
-      let results = build!.prepareTests(packages)
+      let first = build!.prepareTests(packages)
+      # Force the leaf boolean `retryIndividually` inside `rescue` so lazy
+      # compile failures under unified workspace planning are caught and retried
+      # with isolated `--package` planning for the exact requested selection.
+      let retryIsolated = if (unifyFeatures and !packages.isEmpty) {
+        first.retryIndividually rescue true
+      } else {
+        false
+      }
+      let active = if (retryIsolated) {
+        compile(files.source, "test", packages, files.nonRust, false) ?? build!
+      } else {
+        build!
+      }
+      let results = if (retryIsolated) { active.prepareTests(packages) } else { first }
       if (package != null and packages.length > 1 and results.retryIndividually) {
-        build!.prepareTests([package!]).run(package, testRetries, testTimeoutSeconds, testFilter)
+        active.prepareTests([package!]).run(package, testRetries, testTimeoutSeconds, testFilter)
       } else {
         results.run(package, testRetries, testTimeoutSeconds, testFilter)
       }
