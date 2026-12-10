@@ -345,6 +345,9 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn contains(text: &[u8], part: &[u8]) -> bool {
+pub(crate) fn contains(text: &[u8], part: &[u8]) -> bool {
+    if part.is_empty() {
+        return true;
+    }
     text.windows(part.len()).any(|window| window == part)
 }

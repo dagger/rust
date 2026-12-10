@@ -468,13 +468,16 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 self.parse_escape(&mut out, true)?;
             } else {
-                let ch = std::str::from_utf8(&self.bytes[self.pos..])
-                    .map_err(|_| "invalid utf-8")?
-                    .chars()
-                    .next()
-                    .unwrap();
-                out.push(ch);
-                self.pos += ch.len_utf8();
+                let start = self.pos;
+                while self.pos < self.bytes.len()
+                    && self.bytes[self.pos] != b'\\'
+                    && !self.bytes[self.pos..].starts_with(b"\"\"\"")
+                {
+                    self.pos += 1;
+                }
+                let s = std::str::from_utf8(&self.bytes[start..self.pos])
+                    .map_err(|e| format!("invalid utf-8 in multiline TOML string: {e}"))?;
+                out.push_str(s);
             }
         }
         Err("unterminated multiline TOML string".to_string())
