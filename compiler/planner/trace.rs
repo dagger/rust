@@ -13,9 +13,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::env;
 use std::ffi::{CString, OsString};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{exit, Command};
@@ -49,14 +50,96 @@ pub fn run(raw: &[OsString]) -> ! {
     run_traced(&program, &args, &out_path);
 }
 
-fn append_lines(out_path: &Path, lines: &[String]) {
+#[cfg(unix)]
+fn flock_file(file: &File, op: i32) -> bool {
+    extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    const EINTR: i32 = 4;
+    let fd = file.as_raw_fd();
+    loop {
+        if unsafe { flock(fd, op) } == 0 {
+            return true;
+        }
+        if std::io::Error::last_os_error().raw_os_error() == Some(EINTR) {
+            continue;
+        }
+        return false;
+    }
+}
+
+pub(crate) fn append_lines(out_path: &Path, lines: &[String]) {
     if lines.is_empty() {
         return;
     }
-    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(out_path) {
-        for line in lines {
-            let _ = writeln!(f, "{line}");
+    let mut buf = String::new();
+    for line in lines {
+        buf.push_str(line);
+        buf.push('\n');
+    }
+    let Ok(mut f) = OpenOptions::new().create(true).append(true).open(out_path) else {
+        return;
+    };
+    #[cfg(unix)]
+    let locked = {
+        const LOCK_EX: i32 = 2;
+        flock_file(&f, LOCK_EX)
+    };
+    let _ = f.write_all(buf.as_bytes());
+    let _ = f.flush();
+    #[cfg(unix)]
+    if locked {
+        const LOCK_UN: i32 = 8;
+        let _ = flock_file(&f, LOCK_UN);
+    }
+}
+
+/// Per-TID syscall entry/exit parity tracker for ptrace loops.
+#[derive(Default)]
+pub(crate) struct TraceState {
+    in_syscall: HashMap<i32, bool>,
+}
+
+impl TraceState {
+    pub(crate) fn insert_initial(&mut self, pid: i32) {
+        self.in_syscall.insert(pid, false);
+    }
+
+    pub(crate) fn contains(&self, pid: i32) -> bool {
+        self.in_syscall.contains_key(&pid)
+    }
+
+    pub(crate) fn on_exit(&mut self, pid: i32) {
+        self.in_syscall.remove(&pid);
+    }
+
+    /// Record a `SIGTRAP | 0x80` stop. Returns `true` on syscall entry
+    /// (caller should inspect syscall arguments) and `false` on syscall exit.
+    pub(crate) fn on_syscall_stop(&mut self, pid: i32) -> bool {
+        let entry = self.in_syscall.entry(pid).or_insert(false);
+        if !*entry {
+            *entry = true;
+            true
+        } else {
+            *entry = false;
+            false
         }
+    }
+
+    /// Handle `PTRACE_EVENT_EXEC`.
+    ///
+    /// When a non-leader thread calls `execve`/`execveat`, Linux reassigns its
+    /// TID to the thread group leader's PID (`pid`) before delivering
+    /// `PTRACE_EVENT_EXEC` and reports the former TID via `PTRACE_GETEVENTMSG`.
+    /// Regardless of the former leader's state, the execing thread is inside
+    /// `execve` and its next `SIGTRAP | 0x80` stop is the `execve` exit-stop.
+    pub(crate) fn on_exec_event(&mut self, pid: i32, old_tid: Option<i32>) {
+        if let Some(old) = old_tid {
+            if old > 0 && old != pid {
+                self.in_syscall.remove(&old);
+            }
+        }
+        self.in_syscall.insert(pid, true);
     }
 }
 
@@ -65,6 +148,7 @@ fn append_lines(out_path: &Path, lines: &[String]) {
 mod linux {
     use super::*;
 
+    type c_char = std::ffi::c_char;
     type c_int = i32;
     type c_long = isize;
     type c_ulong = usize;
@@ -75,6 +159,8 @@ mod linux {
     const PTRACE_PEEKDATA: c_int = 2;
     const PTRACE_SYSCALL: c_int = 24;
     const PTRACE_SETOPTIONS: c_int = 0x4200;
+    const PTRACE_GETEVENTMSG: c_int = 0x4201;
+    const PTRACE_EVENT_EXEC: c_int = 4;
     #[cfg(target_arch = "x86_64")]
     const PTRACE_GETREGS: c_int = 12;
     #[cfg(target_arch = "aarch64")]
@@ -89,10 +175,12 @@ mod linux {
     const PTRACE_O_TRACEEXEC: c_ulong = 0x00000010;
     const PTRACE_O_EXITKILL: c_ulong = 0x00100000;
 
+    const EINTR: c_int = 4;
     const SIGSTOP: c_int = 19;
     const SIGTRAP: c_int = 5;
     const __WALL: c_int = 0x40000000;
     const AT_FDCWD: i64 = -100;
+    const AT_EMPTY_PATH: u64 = 0x1000;
 
     #[cfg(target_arch = "x86_64")]
     const O_DIRECTORY: u64 = 0o200000;
@@ -134,17 +222,19 @@ mod linux {
         fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t;
         fn raise(sig: c_int) -> c_int;
         fn ptrace(request: c_int, pid: pid_t, addr: *mut c_void, data: *mut c_void) -> c_long;
-        fn execvp(file: *const i8, argv: *const *const i8) -> c_int;
+        fn execvp(file: *const c_char, argv: *const *const c_char) -> c_int;
         fn _exit(status: c_int) -> !;
+        // Provided by both glibc and musl on Linux; required to clear errno
+        // before PTRACE_PEEKDATA, which may legitimately return -1 as data.
         fn __errno_location() -> *mut c_int;
     }
 
-    fn set_errno(v: c_int) {
-        unsafe { *__errno_location() = v; }
+    fn clear_errno() {
+        unsafe { *__errno_location() = 0; }
     }
 
-    fn get_errno() -> c_int {
-        unsafe { *__errno_location() }
+    fn last_errno() -> c_int {
+        std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
     }
 
     fn wifexited(s: c_int) -> bool { (s & 0x7f) == 0 }
@@ -183,15 +273,14 @@ mod linux {
         }
         let mut bytes = Vec::with_capacity(128);
         let word_size = std::mem::size_of::<c_long>();
-        let mut cur = addr;
         // Align first read down to word boundary.
-        let misalign = (cur as usize) % word_size;
-        let mut aligned = cur - (misalign as u64);
+        let misalign = (addr as usize) % word_size;
+        let mut aligned = addr - (misalign as u64);
         let mut skip = misalign;
         while bytes.len() < 4096 {
-            set_errno(0);
+            clear_errno();
             let word = unsafe { ptrace(PTRACE_PEEKDATA, pid, aligned as *mut c_void, std::ptr::null_mut()) };
-            if word == -1 && get_errno() != 0 {
+            if word == -1 && last_errno() != 0 {
                 return None;
             }
             let raw = word.to_ne_bytes();
@@ -203,10 +292,34 @@ mod linux {
             }
             skip = 0;
             aligned += word_size as u64;
-            cur += word_size as u64;
-            let _ = cur;
         }
         String::from_utf8(bytes).ok()
+    }
+
+    fn read_u64(pid: pid_t, addr: u64) -> Option<u64> {
+        if addr == 0 {
+            return None;
+        }
+        let word_size = std::mem::size_of::<c_long>();
+        let misalign = (addr as usize) % word_size;
+        let mut cur = addr - (misalign as u64);
+        let mut skip = misalign;
+        let mut buf = [0u8; 8];
+        let mut filled = 0;
+        while filled < 8 {
+            clear_errno();
+            let word = unsafe { ptrace(PTRACE_PEEKDATA, pid, cur as *mut c_void, std::ptr::null_mut()) };
+            if word == -1 && last_errno() != 0 {
+                return None;
+            }
+            let raw = word.to_ne_bytes();
+            let take = (raw.len() - skip).min(8 - filled);
+            buf[filled..filled + take].copy_from_slice(&raw[skip..skip + take]);
+            filled += take;
+            skip = 0;
+            cur += word_size as u64;
+        }
+        Some(u64::from_ne_bytes(buf))
     }
 
     fn fd_path(pid: pid_t, dirfd: i64) -> Option<PathBuf> {
@@ -238,17 +351,29 @@ mod linux {
         out
     }
 
-    fn record_path(records: &mut BTreeSet<String>, pid: pid_t, dirfd: i64, ptr: u64, is_dir: bool) {
+    fn record_path(
+        records: &mut BTreeSet<String>,
+        pid: pid_t,
+        dirfd: i64,
+        ptr: u64,
+        is_dir: bool,
+        allow_empty: bool,
+    ) {
         let Some(raw) = read_cstr(pid, ptr) else { return };
-        if raw.is_empty() {
-            return;
-        }
-        let p = Path::new(&raw);
-        let resolved = if p.is_absolute() {
-            lexical_norm(Path::new("/"), p)
-        } else {
+        let resolved = if raw.is_empty() {
+            if !allow_empty {
+                return;
+            }
             let Some(base) = fd_path(pid, dirfd) else { return };
-            lexical_norm(&base, p)
+            lexical_norm(Path::new("/"), &base)
+        } else {
+            let p = Path::new(&raw);
+            if p.is_absolute() {
+                lexical_norm(Path::new("/"), p)
+            } else {
+                let Some(base) = fd_path(pid, dirfd) else { return };
+                lexical_norm(&base, p)
+            }
         };
         if resolved == Path::new("/src") || resolved.starts_with("/src") {
             let tag = if is_dir { "DIR" } else { "PATH" };
@@ -260,12 +385,20 @@ mod linux {
         let Some((nr, a)) = get_syscall_regs(pid) else { return };
         #[cfg(target_arch = "x86_64")]
         match nr {
-            2 => record_path(records, pid, AT_FDCWD, a[0], (a[1] & O_DIRECTORY) != 0), // open
-            4 | 6 | 21 | 59 | 80 | 89 => record_path(records, pid, AT_FDCWD, a[0], false), // stat, lstat, access, execve, chdir, readlink
-            257 => record_path(records, pid, a[0] as i32 as i64, a[1], (a[2] & O_DIRECTORY) != 0), // openat
-            262 | 267 | 269 | 322 | 332 | 437 | 439 => {
-                // newfstatat, readlinkat, faccessat, execveat, statx, openat2, faccessat2
-                record_path(records, pid, a[0] as i32 as i64, a[1], false);
+            2 => record_path(records, pid, AT_FDCWD, a[0], (a[1] & O_DIRECTORY) != 0, false), // open
+            4 | 6 | 21 | 59 | 80 | 89 => record_path(records, pid, AT_FDCWD, a[0], false, false), // stat, lstat, access, execve, chdir, readlink
+            257 => record_path(records, pid, a[0] as i32 as i64, a[1], (a[2] & O_DIRECTORY) != 0, false), // openat
+            262 => record_path(records, pid, a[0] as i32 as i64, a[1], false, (a[3] & AT_EMPTY_PATH) != 0), // newfstatat
+            267 => record_path(records, pid, a[0] as i32 as i64, a[1], false, true), // readlinkat
+            269 | 439 => record_path(records, pid, a[0] as i32 as i64, a[1], false, false), // faccessat, faccessat2
+            322 => record_path(records, pid, a[0] as i32 as i64, a[1], false, (a[4] & AT_EMPTY_PATH) != 0), // execveat
+            332 => record_path(records, pid, a[0] as i32 as i64, a[1], false, (a[2] & AT_EMPTY_PATH) != 0), // statx
+            437 => {
+                // openat2(dirfd, pathname, struct open_how *how, size_t size)
+                // First field of struct open_how (offset 0) is u64 flags.
+                let is_dir = a[3] >= 8
+                    && read_u64(pid, a[2]).is_some_and(|flags| (flags & O_DIRECTORY) != 0);
+                record_path(records, pid, a[0] as i32 as i64, a[1], is_dir, false);
             }
             78 | 217 => {
                 // getdents, getdents64
@@ -280,12 +413,19 @@ mod linux {
         }
         #[cfg(target_arch = "aarch64")]
         match nr {
-            56 => record_path(records, pid, a[0] as i32 as i64, a[1], (a[2] & O_DIRECTORY) != 0), // openat
-            48 | 78 | 79 | 281 | 291 | 437 | 439 => {
-                // faccessat, readlinkat, newfstatat, execveat, statx, openat2, faccessat2
-                record_path(records, pid, a[0] as i32 as i64, a[1], false);
+            56 => record_path(records, pid, a[0] as i32 as i64, a[1], (a[2] & O_DIRECTORY) != 0, false), // openat
+            48 | 439 => record_path(records, pid, a[0] as i32 as i64, a[1], false, false), // faccessat, faccessat2
+            78 => record_path(records, pid, a[0] as i32 as i64, a[1], false, true), // readlinkat
+            79 => record_path(records, pid, a[0] as i32 as i64, a[1], false, (a[3] & AT_EMPTY_PATH) != 0), // newfstatat
+            281 => record_path(records, pid, a[0] as i32 as i64, a[1], false, (a[4] & AT_EMPTY_PATH) != 0), // execveat
+            291 => record_path(records, pid, a[0] as i32 as i64, a[1], false, (a[2] & AT_EMPTY_PATH) != 0), // statx
+            437 => {
+                // openat2(dirfd, pathname, struct open_how *how, size_t size)
+                let is_dir = a[3] >= 8
+                    && read_u64(pid, a[2]).is_some_and(|flags| (flags & O_DIRECTORY) != 0);
+                record_path(records, pid, a[0] as i32 as i64, a[1], is_dir, false);
             }
-            49 | 221 => record_path(records, pid, AT_FDCWD, a[0], false), // chdir, execve
+            49 | 221 => record_path(records, pid, AT_FDCWD, a[0], false, false), // chdir, execve
             61 => {
                 // getdents64
                 if let Some(dir) = fd_path(pid, a[0] as i32 as i64) {
@@ -300,13 +440,20 @@ mod linux {
     }
 
     pub fn run_traced(program: &OsString, args: &[OsString], out_path: &Path) -> ! {
-        let prog_c = CString::new(program.as_bytes()).expect("nul in program");
+        let Ok(prog_c) = CString::new(program.as_bytes()) else {
+            eprintln!("trace-script: program path contains interior NUL byte");
+            exit(127);
+        };
         let mut argv_c: Vec<CString> = Vec::with_capacity(args.len() + 1);
         argv_c.push(prog_c.clone());
         for a in args {
-            argv_c.push(CString::new(a.as_bytes()).expect("nul in arg"));
+            let Ok(arg_c) = CString::new(a.as_bytes()) else {
+                eprintln!("trace-script: argument contains interior NUL byte");
+                exit(127);
+            };
+            argv_c.push(arg_c);
         }
-        let mut argv_ptrs: Vec<*const i8> = argv_c.iter().map(|s| s.as_ptr()).collect();
+        let mut argv_ptrs: Vec<*const c_char> = argv_c.iter().map(|s| s.as_ptr()).collect();
         argv_ptrs.push(std::ptr::null());
 
         let child = unsafe { fork() };
@@ -348,9 +495,8 @@ mod linux {
             append_lines(out_path, &["UNSUPPORTED".to_string()]);
         }
 
-        // Map pid -> in_syscall (false = next stop is syscall entry, true = syscall exit)
-        let mut in_syscall: HashMap<pid_t, bool> = HashMap::new();
-        in_syscall.insert(child, false);
+        let mut state = TraceState::default();
+        state.insert_initial(child);
         let mut records: BTreeSet<String> = BTreeSet::new();
         if let (Ok(manifest_dir), Ok(out_dir)) = (env::var("CARGO_MANIFEST_DIR"), env::var("OUT_DIR")) {
             records.insert(format!("SCRIPT\t{manifest_dir}\t{out_dir}"));
@@ -365,8 +511,8 @@ mod linux {
             let mut st: c_int = 0;
             let pid = unsafe { waitpid(-1, &mut st, __WALL) };
             if pid < 0 {
-                if get_errno() == 4 {
-                    continue; // EINTR
+                if last_errno() == EINTR {
+                    continue;
                 }
                 break; // ECHILD: all children exited
             }
@@ -374,34 +520,43 @@ mod linux {
                 if pid == child {
                     child_code = wexitstatus(st);
                 }
-                in_syscall.remove(&pid);
+                state.on_exit(pid);
                 continue;
             }
             if wifsignaled(st) {
                 if pid == child {
                     child_code = 128 + wtermsig(st);
                 }
-                in_syscall.remove(&pid);
+                state.on_exit(pid);
                 continue;
             }
             if wifstopped(st) {
                 let sig = wstopsig(st);
                 let event = (st >> 16) & 0xffff;
                 if sig == (SIGTRAP | 0x80) {
-                    let entry = in_syscall.entry(pid).or_insert(false);
-                    if !*entry {
+                    if state.on_syscall_stop(pid) {
                         inspect_syscall(pid, &mut records);
-                        *entry = true;
-                    } else {
-                        *entry = false;
                     }
                     unsafe { ptrace(PTRACE_SYSCALL, pid, std::ptr::null_mut(), std::ptr::null_mut()); }
                 } else if sig == SIGTRAP && event != 0 {
                     // PTRACE_EVENT_{FORK,VFORK,CLONE,EXEC}
+                    if event == PTRACE_EVENT_EXEC {
+                        let mut msg: c_ulong = 0;
+                        let old_tid = (unsafe {
+                            ptrace(
+                                PTRACE_GETEVENTMSG,
+                                pid,
+                                std::ptr::null_mut(),
+                                (&mut msg as *mut c_ulong) as *mut c_void,
+                            )
+                        } == 0)
+                            .then_some(msg as pid_t);
+                        state.on_exec_event(pid, old_tid);
+                    }
                     unsafe { ptrace(PTRACE_SYSCALL, pid, std::ptr::null_mut(), std::ptr::null_mut()); }
-                } else if sig == SIGSTOP && !in_syscall.contains_key(&pid) {
+                } else if sig == SIGSTOP && !state.contains(pid) {
                     // Initial SIGSTOP of newly forked/cloned child.
-                    in_syscall.insert(pid, false);
+                    state.insert_initial(pid);
                     unsafe { ptrace(PTRACE_SYSCALL, pid, std::ptr::null_mut(), std::ptr::null_mut()); }
                 } else {
                     // Forward real signal to tracee.

@@ -15,8 +15,76 @@ pub struct LockedCrate {
     pub checksum: String,
 }
 
-const DISALLOWED_CONFIG_KEYS: &[&str] = &["include", "source", "registries", "registry", "http", "net"];
-const DISALLOWED_ENV_PREFIXES: &[&str] = &["CARGO_REGISTRIES_", "CARGO_HTTP_", "CARGO_NET_", "CARGO_SOURCE_"];
+const DISALLOWED_CONFIG_KEYS: &[&str] = &["include", "source", "registries", "registry", "http"];
+const ALLOWED_NET_CONFIG_KEYS: &[&str] = &["git-fetch-with-cli", "offline", "retry"];
+const DISALLOWED_ENV_PREFIXES: &[&str] = &["CARGO_REGISTRIES_", "CARGO_HTTP_", "CARGO_SOURCE_"];
+const ALLOWED_NET_ENV_VARS: &[&str] = &[
+    "CARGO_NET_GIT_FETCH_WITH_CLI",
+    "CARGO_NET_OFFLINE",
+    "CARGO_NET_RETRY",
+];
+
+pub(crate) fn config_disallows_crates_io(settings: &BTreeMap<String, TomlValue>) -> bool {
+    if DISALLOWED_CONFIG_KEYS
+        .iter()
+        .any(|k| settings.contains_key(*k))
+    {
+        return true;
+    }
+    if let Some(net) = settings.get("net") {
+        let Some(table) = net.as_table() else {
+            return true;
+        };
+        if table
+            .keys()
+            .any(|k| !ALLOWED_NET_CONFIG_KEYS.contains(&k.as_str()))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn env_disallows_crates_io<I, K>(vars: I) -> bool
+where
+    I: IntoIterator<Item = K>,
+    K: AsRef<str>,
+{
+    vars.into_iter().any(|k| {
+        let k = k.as_ref();
+        if DISALLOWED_ENV_PREFIXES.iter().any(|p| k.starts_with(p)) {
+            return true;
+        }
+        if k.starts_with("CARGO_NET_") && !ALLOWED_NET_ENV_VARS.contains(&k) {
+            return true;
+        }
+        false
+    })
+}
+
+fn config_and_env_allow_crates_io(source: &Path, cargo_home: &Path) -> bool {
+    for dir in [
+        source.join(".cargo"),
+        cargo_home.to_path_buf(),
+        PathBuf::from("/.cargo"),
+    ] {
+        for name in ["config", "config.toml"] {
+            let cfg = dir.join(name);
+            if cfg.is_file() {
+                let Ok(text) = fs::read_to_string(&cfg) else {
+                    return false;
+                };
+                let Ok(settings) = toml::parse(&text) else {
+                    return false;
+                };
+                if config_disallows_crates_io(&settings) {
+                    return false;
+                }
+            }
+        }
+    }
+    !env_disallows_crates_io(env::vars().map(|(k, _)| k))
+}
 
 pub fn locked_crates() -> Vec<LockedCrate> {
     locked_crates_in(
@@ -26,23 +94,7 @@ pub fn locked_crates() -> Vec<LockedCrate> {
 }
 
 pub fn locked_crates_in(source: &Path, cargo_home: &Path) -> Vec<LockedCrate> {
-    for dir in [source.join(".cargo"), cargo_home.to_path_buf(), PathBuf::from("/.cargo")] {
-        for name in ["config", "config.toml"] {
-            let cfg = dir.join(name);
-            if cfg.is_file() {
-                let Ok(text) = fs::read_to_string(&cfg) else {
-                    return Vec::new();
-                };
-                let Ok(settings) = toml::parse(&text) else {
-                    return Vec::new();
-                };
-                if DISALLOWED_CONFIG_KEYS.iter().any(|k| settings.contains_key(*k)) {
-                    return Vec::new();
-                }
-            }
-        }
-    }
-    if env::vars().any(|(k, _)| DISALLOWED_ENV_PREFIXES.iter().any(|p| k.starts_with(p))) {
+    if !config_and_env_allow_crates_io(source, cargo_home) {
         return Vec::new();
     }
     let Ok(lock_text) = fs::read_to_string(source.join("Cargo.lock")) else {

@@ -839,14 +839,21 @@ pub fn package_files(
     }
 }
 
+struct DescribedPlan {
+    units: BTreeMap<String, BTreeMap<String, Value>>,
+    crates: BTreeMap<String, Value>,
+    mounted: BTreeSet<String>,
+}
+
 fn describe(
     records: &Path,
     commands: &[CommandRecord],
     messages: &[Value],
     prebuilt: &BTreeMap<String, String>,
+    locked: &BTreeMap<String, LockedCrate>,
     selected: Option<&BTreeSet<String>>,
     env_cfg: &PlanEnv,
-) -> Result<(BTreeMap<String, BTreeMap<String, Value>>, BTreeMap<String, Value>, BTreeSet<String>), String> {
+) -> Result<DescribedPlan, String> {
     let outputs = command_outputs(commands, &env_cfg.target)?;
     let artifacts: Vec<&Value> = messages
         .iter()
@@ -941,7 +948,6 @@ fn describe(
     let mut bins: BTreeMap<String, (String, String)> = BTreeMap::new();
     let mut units: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
     let readers = launcher_readers(&env_cfg.boot);
-    let locked = locked_archives(env_cfg);
     let mut crates: BTreeMap<String, Value> = BTreeMap::new();
     let mut mounted: BTreeSet<String> = BTreeSet::new();
     let mut manifests: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
@@ -1079,7 +1085,7 @@ fn describe(
         if is_external {
             let root = registry_root(&cmd.package_dir()?, &env_cfg.cargo_home)?;
             let archived = if cmd.kind() == "rustc" {
-                crate_archive(&root, &locked, &env_cfg.cargo_home)
+                crate_archive(&root, locked, &env_cfg.cargo_home)
             } else {
                 None
             };
@@ -1241,7 +1247,11 @@ fn describe(
     if selected.is_none() && !runners.is_empty() {
         return Err("Cargo ran targets that were absent from the recorded plan".to_string());
     }
-    Ok((units, crates, mounted))
+    Ok(DescribedPlan {
+        units,
+        crates,
+        mounted,
+    })
 }
 
 fn in_order(units: BTreeMap<String, BTreeMap<String, Value>>) -> Result<Vec<BTreeMap<String, Value>>, String> {
@@ -1465,10 +1475,10 @@ fn script_reads(
     records: &Path,
     run: &ScriptRun,
     outputs: &BTreeMap<String, &CommandRecord>,
+    locked: &BTreeMap<String, LockedCrate>,
     crates: &mut BTreeMap<String, Value>,
     env_cfg: &PlanEnv,
 ) -> Result<(Vec<Value>, Vec<Value>, String), String> {
-    let locked = locked_archives(env_cfg);
     let mut roots = BTreeSet::new();
     roots.insert(registry_root(&run.command.package_dir()?, &env_cfg.cargo_home)?);
     let mut reads = BTreeSet::new();
@@ -1494,7 +1504,7 @@ fn script_reads(
     let mut sources = Vec::new();
     let mut unpinned = BTreeSet::new();
     for root in roots {
-        if let Some(arc) = crate_archive(&root, &locked, &env_cfg.cargo_home) {
+        if let Some(arc) = crate_archive(&root, locked, &env_cfg.cargo_home) {
             let root_str = root.to_string_lossy().into_owned();
             crates.insert(root_str.clone(), arc);
             sources.push(Value::Str(root_str));
@@ -1543,7 +1553,12 @@ pub fn final_plan(
             prebuilt.insert(run.out()?.to_string(), format!("{}.tar", run.key));
         }
     }
-    let (units, crates, mounted) = describe(records, commands, messages, &prebuilt, None, env_cfg)?;
+    let locked = locked_archives(env_cfg);
+    let DescribedPlan {
+        units,
+        crates,
+        mounted,
+    } = describe(records, commands, messages, &prebuilt, &locked, None, env_cfg)?;
     let mut ordered = in_order(units)?;
     detach(records, &mut ordered, &crates, &prebuilt)?;
 
@@ -1706,13 +1721,26 @@ pub fn wave(
     let mut seeds: Vec<String> = ready.iter().map(|r| r.compiled()).collect();
     seeds.extend(asked.iter().cloned());
     let selected = closure(seeds, &outputs)?;
-    let (units, mut crates, mut mounted) =
-        describe(records, commands, messages, &prebuilt, Some(&selected), env_cfg)?;
+    let locked = locked_archives(env_cfg);
+    let DescribedPlan {
+        units,
+        mut crates,
+        mut mounted,
+    } = describe(
+        records,
+        commands,
+        messages,
+        &prebuilt,
+        &locked,
+        Some(&selected),
+        env_cfg,
+    )?;
     let ordered = in_order(units)?;
 
     let mut scripts_arr = Vec::new();
     for run in &ready {
-        let (sources, reads, view) = script_reads(records, run, &outputs, &mut crates, env_cfg)?;
+        let (sources, reads, view) =
+            script_reads(records, run, &outputs, &locked, &mut crates, env_cfg)?;
         for r in &reads {
             if let Some(s) = r.as_str() {
                 mounted.insert(s.to_string());

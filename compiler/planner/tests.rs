@@ -10,11 +10,13 @@ use crate::json::{self, ActionSpec, Value};
 use crate::package_files;
 use crate::plan::{self, CommandRecord, PlanEnv};
 use crate::plan_inputs::Paths;
+use crate::record;
 use crate::registry;
 use crate::script_cache;
 use crate::sha256;
 use crate::tar;
 use crate::toml::{self, TomlValue};
+use crate::trace::{self, TraceState};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -75,6 +77,17 @@ fn test_sha256_known_vectors() {
         sha256::hex(b"abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
+    // Block-padding boundary vectors: 55 (1 tail block), 56 & 63 (2 tail blocks),
+    // 64 & 128 (exact multiples of block size).
+    for (len, expected) in [
+        (55, "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"),
+        (56, "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"),
+        (63, "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34"),
+        (64, "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"),
+        (128, "6836cf13bac400e9105071cd6af47084dfacad4e5e302c94bfed24e013afb73e"),
+    ] {
+        assert_eq!(sha256::hex(&vec![b'a'; len]), expected, "sha256 len={len}");
+    }
 }
 
 #[test]
@@ -389,4 +402,214 @@ fn test_wave_and_script_cache_end_to_end() {
         Some(PathBuf::from("debug/build/helper-1"))
     );
     assert_eq!(script_cache::unit("/other/out", &target), None);
+}
+
+#[test]
+fn test_registry_net_config_and_source_rejection() {
+    let lock = r#"
+version = 4
+
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+
+[[package]]
+name = "example-git-crate"
+version = "0.9.3"
+source = "git+https://github.com/example-org/example-git-crate?rev=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678#a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+"#;
+
+    // Benign [net] keys (git-fetch-with-cli, retry, offline) alongside normal Cargo config must be accepted.
+    let tmp = TempDir::new("reg-net-ok");
+    write_file(&tmp.path().join("Cargo.lock"), lock);
+    write_file(
+        &tmp.path().join(".cargo/config.toml"),
+        r#"
+[build]
+rustflags = ["-C", "symbol-mangling-version=v0"]
+
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-Wl"]
+
+[env]
+RUST_MIN_STACK = "17825792"
+
+[net]
+git-fetch-with-cli = true
+retry = 3
+offline = false
+"#,
+    );
+    let crates = registry::locked_crates_in(tmp.path(), &tmp.path().join("cargo-home"));
+    assert_eq!(crates.len(), 1);
+    assert_eq!(crates[0].name, "num-traits");
+
+    // Unknown [net] key must be rejected.
+    let tmp_bad_net = TempDir::new("reg-net-bad");
+    write_file(&tmp_bad_net.path().join("Cargo.lock"), lock);
+    write_file(
+        &tmp_bad_net.path().join(".cargo/config.toml"),
+        "[net]\ngit-fetch-with-cli = true\nunknown-flag = true\n",
+    );
+    assert!(registry::locked_crates_in(tmp_bad_net.path(), &tmp_bad_net.path().join("cargo")).is_empty());
+
+    // Source replacement, custom registries, http, and include must still be rejected.
+    for (label, cfg) in [
+        ("source", "[source.crates-io]\nreplace-with = \"vendored\"\n"),
+        ("registries", "[registries.internal]\nindex = \"sparse+https://example.com/\"\n"),
+        ("registry", "[registry]\ndefault = \"internal\"\n"),
+        ("http", "[http]\nproxy = \"http://proxy.local:8080\"\n"),
+        ("include", "include = [\"extra.toml\"]\n"),
+    ] {
+        let dir = TempDir::new(&format!("reg-rej-{label}"));
+        write_file(&dir.path().join("Cargo.lock"), lock);
+        write_file(&dir.path().join(".cargo/config.toml"), cfg);
+        assert!(
+            registry::locked_crates_in(dir.path(), &dir.path().join("cargo")).is_empty(),
+            "expected {label} config to be rejected"
+        );
+    }
+
+    // Env var check: benign CARGO_NET_* allowed, unknown CARGO_NET_* and registry/source/http rejected.
+    assert!(!registry::env_disallows_crates_io([
+        "CARGO_NET_GIT_FETCH_WITH_CLI",
+        "CARGO_NET_OFFLINE",
+        "CARGO_NET_RETRY",
+        "RUST_MIN_STACK",
+    ]));
+    for bad in [
+        "CARGO_NET_UNKNOWN",
+        "CARGO_SOURCE_CRATES_IO_REPLACE_WITH",
+        "CARGO_REGISTRIES_CORP_INDEX",
+        "CARGO_HTTP_PROXY",
+    ] {
+        assert!(
+            registry::env_disallows_crates_io([bad]),
+            "expected env var {bad} to be rejected"
+        );
+    }
+}
+
+#[test]
+fn test_trace_execve_parity_and_safe_append() {
+    // 1. Single-threaded execve: enter -> PTRACE_EVENT_EXEC -> exit -> next syscall enter.
+    let mut state = TraceState::default();
+    state.insert_initial(100);
+    assert!(state.on_syscall_stop(100)); // execve enter
+    state.on_exec_event(100, Some(100));
+    assert!(!state.on_syscall_stop(100)); // execve exit
+    assert!(state.on_syscall_stop(100)); // first syscall after execve is an enter
+
+    // 2. Multi-threaded execve where leader (tgid=200) is in userspace (in_syscall=false)
+    //    and non-leader thread (tid=201) calls execve.
+    let mut mt = TraceState::default();
+    mt.insert_initial(200);
+    mt.insert_initial(201);
+    assert!(mt.on_syscall_stop(201)); // tid 201 enters execve
+    // Linux reassigns tid 201 -> tgid 200 and emits PTRACE_EVENT_EXEC with old_tid=201.
+    mt.on_exec_event(200, Some(201));
+    assert!(!mt.contains(201), "former non-leader TID must be cleaned up");
+    assert!(!mt.on_syscall_stop(200), "next stop on tgid must be execve exit-stop");
+    assert!(mt.on_syscall_stop(200), "first post-exec syscall on tgid must be enter-stop");
+
+    // 3. Multi-threaded execve where leader (tgid=300) was blocked in a syscall (in_syscall=true).
+    let mut mt2 = TraceState::default();
+    mt2.insert_initial(300);
+    mt2.insert_initial(301);
+    assert!(mt2.on_syscall_stop(300)); // leader blocked in futex (in_syscall[300] = true)
+    assert!(mt2.on_syscall_stop(301)); // non-leader enters execve
+    mt2.on_exec_event(300, Some(301));
+    assert!(!mt2.contains(301));
+    assert!(!mt2.on_syscall_stop(300)); // execve exit-stop
+    assert!(mt2.on_syscall_stop(300)); // post-exec enter-stop
+
+    // 4. Concurrent append_lines never interleaves partial lines.
+    let tmp = TempDir::new("trace-append");
+    let out = tmp.path().join("script-reads");
+    let threads = 12;
+    let per_thread = 40;
+    let mut handles = Vec::new();
+    for t in 0..threads {
+        let p = out.clone();
+        handles.push(std::thread::spawn(move || {
+            let lines: Vec<String> = (0..per_thread)
+                .map(|i| format!("PATH\t/src/crate-{t:02}/subdir/file-{i:03}.rs"))
+                .collect();
+            trace::append_lines(&p, &lines);
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+    let body = fs::read_to_string(&out).unwrap();
+    let lines: Vec<&str> = body.lines().collect();
+    assert_eq!(lines.len(), threads * per_thread);
+    for line in &lines {
+        assert!(
+            line.starts_with("PATH\t/src/crate-") && line.ends_with(".rs") && line.matches("PATH\t").count() == 1,
+            "corrupted/interleaved trace line: {line:?}"
+        );
+    }
+}
+
+#[test]
+fn test_tar_multibyte_utf8_long_name_and_symlink() {
+    let tmp = TempDir::new("tar-utf8");
+    // Place a 4-byte UTF-8 character across byte offset 100 of the archive name.
+    let prefix = tmp.path().to_string_lossy();
+    let base_len = prefix.trim_start_matches('/').len() + 1;
+    let pad_len = 98usize.saturating_sub(base_len);
+    let long_file_name = format!("{}🦀_tail.txt", "a".repeat(pad_len));
+    let long_file = tmp.path().join(&long_file_name);
+    write_file(&long_file, "utf8-payload");
+    let long_arc = long_file.to_string_lossy();
+    let long_arc_trimmed = long_arc.trim_start_matches('/');
+    assert!(long_arc_trimmed.len() > 100);
+    if base_len <= 98 {
+        assert!(!long_arc_trimmed.is_char_boundary(100));
+    }
+
+    // Symlink whose target also places a multibyte UTF-8 character across byte offset 100.
+    let long_target = format!("{}/🦀_target", "d".repeat(98));
+    assert!(!long_target.is_char_boundary(100));
+    let link_path = tmp.path().join("sym");
+    symlink(&long_target, &link_path).unwrap();
+
+    let archive_path = tmp.path().join("out.tar");
+    tar::write_archive(
+        &archive_path,
+        &[
+            long_file.to_string_lossy().into_owned(),
+            link_path.to_string_lossy().into_owned(),
+        ],
+    )
+    .unwrap();
+
+    let raw = fs::read(&archive_path).unwrap();
+    assert_eq!(raw.len() % 512, 0);
+    // Verify GNU LongLink ('L' and 'K') headers carry the full UTF-8 name and link target.
+    assert!(record::contains(&raw, long_arc.trim_start_matches('/').as_bytes()));
+    assert!(record::contains(&raw, long_target.as_bytes()));
+}
+
+#[test]
+fn test_toml_multiline_basic_string_utf8() {
+    let big_utf8 = "héllo-🦀-日本語\n".repeat(4096);
+    let doc = format!(
+        "greeting = \"\"\"\nline \"one\" and \"\"two\"\" \\\n   continued \\n {big_utf8}\"\"\"\n"
+    );
+    let parsed = toml::parse(&doc).unwrap();
+    let got = parsed.get("greeting").and_then(TomlValue::as_str).unwrap();
+    assert_eq!(got, format!("line \"one\" and \"\"two\"\" continued \n {big_utf8}"));
+}
+
+#[test]
+fn test_record_contains_empty_needle() {
+    assert!(record::contains(b"", b""));
+    assert!(record::contains(b"hello", b""));
+    assert!(record::contains(b"hello world", b"world"));
+    assert!(!record::contains(b"hello", b"world"));
+    assert!(!record::contains(b"hi", b"longer"));
 }
