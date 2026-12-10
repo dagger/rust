@@ -113,6 +113,7 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `base` | unset | Optional pre-built toolchain `Container` (overrides `image` for programmatic callers supplying custom tools). |
 | `locked` | `false` | Pass `--locked` to Cargo. |
 | `perCrate` | `true` | Cache crate builds and test results separately. |
+| `incremental` | `true` | Enable `rustc -C incremental` for workspace crates backed by a shared `CacheVolume` (`CacheSharingMode.SHARED`). Third-party crates and release/LTO builds stay non-incremental. |
 | `extraPackages` | `[]` | Extra Debian packages such as `cmake` or `libssl-dev`. |
 | `cargoProfile` | Cargo’s default for the command | Pass `--profile`. |
 | `target` | Cargo’s default target | Pass `--target`. |

@@ -15,6 +15,8 @@ type Compiler {
   extraInputs: [String!]! = []
   packageEnv: [String!]! = []
   activeProfile: String! = "dev"
+  incremental: Boolean! = true
+  toolchainKey: String! = ""
 
   # Run a command as the command alone. No step here calls Dagger or needs an
   # init process, and a build of many steps would pay for both in each one.
@@ -451,6 +453,8 @@ type Compiler {
       crates: plan.crates,
       prebuilt: plan.prebuilt,
       tolerate: tolerate,
+      incremental: incremental,
+      toolchain: toolchainKey,
     }}) :: String!
     let build = replay.schedule(planner: built, bases: bases, sources: sourcesOf(plan), detached: detached, runners: runners, request: request)
     {{build: build, scheduled: scheduled, detached: detached, extras: extras}}
