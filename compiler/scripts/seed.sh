@@ -26,7 +26,7 @@ archive() {
   # Contents are compared, not modes: a tool may write the lockfile with
   # its own.
   git ls-tree -r --name-only "$rev" \
-    | grep -E '(^|/)(Cargo\.toml|Cargo\.lock|rust-toolchain|rust-toolchain\.toml)$|(^|/)\.cargo/' \
+    | grep -E '^Cargo\.lock$|(^|/)(Cargo\.toml|rust-toolchain|rust-toolchain\.toml)$|(^|/)\.cargo/' \
     | LC_ALL=C sort > /tmp/there
   cmp -s /tmp/here /tmp/there || return 0
   while IFS= read -r file; do

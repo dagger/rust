@@ -52,10 +52,20 @@ type Rust {
   # Forwarded to every Cargo invocation. Unset values leave the project's own
   # Cargo configuration authoritative.
   pub cargoProfile: String
+  pub cargoConfig: [String!]! = []
   pub target: String
   pub features: [String!]! = []
   pub allFeatures: Boolean! = false
   pub noDefaultFeatures: Boolean! = false
+
+  """
+  Accelerate release builds (`opt-level = 2` or `3`) with pure-DAG ThinLTO
+  (`fastc`): workspace crates emit pre-link bitcode (`thinlto-pre-link<O1>`)
+  with volatile-seeded incremental state (`/inc/state`), third-party
+  dependencies stay native `-O3`, and final binaries link with `rust-lld`
+  using volatile-seeded ThinLTO state (`/inc/lto`) — zero cache volumes.
+  """
+  pub fastRelease: Boolean! = true
 
   """
   Fail check, clippy, build and tests when the compiler or Clippy warns about
@@ -69,6 +79,7 @@ type Rust {
     let flags: [String!]! = ["--workspace"]
     if (locked) { flags += ["--locked"] }
     if (cargoProfile != null) { flags += ["--profile", cargoProfile] }
+    cargoConfig.each { cfg => flags += ["--config", cfg] }
     if (target != null) { flags += ["--target", target] }
     if (!features.isEmpty) { flags += ["--features", features.join(",")] }
     if (allFeatures) { flags += ["--all-features"] }
@@ -127,7 +138,29 @@ type Rust {
   # script, a test, the search for links. They hold none of the scripts
   # Cargo plans with, so a change to one of those leaves every step cached.
   let stepTools(rust: Container!): Container! {
-    rust.withDirectory("/w", helpers(["unit.sh", "script-run.sh", "run.sh", "links.sh"]))
+    rust.withDirectory("/w", helpers(["unit.sh", "script-run.sh", "run.sh", "links.sh", "fastc-run.py"]))
+  }
+
+  # Standalone fastc-linker binary compiled once per toolchain image (cached
+  # by Dagger; keyed only by fastc_linker.rs and the toolchain).
+  let fastcLinker(rust: Container!): File! {
+    exec(rust.withMountedDirectory("/fastc-linker", helpers(["fastc_linker.rs"])),
+      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/fastc-linker", "/fastc-linker/fastc_linker.rs"]).file("/tmp/fastc-linker")
+  }
+
+  # One-time cached pass-string probe (`thinlto-pre-link<O1>`) and sysroot
+  # rust-lld lookup per toolchain image.
+  let fastcProbe(rust: Container!): File! {
+    exec(rust.withMountedDirectory("/fastc-probe", helpers(["fastc-probe.sh"])),
+      ["sh", "/fastc-probe/fastc-probe.sh", "/tmp/fastc.env"]).file("/tmp/fastc.env")
+  }
+
+  # Toolchain with bundled fastc-linker and cached probe metadata, used only
+  # for workspace release units when fastRelease is enabled.
+  let fastStepTools(base: Container!, rust: Container!): Container! {
+    base
+      .withFile("/w/fastc-linker", fastcLinker(rust), permissions: 755)
+      .withFile("/w/fastc.env", fastcProbe(rust))
   }
 
   # The toolchain a project selects with rust-toolchain(.toml), those files
@@ -489,8 +522,9 @@ type Rust {
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
-    compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
-      source: source, head: head, parent: parent, keepState: keepState, denyWarnings: denyWarnings, workspaceMembers: members)
+    let fast = if (fastRelease and kind == "build") { fastStepTools(rust, tools) } else { null }
+    compiler(toolchain: rust, clippyToolchain: lint, fastToolchain: fast, built: passes.plan, archives: passes.archives,
+      source: source, head: head, parent: parent, keepState: keepState, fastRelease: fastRelease, denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.

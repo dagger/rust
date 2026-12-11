@@ -1,5 +1,5 @@
 # Replay one recorded compiler command against the mounted sources.
-#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <state> <dependency-outputs...>
+#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <state> <fast-mode> <lto-dir> <dependency-outputs...>
 # The diagnostics and the status file belong to the cached result, so
 # warning policy can be applied without recompiling.
 #
@@ -26,8 +26,8 @@
 # from another, so a unit that fails then names its own package, and is
 # built again with the whole directory.
 
-script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"; state="$6"
-shift 6
+script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"; state="$6"; fast_mode="$7"; lto="$8"
+shift 8
 id=${script##*/}
 status="/res/${id%.sh}.status"
 mkdir -p /res "$out"
@@ -63,10 +63,15 @@ render() {
     esac
   done
 }
-incremental=()
-[ "$state" = - ] || incremental=(-C "incremental=$state")
-bash "$script" "${incremental[@]}" 2> /tmp/unit.err
-code=$?
+if [ "$fast_mode" = lib ] || [ "$fast_mode" = bin ]; then
+  python3 -B /w/fastc-run.py "$script" "$fast_mode" "$state" "$lto" /tmp/unit.err
+  code=$?
+else
+  incremental=()
+  [ "$state" = - ] || incremental=(-C "incremental=$state")
+  bash "$script" "${incremental[@]}" 2> /tmp/unit.err
+  code=$?
+fi
 # With incremental state the compiler names a library's objects with a
 # token of its own session, the only part of the library that differs from
 # one compile of the same sources to the next. The names are in the

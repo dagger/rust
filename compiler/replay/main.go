@@ -171,6 +171,9 @@ type job struct {
 	// Listed says the unit's package is mounted as its manifest lists its
 	// files: a failure may be for a file the list leaves out (unit.sh).
 	Listed bool `json:"listed"`
+	// FastRelease enables pure-DAG fastc Mode B ThinLTO for eligible
+	// workspace release crates.
+	FastRelease bool `json:"fastRelease"`
 }
 
 // target is a test binary or a doctest: what its container mounts to run.
@@ -237,8 +240,10 @@ type result struct {
 	// later guards files once the unit is done, for the walks after its own.
 	later sync.Mutex
 	// state is what the unit's compiler kept for a later compile, if it
-	// keeps incremental state.
-	state *dagger.Directory
+	// keeps incremental state. ltoState is the ThinLTO cache directory a
+	// fastRelease binary link kept for a later link.
+	state    *dagger.Directory
+	ltoState *dagger.Directory
 	// differs says the unit's compile is not its compile at the seed tree:
 	// its sources differ there, or a unit it reads does. atSeed is that
 	// compile, made once when a unit that differs asks for it.
@@ -775,6 +780,7 @@ func (m *Replay) Schedule(
 			built[path.Dir(at)].files[path.Base(at)] = detached.Files[i]
 		}
 	}
+	volatile := supportsVolatileDirectory(ctx)
 	w := &walk{
 		units:       units,
 		base:        func(i int) *dagger.Container { return bases[i] },
@@ -784,8 +790,10 @@ func (m *Replay) Schedule(
 		listed:      func(i int) bool { return req.Jobs[i].Listed },
 		built:       built,
 		incremental: func(i int) bool { return req.Jobs[i].Incremental },
+		fastMode:    func(i int) fastcMode { return classifyFastcUnit(units[i], req.Jobs[i].FastRelease) },
+		volatile:    volatile,
 	}
-	if len(seeds) > 0 {
+	if len(seeds) > 0 && volatile {
 		if len(seeds) != len(units) {
 			return nil, fmt.Errorf("%d units for %d seed containers", len(units), len(seeds))
 		}
@@ -847,6 +855,10 @@ type walk struct {
 	// incremental says the unit at an index keeps incremental state, as
 	// Cargo has the workspace's own crates do. Nil for none.
 	incremental func(i int) bool
+	// fastMode classifies a unit for fastc Mode B ThinLTO. Nil for off.
+	fastMode func(i int) fastcMode
+	// volatile says the connected engine supports Container.withVolatileDirectory.
+	volatile bool
 	// seed is the container of the unit at an index with its sources as they
 	// are at the seed tree, and changed says they differ there. Nil without
 	// a seed tree.
@@ -997,17 +1009,22 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			r.differs = differs && !skipped
 			r.inputs, r.view = deps, view
 
-			// A crate that keeps incremental state and differs from its
-			// compile at the seed tree starts from that compile's state:
-			// the compile an earlier build of that tree ran, so it is
-			// cached. Any other compile is the one at the seed tree.
-			var seed *dagger.Directory
-			if r.differs && w.incremental != nil && w.incremental(i) {
+			// A crate that keeps incremental state (or a fastRelease binary link
+			// keeping ThinLTO state) and differs from its compile at the seed tree
+			// starts from that compile's state: the compile an earlier build of
+			// that tree ran, so it is cached.
+			var seed, ltoSeed *dagger.Directory
+			fm := fastcOff
+			if w.fastMode != nil {
+				fm = w.fastMode(i)
+			}
+			if r.differs && w.volatile && ((w.incremental != nil && w.incremental(i)) || fm == fastcModeBBin) {
 				if at := w.seeded(ctx, i, r); at != nil {
 					seed = at.state
+					ltoSeed = at.ltoState
 				}
 			}
-			w.execute(ctx, i, w.base(i), deps, view, skipped, seed, true, r)
+			w.execute(ctx, i, w.base(i), deps, view, skipped, seed, ltoSeed, true, r)
 		}()
 	}
 	return results, nil
@@ -1015,7 +1032,32 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 
 // stateDir is where a unit that keeps incremental state keeps it: a path of
 // its own step, which only a later compile of the unit reads, as a seed.
-const stateDir = "/inc/state"
+// ltoDir is where a fastRelease binary link keeps its ThinLTO cache.
+const (
+	stateDir = "/inc/state"
+	ltoDir   = "/inc/lto"
+)
+
+var (
+	volatileOnce sync.Once
+	volatileOK   bool
+)
+
+// supportsVolatileDirectory probes once whether the connected Dagger engine
+// exposes Container.withVolatileDirectory. Engines without it (e.g. stock
+// v1.0.0-beta.32) cleanly omit volatile seed mounts instead of failing.
+func supportsVolatileDirectory(ctx context.Context) bool {
+	volatileOnce.Do(func() {
+		probe, err := withVolatileDirectory(ctx, dag.Container(), "/.fastc-volatile-probe", nil)
+		if err != nil {
+			return
+		}
+		if _, err := probe.ID(ctx); err == nil {
+			volatileOK = true
+		}
+	})
+	return volatileOK
+}
 
 // withVolatileDirectory is ctr with a directory at path that only its path
 // keys: the engine's Container.withVolatileDirectory, which the Go library
@@ -1050,7 +1092,7 @@ func (w *walk) seeded(ctx context.Context, i int, r *result) *result {
 			at[out] = dr
 		}
 		s := &result{}
-		w.execute(ctx, i, w.seed(i), at, r.view, false, nil, false, s)
+		w.execute(ctx, i, w.seed(i), at, r.view, false, nil, nil, false, s)
 		if s.err == nil && !s.outside {
 			r.atSeed = s
 		}
@@ -1059,10 +1101,10 @@ func (w *walk) seeded(ctx context.Context, i int, r *result) *result {
 }
 
 // execute runs unit i in ctr with the files it reads of the units in deps
-// mounted, starting from seed where it keeps incremental state, and fills r
-// with what the exec left. top says it is a unit of the walk itself, which
-// may hold a first slot, not its compile at the seed tree.
-func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps map[string]*result, view *dagger.File, skipped bool, seed *dagger.Directory, top bool, r *result) {
+// mounted, starting from seed/ltoSeed where it keeps incremental or ThinLTO
+// state, and fills r with what the exec left. top says it is a unit of the
+// walk itself, which may hold a first slot, not its compile at the seed tree.
+func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps map[string]*result, view *dagger.File, skipped bool, seed, ltoSeed *dagger.Directory, top bool, r *result) {
 	u := w.units[i]
 	id := u.name()
 	dest := "/rec/" + id + ".sh"
@@ -1123,7 +1165,7 @@ func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps m
 		listed = "1"
 	}
 	state := "-"
-	if w.incremental != nil && w.incremental(i) {
+	if w.volatile && w.incremental != nil && w.incremental(i) {
 		// Only the path keys the compile: the state it starts from is
 		// volatile, and the compile is the same whatever it was.
 		state = stateDir
@@ -1133,7 +1175,22 @@ func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps m
 			return
 		}
 	}
-	ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...), bare)
+	fm := fastcOff
+	if w.fastMode != nil {
+		fm = w.fastMode(i)
+	}
+	lto := "-"
+	if fm == fastcModeBBin {
+		lto = ltoDir
+		if w.volatile {
+			var err error
+			if ctr, err = withVolatileDirectory(ctx, ctr, ltoDir, ltoSeed); err != nil {
+				r.err = fmt.Errorf("%s: %w", id, err)
+				return
+			}
+		}
+	}
+	ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, state, string(fm), lto}, u.Deps...), bare)
 
 	if !w.first[u.Out] || !top {
 		w.slots.acquire(w.heights[u.Out])
@@ -1152,6 +1209,9 @@ func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps m
 	r.outside = skipped || strings.Contains(contents, "\t")
 	if state != "-" {
 		r.state = ran.Directory(stateDir)
+	}
+	if lto != "-" && w.volatile {
+		r.ltoState = ran.Directory(ltoDir)
 	}
 	names := []string{}
 	if r.outside {

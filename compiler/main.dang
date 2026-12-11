@@ -3,6 +3,7 @@
 type Compiler {
   toolchain: Container!
   clippyToolchain: Container
+  fastToolchain: Container
   built: Container!
   # Archives of what the build scripts that ran in steps of their own
   # generated, by the name the plan gives each.
@@ -16,6 +17,8 @@ type Compiler {
   # Whether the workspace's crates keep incremental state: in a Git
   # checkout, where a later build can start from it.
   keepState: Boolean! = false
+  # Whether eligible workspace release crates use pure-DAG fastc ThinLTO.
+  fastRelease: Boolean! = false
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
 
@@ -143,6 +146,12 @@ type Compiler {
   }
 
   # Incremental state
+
+  # Whether a unit is a candidate for pure-DAG fastc Mode B release ThinLTO.
+  # The Go replay helper applies the full rustc-argument classifier on top.
+  let fastEligible(u: RustUnit!): Boolean! {
+    fastRelease and fastToolchain != null and !u.external and u.kind == "lib" and !u.clippy and !u.name.hasPrefix("build_script_") and (u.command.contains("opt-level=2") or u.command.contains("opt-level=3") or u.command.contains(" -O "))
+  }
 
   # A crate of the workspace keeps incremental state, as Cargo has it do, in
   # a Git checkout, where a later build starts from it (seedTree in main.dang). The
@@ -275,7 +284,7 @@ type Compiler {
     # starts when the units it reads are done and a slot is free.
     let inherit = inheriting(source)
     let bases = scheduled.map { u =>
-      let base = if (u.clippy) { clippyToolchain! } else { toolchain }
+      let base = if (u.clippy) { clippyToolchain! } else if (fastEligible(u)) { fastToolchain! } else { toolchain }
       withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit)
     }
     let runners = targets.map { u =>
@@ -288,7 +297,7 @@ type Compiler {
     let tree = seedTree(members)
     let seeds = if (tree == null) { none } else {
       scheduled.map { u =>
-        let toolchainOf = if (u.clippy) { clippyToolchain! } else { toolchain }
+        let toolchainOf = if (u.clippy) { clippyToolchain! } else if (fastEligible(u)) { fastToolchain! } else { toolchain }
         withSources(toolchainOf, u, tree!, members, extras.get(packageDir(u)) ?? noExtras, inherit)
       }
     }
@@ -297,8 +306,9 @@ type Compiler {
       jobs: scheduled.map { u =>
         let read = [ownPackage(u)] + (extras.get(packageDir(u)) ?? noExtras)
         let keeps = keepsState(u)
+        let fast = fastEligible(u)
         {{unit: u, listed: listed(u, extras.get(packageDir(u)) ?? noExtras), incremental: keeps,
-          changed: keeps and read.any { dir => moved.contains(dir) }}}
+          changed: (keeps or fast) and read.any { dir => moved.contains(dir) }, fastRelease: fast}}
       },
       tests: targets.map { u => testMounts(u) },
       crates: plan.crates,
