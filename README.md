@@ -1,6 +1,4 @@
-# dagger/rust
-
-Fast, cached, reproducible Rust builds and tests on Dagger — with your existing `Cargo.toml` unchanged.
+Fast, cached, reproducible Rust builds and tests on Dagger, with your existing `Cargo.toml` unchanged.
 
 - **Per-crate and per-target caching** — every crate, library, binary, and test target compiles in its own step, so editing one file rebuilds only what actually depends on it.
 - **One shared cache across branches, worktrees, and CI** — content-addressed artifacts replace mutable `target/` directories, eliminating lock contention and letting laptops and CI share builds out of the box.
