@@ -290,7 +290,14 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedContainers", err))
 				}
 			}
-			return (*Replay).CompileDependencies(&parent, ctx, toolchain, archives, plan, scopedPackages, scopedContainers)
+			var nativeReleaseDeps bool
+			if inputArgs["nativeReleaseDeps"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["nativeReleaseDeps"]), &nativeReleaseDeps)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg nativeReleaseDeps", err))
+				}
+			}
+			return (*Replay).CompileDependencies(&parent, ctx, toolchain, archives, plan, scopedPackages, scopedContainers, nativeReleaseDeps)
 		case "CompileWorkspace":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
@@ -339,7 +346,14 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg request", err))
 				}
 			}
-			return (*Replay).CompileWorkspace(&parent, ctx, planner, bases, sources, dependencies, runners, request)
+			var toolchain *core.Container
+			if inputArgs["toolchain"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["toolchain"]), &toolchain)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg toolchain", err))
+				}
+			}
+			return (*Replay).CompileWorkspace(&parent, ctx, planner, bases, sources, dependencies, runners, request, toolchain)
 		case "FetchCrates":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
@@ -487,6 +501,27 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 				}
 			}
 			return (*Replay).RunTests(&parent, ctx, containers, ids, expectSuccess)
+		case "SupportsReleaseBuckets":
+			var parent Replay
+			err = json.Unmarshal(parentJSON, &parent)
+			if err != nil {
+				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
+			}
+			var toolchain *core.Container
+			if inputArgs["toolchain"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["toolchain"]), &toolchain)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg toolchain", err))
+				}
+			}
+			var planner *core.Container
+			if inputArgs["planner"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["planner"]), &planner)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg planner", err))
+				}
+			}
+			return (*Replay).SupportsReleaseBuckets(&parent, ctx, toolchain, planner)
 		case "UnpackSources":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
