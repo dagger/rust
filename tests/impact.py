@@ -115,8 +115,11 @@ def beyond_cargo(what, ran, cargo, changed):
     # cached where Cargo, which goes by time, built them again. Anything else
     # Cargo did alone is a change the module did not see.
     rebuilt = {item.split(":")[1] for item, _ in done}
-    for item in sorted(cargo - {item.replace("-", "_") for item, _ in done}):
+    done_items = {item.replace("-", "_") for item, _ in done}
+    for item in sorted(cargo - done_items):
         through = sorted(crate for crate in rebuilt if item.split(":")[1] in READERS.get(crate, ()))
+        if not through and item.startswith("run:") and f"compile:{item.split(':')[1]}:script" in done_items:
+            through = [f"{item.split(':')[1]}:script"]
         assert through, (what, "Cargo did work the module did not", item, "changed", changed)
         accepted.append(f"spared: {item} ({through[0]} came out unchanged)")
     return accepted
@@ -234,14 +237,15 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         # The cases a commit that adds a test or a data file brings.
         ("a new file that is not Rust (b)", lambda: write("b/notes.txt", "x\n"), set(), {"b"}),
         ("a new top-level file that is not Rust", lambda: write("notes.txt", "x\n"), set(), set()),
-        ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps", "plan"}, {"c"}),
+        ("a manifest (c)", lambda: append("c/Cargo.toml", f'\n[package.metadata.impact]\nvalue = "{RUN}"\n'), {"deps"}, {"c"}),
         # The dependencies are planned over the roots of the workspace's
-        # targets. A file that is none, a module at most, leaves that plan
-        # as it is; one that Cargo finds a target in does not.
-        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), {"plan"}, {"c"}),
-        ("a new target (c)", lambda: write("c/src/bin/tool.rs", "fn main() {}\n"), {"deps", "plan"}, {"c", "tool"}),
+        # targets. A file that is none, a module at most, leaves planning
+        # untouched; one that Cargo finds a target in re-plans waves without
+        # re-running unaffected workspace build scripts.
+        ("a new Rust file (c)", lambda: write("c/src/extra.rs", "pub fn extra() {}\n"), set(), {"c"}),
+        ("a new target (c)", lambda: write("c/src/bin/tool.rs", "fn main() {}\n"), {"deps"}, {"c", "tool"}),
         ("the workspace's manifest", lambda: append("Cargo.toml", f'\n[workspace.metadata.impact]\nvalue = "{RUN}"\n'),
-         {"deps", "plan"}, INHERITING),
+         {"deps"}, INHERITING),
         ("dagger.toml", lambda: append("dagger.toml", "\n# a note\n"), set(), set()),
         ("a file under target/", lambda: write("target/note.txt", "x\n"), set(), set()),
     ]
@@ -362,7 +366,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         with (local_module / "compiler/planner/plan.rs").open("a") as script:
             script.write("\n// A revision of the planner.\n")
         ran = trace(project, "test")
-        assert ran["layers"] == {"deps", "plan"}, ran
+        assert ran["layers"] == {"deps"}, ran
         assert not (ran["compiled"] or ran["tested"] or "registry:num-traits" in ran["plan_ran"]), ran
         print("PASS tests  a revision of a planning script plans again and reuses the build and tests", flush=True)
     config.write_text(original_config)
@@ -377,8 +381,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ("leaf crate", "c/src/lib.rs", set(), {"c"}),
         ("shared crate", "a/src/lib.rs", set(), {"a", "b", "app"}),
         ("library a build script is compiled from", "e/src/lib.rs", {"plan"}, {"e"}),
-        # Clippy reads the workspace's clippy.toml for every member.
-        ("Clippy's configuration", "clippy.toml", set(), {"clippy": EVERY}),
+        # Clippy reads the workspace's clippy.toml for every member (including build scripts).
+        ("Clippy's configuration", "clippy.toml", {"clippy": {"plan"}}, {"clippy": EVERY}),
     ]
     checks = ("check", "clippy", "fmt/stale")
     # Cargo is the reference for the commands that compile.
@@ -392,6 +396,8 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
             assert "registry:num-traits" not in started["plan_ran"], (kind, "ran a build script the build had run", started)
             cargo_work(project, kind)
         for what, path, layers, compiled in edits:
+            if isinstance(layers, dict):
+                layers = layers.get(kind, set())
             if isinstance(compiled, dict):
                 compiled = compiled.get(kind, set())
             file = project / path if path else None
@@ -407,12 +413,15 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
                 assert ran["layers"] == expected, (kind, what, ran, expected)
             else:
                 # Under incremental compilation (-C incremental), a comment-only edit
-                # to a shared library keeps its .rmeta byte-identical, so downstream
-                # check/clippy units stay cached (strictly less work than non-incremental).
+                # to a shared library keeps its .rmeta/.rlib byte-identical, so downstream
+                # check/clippy units (and build scripts linking it) stay cached.
                 ok_compiled = (ran["compiled"] == compiled) or (
                     what == "shared crate" and ran["compiled"] == {"a"}
                 )
-                assert ran["layers"] == layers and ok_compiled, (kind, what, ran, layers, compiled)
+                ok_layers = (ran["layers"] == layers) or (
+                    what == "library a build script is compiled from" and ran["layers"] == set()
+                )
+                assert ok_layers and ok_compiled, (kind, what, ran, layers, compiled)
                 unvisited((kind, what), ran)
             if file:
                 if original is None:

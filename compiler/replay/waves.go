@@ -6,18 +6,67 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 
+	"dagger.io/dagger/core"
 	"dagger/replay/internal/dagger"
 )
 
-const maxWaves = 64
+const (
+	maxWaves         = 64
+	maxCompileRounds = 6
+	maxScriptRounds  = 6
+)
 
 type scriptRun struct {
-	printed string
-	archive *dagger.File
-	status  string
+	printed, stderr    string
+	archive            *dagger.File
+	workspaceEscalated bool
+}
+
+type wsState struct {
+	cfg          waveWorkspace
+	source       *dagger.Directory
+	clippy       *dagger.Container
+	inheriting   map[string]bool
+	rootManifest *dagger.Directory
+	lintConfig   *dagger.Directory
+}
+
+func newWSState(wsJSON string, source, nonRust, manifests *dagger.Directory, clippy *dagger.Container) (*wsState, error) {
+	st := &wsState{source: source, clippy: clippy, inheriting: map[string]bool{}}
+	if wsJSON != "" {
+		if err := json.Unmarshal([]byte(wsJSON), &st.cfg); err != nil {
+			return nil, fmt.Errorf("workspace config: %w", err)
+		}
+	}
+	for _, d := range st.cfg.Inheriting {
+		st.inheriting[d] = true
+	}
+	if manifests != nil {
+		st.rootManifest = manifests.Filter(core.DirectoryFilterOpts{Include: []string{"Cargo.toml"}})
+	}
+	if clippy != nil && nonRust != nil {
+		st.lintConfig = nonRust.Filter(core.DirectoryFilterOpts{Include: []string{"**/clippy.toml", "**/.clippy.toml"}})
+	}
+	return st, nil
+}
+
+type waveRunner struct {
+	toolchain, planner *dagger.Container
+	ws                 *wsState
+	unpacked           map[string]*dagger.Directory
+	built              map[string]*result
+	plannerHit         sync.Once
+	plannerBin         *dagger.File
+	plannerErr         error
+}
+
+func (wr *waveRunner) getPlannerBin(ctx context.Context) (*dagger.File, error) {
+	wr.plannerHit.Do(func() { wr.plannerBin, wr.plannerErr = wr.planner.File("/w/planner").Sync(ctx, byDigest) })
+	return wr.plannerBin, wr.plannerErr
 }
 
 func (m *Replay) Waves(
@@ -29,13 +78,31 @@ func (m *Replay) Waves(
 	answers *dagger.Directory,
 	// +optional
 	archives *dagger.Directory,
+	// +optional
+	prebuilt *ReplayDetached,
+	// +optional
+	clippyToolchain *dagger.Container,
+	// +optional
+	source *dagger.Directory,
+	// +optional
+	nonRust *dagger.Directory,
+	// +optional
+	manifests *dagger.Directory,
+	// +optional
+	workspace string,
 ) (*ReplayWaves, error) {
 	if answers == nil || archives == nil {
 		answers, archives = dag.Directory(), dag.Directory()
 	}
-	unpacked := map[string]*dagger.Directory{}
-	built := map[string]*result{}
-	var given []string
+	ws, err := newWSState(workspace, source, nonRust, manifests, clippyToolchain)
+	if err != nil {
+		return nil, err
+	}
+	wr := &waveRunner{
+		toolchain: toolchain, planner: planner, ws: ws,
+		unpacked: map[string]*dagger.Directory{}, built: loadDetached(prebuilt),
+	}
+
 	pass := planner
 	for range maxWaves {
 		pass = pass.WithMountedDirectory("/answers", answers).WithExec(command, bare)
@@ -47,79 +114,193 @@ func (m *Replay) Waves(
 		if err := json.Unmarshal([]byte(body), &p); err != nil {
 			return nil, fmt.Errorf("planning pass: %w", err)
 		}
-		if !p.Supported || len(p.Scripts)+len(p.Serve) == 0 {
+		if !p.Supported || (len(p.Scripts) == 0 && !p.More) {
 			return &ReplayWaves{Pass: pass, Archives: archives, Answers: answers}, nil
 		}
-		if err := unpackAll(ctx, toolchain, archives, p.Crates, p.Prebuilt, unpacked); err != nil {
+		if err := unpackAll(ctx, toolchain, archives, p.Crates, p.Prebuilt, wr.unpacked); err != nil {
 			return nil, err
 		}
+		members := ws.allMembers(p.Units, p.Scripts)
 		var units []unit
 		for _, u := range p.Units {
-			if built[u.Out] == nil {
+			if wr.built[u.Out] == nil {
 				units = append(units, u)
 			}
 		}
-		planned := pass
-		w := &walk{
-			units:    units,
-			base:     func(int) *dagger.Container { return toolchain },
-			views:    func(dir string) *dagger.Directory { return planned.Directory(dir) },
-			unpacked: unpacked,
-			tolerate: true,
-			built:    built,
-		}
-		for _, s := range p.Scripts {
-			w.reads = append(w.reads, s.Program)
-		}
-		results, err := w.start(ctx)
-		if err != nil {
-			return nil, err
-		}
-		ran, err := runScripts(ctx, toolchain, pass, p.Scripts, unpacked, func(out string) (*result, error) {
-			if r, ok := results[out]; ok {
-				return finished(r, out)
+		reads := p.Reads
+		if !p.More || len(p.Scripts) > 0 {
+			reads = make([]artifact, len(p.Scripts))
+			for i, s := range p.Scripts {
+				reads[i] = s.Program
 			}
-			return finished(built[out], out)
-		})
-		if err != nil {
+		}
+		if err := wr.compileUnits(ctx, pass, units, members, reads); err != nil {
 			return nil, err
 		}
-		if err := failure(units, results); err != nil {
-			return nil, err
-		}
-		for out, r := range results {
-			built[out] = r
-		}
-		for i, s := range p.Scripts {
-			if ran[i].archive == nil {
-				answers = answers.WithNewFile(s.Key+".pass", ran[i].status)
-				continue
-			}
-			answers = answers.WithNewFile(s.Key, ran[i].printed)
-			archives = archives.WithFile(s.Key+".tar", ran[i].archive)
-			unpacked[s.Out] = unpackOutput(toolchain, ran[i].archive, s.Out)
-		}
-		for _, g := range p.Serve {
-			r, err := finished(built[g.Out], g.Out)
+		if p.More && len(p.Scripts) == 0 {
+			packed, err := packBuiltUnits(ctx, p.Units, p.Reads, wr.built)
 			if err != nil {
 				return nil, err
 			}
-			pass = pass.WithMountedDirectory("/built/"+g.Name, r.dir, roDir)
-			given = append(given, g.Name+" "+g.Recorded+"\n")
+			return &ReplayWaves{Pass: pass, Archives: archives, Answers: answers, More: true, Built: packed}, nil
 		}
-		if len(p.Serve) > 0 {
-			// One file avoids stacking a BuildKit layer per served unit.
-			pass = pass.WithNewFile("/built/sums", strings.Join(given, ""))
+		ran, err := wr.runScripts(ctx, pass, p.Scripts, members)
+		if err != nil {
+			return nil, err
+		}
+		for i, s := range p.Scripts {
+			if ran[i].workspaceEscalated {
+				answers = answers.WithNewFile(s.Key+".workspace", "1")
+				continue
+			}
+			answers = answers.WithNewFile(s.Key, ran[i].printed)
+			if ran[i].stderr != "" {
+				answers = answers.WithNewFile(s.Key+".stderr", ran[i].stderr)
+			}
+			archives = archives.WithFile(s.Key+".tar", ran[i].archive)
+			wr.unpacked[s.Out] = unpackOutput(toolchain, ran[i].archive, s.Out)
 		}
 	}
 	return nil, errors.New("planning did not settle: a pass kept asking for build scripts")
+}
+
+func packBuiltUnits(ctx context.Context, units []unit, reads []artifact, built map[string]*result) (*ReplayDetached, error) {
+	if len(units) == 0 && len(reads) == 0 {
+		return nil, nil
+	}
+	out, seen := &ReplayDetached{}, map[string]bool{}
+	addDir := func(output string, r *result) {
+		if !seen[output] {
+			seen[output] = true
+			out.Outputs = append(out.Outputs, output)
+			out.Directories = append(out.Directories, r.dir)
+		}
+	}
+	for _, u := range units {
+		if r := built[u.Out]; r != nil {
+			addDir(u.Out, r)
+		}
+	}
+	for _, a := range reads {
+		if r := built[a.Output]; r != nil {
+			f, err := r.file(ctx, a.Name)
+			if err != nil {
+				return nil, fmt.Errorf("built unit %s/%s: %w", a.Output, a.Name, err)
+			}
+			addDir(a.Output, r)
+			out.Paths = append(out.Paths, a.Output+"/"+a.Name)
+			out.Files = append(out.Files, f)
+		}
+	}
+	return out, nil
+}
+
+func (wr *waveRunner) compileUnits(ctx context.Context, pass *dagger.Container, units []unit, members []string, reads []artifact) error {
+	if len(units) == 0 {
+		return nil
+	}
+	scriptExtras, scriptScanned, libExtras := map[string][]string{}, map[string][]string{}, map[string][]string{}
+	scriptFull := map[string]bool{}
+
+	pending, tolerate := units, true
+	for round := range maxCompileRounds {
+		bases, listedFlags := make([]*dagger.Container, len(pending)), make([]bool, len(pending))
+		for i, u := range pending {
+			base := wr.toolchain
+			if u.Clippy && wr.ws.clippy != nil {
+				base = wr.ws.clippy
+			}
+			if !strings.HasPrefix(u.Name, "build_script_") {
+				base = wr.ws.withPackageEnv(base, u)
+			}
+			if u.External {
+				bases[i] = base
+				continue
+			}
+			if wr.ws.source == nil {
+				return fmt.Errorf("%s: workspace unit requires workspace source", u.name())
+			}
+			if strings.HasPrefix(u.Name, "build_script_") && !scriptFull[u.Out] {
+				if _, done := scriptScanned[u.Out]; !done {
+					var scanned []string
+					if u.Root != "" && path.Dir(u.Root) == "." {
+						if body, err := wr.ws.source.File(cleanRel(pkgDirFrom(u.Dir), u.Root)).Contents(ctx); err == nil {
+							scanned = scanScriptIncludes(body, pkgDirFrom(u.Dir), u.Root)
+						}
+					}
+					scriptScanned[u.Out] = scanned
+				}
+				bases[i], listedFlags[i] = wr.ws.buildScriptCompileBase(base, u, scriptScanned[u.Out], scriptExtras[u.Out]), true
+			} else {
+				bases[i], listedFlags[i] = wr.ws.workspaceUnitBase(base, u, libExtras[pkgDirFrom(u.Dir)], members)
+			}
+		}
+
+		w := &walk{
+			units: pending, base: func(i int) *dagger.Container { return bases[i] },
+			views: func(dir string) *dagger.Directory { return pass.Directory(dir) },
+			unpacked: wr.unpacked, tolerate: tolerate, incremental: wr.ws.cfg.Incremental,
+			toolchain: wr.ws.cfg.Toolchain, listed: func(i int) bool { return listedFlags[i] },
+			built: wr.built, reads: reads,
+		}
+		results, err := w.run(ctx)
+		if err != nil {
+			return err
+		}
+
+		var retry []unit
+		grew := false
+		for _, u := range pending {
+			r := results[u.Out]
+			if !r.outside {
+				wr.built[u.Out] = r
+				continue
+			}
+			if u.External {
+				return fmt.Errorf("%s: a third-party unit read the workspace", u.Out)
+			}
+			retry = append(retry, u)
+			if r.status == nil {
+				continue
+			}
+			statusText, err := r.status.Contents(ctx)
+			if err != nil {
+				return fmt.Errorf("%s: read status: %w", u.name(), err)
+			}
+			for _, line := range strings.Split(statusText, "\n") {
+				ownKey, missing, ok := strings.Cut(line, "\t")
+				if !ok || missing == "" {
+					continue
+				}
+				if strings.HasPrefix(u.Name, "build_script_") && !scriptFull[u.Out] {
+					if missing == "Cargo.toml" || strings.HasSuffix(missing, "/Cargo.toml") {
+						scriptFull[u.Out], grew = true, true
+					} else if appendMapUnique(scriptExtras, u.Out, missing) {
+						grew = true
+					}
+				} else if appendMapUnique(libExtras, strings.TrimPrefix(ownKey, "/"), owner(missing, members)) {
+					grew = true
+				}
+			}
+		}
+		if len(retry) == 0 {
+			return nil
+		}
+		pending = retry
+		if !grew || round == maxCompileRounds-2 {
+			tolerate = false
+		}
+	}
+	return fmt.Errorf("workspace build-script compile units did not settle after %d rounds", maxCompileRounds)
 }
 
 func finished(r *result, out string) (*result, error) {
 	if r == nil {
 		return nil, fmt.Errorf("the plan does not build %s", out)
 	}
-	<-r.done
+	if r.done != nil {
+		<-r.done
+	}
 	if r.linkDone != nil {
 		<-r.linkDone
 	}
@@ -135,60 +316,496 @@ func finished(r *result, out string) (*result, error) {
 	return r, nil
 }
 
-func runScripts(ctx context.Context, toolchain, pass *dagger.Container, scripts []script, unpacked map[string]*dagger.Directory, built func(string) (*result, error)) ([]scriptRun, error) {
-	ran := make([]scriptRun, len(scripts))
-	errs := make([]error, len(scripts))
+func (wr *waveRunner) runScripts(ctx context.Context, pass *dagger.Container, scripts []script, members []string) ([]scriptRun, error) {
+	ran, errs := make([]scriptRun, len(scripts)), make([]error, len(scripts))
 	var wg sync.WaitGroup
 	for i, s := range scripts {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			fail := func(err error) { errs[i] = fmt.Errorf("build script %s: %w", s.Name, err) }
-			var view *dagger.File
-			if s.View != "" {
-				var err error
-				if view, err = pass.Directory(path.Dir(s.View)).File(path.Base(s.View)).Sync(ctx, byDigest); err != nil {
-					fail(err)
-					return
-				}
-			}
-			ctr, err := mountPlanInputs(toolchain.WithNewFile("/rec/"+s.Name+".json", s.Command), s.Sources, s.Prebuilt, unpacked, view)
+			res, err := wr.runOneScript(ctx, pass, s, members)
 			if err != nil {
-				fail(err)
+				errs[i] = fmt.Errorf("build script %s: %w", s.Name, err)
 				return
 			}
-			compiled, err := built(s.Program.Output)
-			if err != nil {
-				fail(err)
-				return
-			}
-			program, err := compiled.file(ctx, s.Program.Name)
-			if err != nil {
-				fail(err)
-				return
-			}
-			step := ctr.WithMountedFile(s.Program.Path, program, roFile).
-				WithExec([]string{"/w/unit", "script-run", "/rec/" + s.Name + ".json", s.Out, s.Dir}, bare)
-			status, err := step.File("/res/status").Contents(ctx)
-			if err != nil {
-				fail(execFailure(err))
-				return
-			}
-			if status = strings.TrimSpace(status); status != "0" {
-				ran[i].status = status
-				return
-			}
-			if ran[i].printed, err = step.File("/res/stdout").Contents(ctx); err != nil {
-				fail(err)
-				return
-			}
-			// KeyByContent hashes the path too; archive under s.Key+".tar" so later plans share the key.
-			named := dag.Directory().WithFile(s.Key+".tar", step.File("/res/out.tar"))
-			if ran[i].archive, err = named.File(s.Key+".tar").Sync(ctx, byDigest); err != nil {
-				fail(err)
-			}
+			ran[i] = res
 		}()
 	}
 	wg.Wait()
 	return ran, errors.Join(errs...)
+}
+
+func (wr *waveRunner) runOneScript(ctx context.Context, pass *dagger.Container, s script, members []string) (scriptRun, error) {
+	var view *dagger.File
+	if s.View != "" {
+		var err error
+		if view, err = pass.Directory(path.Dir(s.View)).File(path.Base(s.View)).Sync(ctx, byDigest); err != nil {
+			return scriptRun{}, err
+		}
+	}
+	compiled, err := finished(wr.built[s.Program.Output], s.Program.Output)
+	if err != nil {
+		return scriptRun{}, err
+	}
+	program, err := compiled.file(ctx, s.Program.Name)
+	if err != nil {
+		return scriptRun{}, err
+	}
+	if s.External {
+		res, escalated, err := wr.runExternalScript(ctx, s, program, view)
+		if err != nil || !escalated {
+			return res, err
+		}
+		if wr.ws.source == nil {
+			return scriptRun{workspaceEscalated: true}, nil
+		}
+	}
+	if wr.ws.source == nil {
+		return scriptRun{}, errors.New("workspace build script requires workspace source")
+	}
+	plannerBin, err := wr.getPlannerBin(ctx)
+	if err != nil {
+		return scriptRun{}, err
+	}
+	return wr.runTracedScript(ctx, plannerBin, s, program, view, members)
+}
+
+func collectScriptResult(ctx context.Context, step *dagger.Container, key string, withStderr bool) (scriptRun, error) {
+	printed, err := step.File("/res/stdout").Contents(ctx)
+	if err != nil {
+		return scriptRun{}, err
+	}
+	var stderrText string
+	if withStderr {
+		if stderrText, err = step.File("/res/stderr").Contents(ctx); err != nil {
+			return scriptRun{}, err
+		}
+	}
+	// KeyByContent hashes the path too; archive under key+".tar" so later plans share the key.
+	archive, err := dag.Directory().WithFile(key+".tar", step.File("/res/out.tar")).File(key + ".tar").Sync(ctx, byDigest)
+	if err != nil {
+		return scriptRun{}, err
+	}
+	return scriptRun{printed: printed, stderr: stderrText, archive: archive}, nil
+}
+
+func (wr *waveRunner) runExternalScript(ctx context.Context, s script, program, view *dagger.File) (scriptRun, bool, error) {
+	ctr, err := mountPlanInputs(wr.toolchain.WithNewFile("/rec/"+s.Name+".json", s.Command), s.Sources, s.Prebuilt, wr.unpacked, view)
+	if err != nil {
+		return scriptRun{}, false, err
+	}
+	step := ctr.WithMountedFile(s.Program.Path, program, roFile).
+		WithExec([]string{"/w/unit", "script-run", "/rec/" + s.Name + ".json", s.Out, s.Dir}, bare)
+	status, err := step.File("/res/status").Contents(ctx)
+	if err != nil {
+		return scriptRun{}, false, execFailure(err)
+	}
+	switch status = strings.TrimSpace(status); status {
+	case "workspace":
+		return scriptRun{}, true, nil
+	case "0":
+		res, err := collectScriptResult(ctx, step, s.Key, false)
+		return res, false, err
+	default:
+		return scriptRun{}, false, fmt.Errorf("exited with status %s", status)
+	}
+}
+
+func (wr *waveRunner) runTracedScript(ctx context.Context, plannerBin *dagger.File, s script, program, view *dagger.File, members []string) (scriptRun, error) {
+	pkgDir := ""
+	var includes []string
+	if !s.External {
+		pkgDir = pkgDirFrom(s.Dir)
+		includes = wr.ws.scriptBasePatterns(s.Package, pkgDir, s.Root)
+	}
+	full := false
+	for round := range maxScriptRounds {
+		srcMount, namedBody, mode := wr.ws.source, "", "full"
+		if !full {
+			excludes := scriptExcludes(includes, members, pkgDir)
+			srcMount, namedBody, mode = filterSource(wr.ws.source, includes, excludes), formatNamedFile(includes, excludes), "traced"
+		}
+		base := wr.toolchain.
+			WithMountedFile("/w/planner", plannerBin, roFile).
+			WithMountedDirectory("/src", srcMount, roDir).
+			WithNewFile("/rec/"+s.Name+".json", s.Command).
+			WithNewFile("/view/named", namedBody)
+		ctr, err := mountPlanInputs(base, s.Sources, s.Prebuilt, wr.unpacked, view)
+		if err != nil {
+			return scriptRun{}, err
+		}
+		step := ctr.WithMountedFile(s.Program.Path, program, roFile).
+			WithExec([]string{"/w/planner", "script-run", "/rec/" + s.Name + ".json", s.Out, s.Dir, "/view/named", mode}, bare)
+		status, err := step.File("/res/status").Contents(ctx)
+		if err != nil {
+			return scriptRun{}, execFailure(err)
+		}
+		switch status = strings.TrimSpace(status); status {
+		case "0":
+			return collectScriptResult(ctx, step, s.Key, true)
+		case "full":
+			if full {
+				return scriptRun{}, errors.New("full fallback still requested widening")
+			}
+			full = true
+		case "widen":
+			needsBody, err := step.File("/res/needs").Contents(ctx)
+			if err != nil {
+				return scriptRun{}, err
+			}
+			grew := false
+			for _, line := range strings.Split(needsBody, "\n") {
+				if pat := strings.TrimPrefix(strings.TrimSpace(line), "!"); pat != "" && appendUnique(&includes, pat) {
+					grew = true
+				}
+			}
+			if !grew || round == maxScriptRounds-2 {
+				if full {
+					return scriptRun{}, errors.New("script widening did not converge")
+				}
+				full = true
+			}
+		default:
+			if msg, _ := step.File("/res/stderr").Contents(ctx); strings.TrimSpace(msg) != "" {
+				return scriptRun{}, fmt.Errorf("exited with status %s:\n%s", status, strings.TrimSpace(msg))
+			}
+			return scriptRun{}, fmt.Errorf("exited with status %s", status)
+		}
+	}
+	return scriptRun{}, fmt.Errorf("did not settle after %d rounds", maxScriptRounds)
+}
+
+func (ws *wsState) allMembers(units []unit, scripts []script) []string {
+	var out []string
+	for _, m := range ws.cfg.Members {
+		appendUnique(&out, m)
+	}
+	for _, u := range units {
+		if !u.External {
+			appendUnique(&out, pkgDirFrom(u.Dir))
+		}
+	}
+	for _, s := range scripts {
+		if !s.External {
+			appendUnique(&out, pkgDirFrom(s.Dir))
+		}
+	}
+	return out
+}
+
+func (ws *wsState) memberDir(dir string, members []string) *dagger.Directory {
+	if dir == "" {
+		if len(members) == 0 {
+			return ws.source
+		}
+		return ws.source.Filter(core.DirectoryFilterOpts{Exclude: members})
+	}
+	var nested []string
+	for _, m := range members {
+		if rest, ok := strings.CutPrefix(m, dir+"/"); ok {
+			nested = append(nested, rest)
+		}
+	}
+	raw := ws.source.Directory(dir)
+	if len(nested) == 0 {
+		return raw
+	}
+	return raw.Filter(core.DirectoryFilterOpts{Exclude: nested})
+}
+
+func (ws *wsState) above(u unit) *dagger.Directory {
+	needManifest := !u.External && ws.inheriting[pkgDirFrom(u.Dir)] && ws.rootManifest != nil
+	needLint := !u.External && u.Clippy && ws.lintConfig != nil
+	switch {
+	case needManifest && needLint:
+		return ws.rootManifest.WithDirectory("/", ws.lintConfig)
+	case needManifest:
+		return ws.rootManifest
+	case needLint:
+		return ws.lintConfig
+	default:
+		return nil
+	}
+}
+
+func (ws *wsState) workspaceUnitBase(base *dagger.Container, u unit, retryExtras, members []string) (*dagger.Container, bool) {
+	own := pkgDirFrom(u.Dir)
+	ownPkg := ownPackage(own)
+	var extras []string
+	for _, p := range ws.extraInputsFor(u.Package, own) {
+		appendUnique(&extras, extraTarget(p, members))
+	}
+	for _, p := range retryExtras {
+		appendUnique(&extras, p)
+	}
+	listed := len(u.Files) > 0 && !slices.Contains(extras, ownPkg)
+	pkgSrc := ws.memberDir(own, members)
+	if listed {
+		kept := append([]string{}, u.Files...)
+		if u.Clippy {
+			kept = append(kept, "clippy.toml", ".clippy.toml")
+		}
+		pkgSrc = pkgSrc.Filter(core.DirectoryFilterOpts{Include: kept})
+	}
+
+	var mountDirs, rootPaths []string
+	hasRoot := false
+	if own != "" {
+		mountDirs = append(mountDirs, own)
+	}
+	for _, dir := range extras {
+		switch {
+		case dir == ownPkg:
+		case dir == ".":
+			hasRoot = true
+		case slices.Contains(members, dir):
+			appendUnique(&mountDirs, dir)
+		default:
+			appendUnique(&rootPaths, dir)
+		}
+	}
+	mountDirs = shallowFirst(mountDirs)
+
+	ground := ws.above(u)
+	if own == "" {
+		ground = pkgSrc
+	} else {
+		var root *dagger.Directory
+		if hasRoot {
+			root = ws.memberDir("", members)
+		} else if len(rootPaths) > 0 {
+			var inc []string
+			for _, p := range rootPaths {
+				inc = append(inc, p, p+"/**")
+			}
+			root = filterSource(ws.source, inc, members)
+		}
+		if root != nil {
+			if ground == nil {
+				ground = root
+			} else {
+				ground = root.WithDirectory("/", ground)
+			}
+		}
+	}
+
+	ctr := base
+	if ground != nil {
+		ctr = ctr.WithMountedDirectory("/src", ground, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: len(mountDirs) == 0})
+	}
+	for _, dir := range mountDirs {
+		src := pkgSrc
+		if dir != own {
+			src = ws.memberDir(dir, members)
+		}
+		ctr = ctr.WithMountedDirectory("/src/"+dir, src, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: !hasChildDir(dir, mountDirs)})
+	}
+	return ctr, listed
+}
+
+func (ws *wsState) withPackageEnv(ctr *dagger.Container, u unit) *dagger.Container {
+	if len(ws.cfg.PackageEnv) == 0 {
+		return ctr
+	}
+	own := ""
+	if !u.External {
+		own = ownPackage(pkgDirFrom(u.Dir))
+	}
+	var keys []string
+	for _, entry := range ws.cfg.PackageEnv {
+		target, assign, ok := strings.Cut(entry, ":")
+		key, val, ok2 := strings.Cut(assign, "=")
+		if !ok || !ok2 || key == "" {
+			continue
+		}
+		if pkg, prof, hasProf := strings.Cut(target, "@"); (!hasProf || prof == ws.cfg.ActiveProfile) &&
+			(pkg == u.Package || (!u.External && pkg == own)) {
+			ctr = ctr.WithEnvVariable(key, val)
+			appendUnique(&keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return ctr
+	}
+	return ctr.WithEnvVariable("DAGGER_RUST_PACKAGE_ENV_KEYS", strings.Join(keys, ","))
+}
+
+func (ws *wsState) scriptBasePatterns(pkgName, pkgDir, scriptRoot string) []string {
+	var pats []string
+	appendUnique(&pats, cleanRel(pkgDir, "Cargo.toml"))
+	if pkgDir != "" && ws.inheriting[pkgDir] {
+		appendUnique(&pats, "Cargo.toml")
+	}
+	if scriptRoot != "" {
+		if parent := path.Dir(scriptRoot); parent != "." && parent != "" {
+			appendUnique(&pats, cleanRel(pkgDir, parent)+"/**")
+		} else {
+			appendUnique(&pats, cleanRel(pkgDir, scriptRoot))
+		}
+	}
+	for _, rel := range ws.extraInputsFor(pkgName, pkgDir) {
+		appendUnique(&pats, rel)
+		appendUnique(&pats, rel+"/**")
+	}
+	return pats
+}
+
+func (ws *wsState) extraInputsFor(pkgName, pkgDir string) []string {
+	own := ownPackage(pkgDir)
+	var out []string
+	for _, entry := range ws.cfg.ExtraInputs {
+		pkg, rawPath, ok := strings.Cut(entry, ":")
+		if !ok || rawPath == "" {
+			continue
+		}
+		trimmed := strings.TrimPrefix(strings.TrimPrefix(pkg, "./"), "/")
+		if pkg != pkgName && pkg != own && (trimmed == "" || trimmed != pkgDir) {
+			continue
+		}
+		base := pkgDir
+		if strings.HasPrefix(rawPath, "/") {
+			base = ""
+		}
+		appendUnique(&out, cleanRel(base, rawPath))
+	}
+	return out
+}
+
+func (ws *wsState) buildScriptCompileBase(base *dagger.Container, u unit, scanned, extra []string) *dagger.Container {
+	pkgDir := pkgDirFrom(u.Dir)
+	pats := ws.scriptBasePatterns(u.Package, pkgDir, u.Root)
+	for _, list := range [][]string{scanned, extra} {
+		for _, p := range list {
+			appendUnique(&pats, p)
+		}
+	}
+	if u.Clippy {
+		for _, f := range []string{"clippy.toml", ".clippy.toml"} {
+			appendUnique(&pats, f)
+			appendUnique(&pats, cleanRel(pkgDir, f))
+		}
+	}
+	return base.WithMountedDirectory("/src", filterSource(ws.source, pats, nil), roDir)
+}
+
+func scanScriptIncludes(body, pkgDir, scriptRoot string) []string {
+	fileDir := path.Dir(cleanRel(pkgDir, scriptRoot))
+	if fileDir == "." {
+		fileDir = ""
+	}
+	var out []string
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.Contains(line, "include!") && !strings.Contains(line, "include_str!") &&
+			!strings.Contains(line, "include_bytes!") && !strings.Contains(line, "#[path") {
+			continue
+		}
+		parts := strings.Split(line, "\"")
+		for idx := 1; idx < len(parts); idx += 2 {
+			piece := parts[idx]
+			if piece == "" || strings.ContainsAny(piece, " \t") {
+				continue
+			}
+			clean, hadManifest := strings.CutPrefix(piece, "$CARGO_MANIFEST_DIR")
+			base := fileDir
+			if hadManifest || strings.HasPrefix(clean, "/") {
+				base = pkgDir
+			}
+			appendUnique(&out, cleanRel(base, clean))
+		}
+	}
+	return out
+}
+
+func scriptExcludes(includes, members []string, pkgDir string) []string {
+	if pkgDir == "" || !slices.Contains(includes, pkgDir+"/**") {
+		return nil
+	}
+	var excludes []string
+	for _, m := range members {
+		if strings.HasPrefix(m, pkgDir+"/") && !slices.ContainsFunc(includes, func(inc string) bool {
+			b := strings.TrimSuffix(inc, "/**")
+			return b == m || strings.HasPrefix(b, m+"/")
+		}) {
+			appendUnique(&excludes, m+"/**")
+		}
+	}
+	return excludes
+}
+
+func formatNamedFile(includes, excludes []string) string {
+	var b strings.Builder
+	for _, inc := range includes {
+		b.WriteString("!" + inc + "\n")
+	}
+	for _, exc := range excludes {
+		b.WriteString(exc + "\n")
+	}
+	return b.String()
+}
+
+func filterSource(source *dagger.Directory, includes, excludes []string) *dagger.Directory {
+	if len(includes) == 0 {
+		return dag.Directory()
+	}
+	return source.Filter(core.DirectoryFilterOpts{Include: includes, Exclude: excludes})
+}
+
+func appendUnique(dst *[]string, s string) bool {
+	if s == "" || slices.Contains(*dst, s) {
+		return false
+	}
+	*dst = append(*dst, s)
+	return true
+}
+
+func appendMapUnique(m map[string][]string, k, v string) bool {
+	cur := m[k]
+	if !appendUnique(&cur, v) {
+		return false
+	}
+	m[k] = cur
+	return true
+}
+
+func pkgDirFrom(dir string) string { return strings.TrimPrefix(strings.TrimPrefix(dir, "/src"), "/") }
+
+func ownPackage(pkgDir string) string {
+	if pkgDir == "" {
+		return "."
+	}
+	return pkgDir
+}
+
+func owner(rel string, members []string) string {
+	best := "."
+	for _, m := range members {
+		if (rel == m || strings.HasPrefix(rel, m+"/")) && (best == "." || len(m) > len(best)) {
+			best = m
+		}
+	}
+	return best
+}
+
+func extraTarget(rel string, members []string) string {
+	if own := owner(rel, members); own != "." {
+		return own
+	}
+	return ownPackage(rel)
+}
+
+func hasChildDir(dir string, dirs []string) bool {
+	return slices.ContainsFunc(dirs, func(other string) bool { return strings.HasPrefix(other, dir+"/") })
+}
+
+func shallowFirst(dirs []string) []string {
+	out := append([]string{}, dirs...)
+	slices.SortStableFunc(out, func(a, b string) int { return strings.Count(a, "/") - strings.Count(b, "/") })
+	return out
+}
+
+func cleanRel(base, rel string) string {
+	if cleaned := path.Clean("/" + path.Join(base, rel)); cleaned != "/" {
+		return strings.TrimPrefix(cleaned, "/")
+	}
+	return ""
 }

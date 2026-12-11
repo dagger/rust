@@ -84,6 +84,7 @@ type Compiler {
   manifests: Directory!
   denyWarnings: Boolean!
   workspaceMembers: [String!]!
+  inheriting: [String!]! = []
   extraInputs: [String!]! = []
   packageEnv: [String!]! = []
   activeProfile: String! = "dev"
@@ -182,12 +183,6 @@ type Compiler {
       let hasChild = (ownDir != "" and ownDir.hasPrefix(dir + "/")) or memberExtras.any { other => other.hasPrefix(dir + "/") }
       mounted.withMountedDirectory("/src/" + dir, memberDirectory(tree, dir, members), readOnly: readOnly and !hasChild)
     }
-  }
-
-  let inheriting: [String!]! {
-    manifests.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
-      hit.filePath.split("/").dropLast(1).join("/")
-    }.uniq
   }
 
   let above(u: RustUnit!, inherit: [String!]!, rootManifest: Directory!, lintConfig: Directory): Directory {

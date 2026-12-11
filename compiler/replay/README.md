@@ -18,7 +18,7 @@ Every published artifact is synced once with `KeyByContent: true` and memoized i
 
 ## Waves, incremental keys, and tests
 
-`waves.go` resolves third-party build scripts iteratively (up to `maxWaves = 64`), compiling only newly needed script binaries, running each script in an isolated step keyed by its inputs, archiving `OUT_DIR` under `<key>.tar` (including the filename in `KeyByContent` so later plans share the digest), and feeding stdout back into `/answers`.
+`waves.go` resolves third-party and workspace build scripts in one unified loop (up to `maxWaves = 64`). Newly needed build-script binaries and workspace `[build-dependency]` libraries compile with package-sliced mounts (and `.outside` widening on retry) so workspace build-dependencies share exact cache keys with `schedule.go`. Third-party scripts run under `/w/unit script-run` (promoting to traced execution if `rerun-if-changed` resolves under `/src`), while workspace scripts run under `/w/planner script-run` with narrow `ptrace`-guided widening per script, archiving `OUT_DIR` under `<key>.tar` (`KeyByContent`) and feeding stdout and stderr back into `/answers`.
 
 `schema.go` reads `/rec/actions/plan.json` directly from the `planner` container so Dang never round-trips the full unit schema, and `assembleFinals` returns published artifacts directly without GraphQL ID bounces. `unitIncrementalKey` hashes `toolchain + "\0" + commandHash` from `plan.json` to mount a `CacheSharingMode.SHARED` volume at `/inc/state`; `rustc` isolates each compile in a private `s-*-working/` directory (`FLOCK WRITE`) while taking `FLOCK READ` on finalized sessions and GC'ing stale directories. External crates, doctests, build scripts, LTO, and `opt-level=3|s|z` opt out.
 

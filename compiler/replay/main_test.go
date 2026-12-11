@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dagger/replay/internal/dagger"
 )
 
 func TestUnitIncrementalKeySkipsNonIncrementalUnits(t *testing.T) {
@@ -209,5 +211,62 @@ func TestGatePreAcquiredRelease(t *testing.T) {
 	if g.inFlight != 0 || g.fastStreak != 0 || g.activeLimit != 2 {
 		t.Fatalf("unexpected state after releasePreAcquired: inFlight=%d fastStreak=%d activeLimit=%d",
 			g.inFlight, g.fastStreak, g.activeLimit)
+	}
+}
+
+func TestWaveHelpers(t *testing.T) {
+	body := `
+mod schema {
+    include!("src/schema.rs");
+}
+const NOTE: &str = include_str!("../NOTE.txt");
+fn main() { println!("ignored string"); }
+`
+	got := scanScriptIncludes(body, "d", "build.rs")
+	want := []string{"d/src/schema.rs", "NOTE.txt"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("scanScriptIncludes = %v, want %v", got, want)
+	}
+
+	inc := []string{"app/Cargo.toml", "app/build.rs", "app/**"}
+	exc := scriptExcludes(inc, []string{"app", "app/sub", "lib"}, "app")
+	if strings.Join(exc, ",") != "app/sub/**" {
+		t.Fatalf("excludes = %v, want [app/sub/**]", exc)
+	}
+	named := formatNamedFile(inc, exc)
+	if named != "!app/Cargo.toml\n!app/build.rs\n!app/**\napp/sub/**\n" {
+		t.Fatalf("formatNamedFile = %q", named)
+	}
+
+	// An explicit include inside a nested member drops the conflicting exclude.
+	exc2 := scriptExcludes([]string{"app/Cargo.toml", "app/**", "app/sub/data.txt"}, []string{"app", "app/sub"}, "app")
+	if len(exc2) != 0 {
+		t.Fatalf("expected nested exclude to drop when explicitly included, got %v", exc2)
+	}
+
+	// Detached/prebuilt results have done == nil and must not deadlock in finished().
+	loaded := loadDetached(&ReplayDetached{
+		Outputs:     []string{"/t/a/out"},
+		Directories: []*dagger.Directory{nil},
+		Paths:       []string{"/t/a/out/liba.rlib", "/t/missing/out/libx.rlib"},
+		Files:       []*dagger.File{nil, nil},
+	})
+	if r, err := finished(loaded["/t/a/out"], "/t/a/out"); err != nil || r == nil {
+		t.Fatalf("finished(prebuilt) = (%v, %v), want non-nil, nil", r, err)
+	}
+
+	// Owner / extraTarget / shallowFirst handle nested members and root paths.
+	members := []string{"a", "a/sub", "b"}
+	if got := owner("a/sub/src/lib.rs", members); got != "a/sub" {
+		t.Fatalf("owner(nested) = %q, want a/sub", got)
+	}
+	if got := owner("Cargo.toml", members); got != "." {
+		t.Fatalf("owner(root) = %q, want .", got)
+	}
+	if got := extraTarget("shared/data.txt", members); got != "shared/data.txt" {
+		t.Fatalf("extraTarget(root file) = %q, want shared/data.txt", got)
+	}
+	if got := shallowFirst([]string{"a/sub/deep", "a", "a/sub"}); strings.Join(got, ",") != "a,a/sub,a/sub/deep" {
+		t.Fatalf("shallowFirst = %v", got)
 	}
 }

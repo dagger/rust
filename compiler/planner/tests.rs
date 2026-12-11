@@ -13,7 +13,6 @@ use crate::plan::{self, CommandRecord, PlanEnv};
 use crate::plan_inputs::Paths;
 use crate::record;
 use crate::registry;
-use crate::script_cache;
 use crate::sha256::{self, Sha256};
 use crate::tar;
 use crate::toml::{self, TomlValue};
@@ -203,48 +202,47 @@ fn test_command_links_semantics() {
 }
 
 #[test]
-fn test_narrow_needed_adversarial_cases() {
+fn test_script_needed_adversarial_cases() {
     let tmp = TempDir::new("narrow");
     let src = tmp.path().join("src");
-    let view = tmp.path().join("view");
     fs::create_dir_all(&src).unwrap();
-    fs::create_dir_all(&view).unwrap();
+    let pkg_a = src.join("a");
+    fs::create_dir_all(&pkg_a).unwrap();
     let named = tmp.path().join("named");
     let trace = tmp.path().join("script-reads");
-    let paths = Paths {
-        source: &src,
-        view: &view,
-    };
+    let paths = Paths { source: &src };
+    let rerun_build = b"cargo:rerun-if-changed=build.rs\n";
 
-    // 1. Traced file outside view is requested.
+    // 1. Traced file outside named view is requested.
     write_file(&src.join("data/cfg.json"), "{}");
-    write_file(&named, "!a/build.rs\n");
+    write_file(&pkg_a.join("build.rs"), "fn main() {}");
+    write_file(&named, "!a/Cargo.toml\n!a/build.rs\n");
     write_file(&trace, &format!("PATH\t{}\n", src.join("data/cfg.json").display()));
     assert_eq!(
-        paths.narrow_needed(&[], Some(&trace), &named, false),
+        paths.script_needed(&pkg_a, rerun_build, &trace, &named, false),
         Some(vec!["!data/cfg.json".to_string()])
     );
 
     // 2. ENOENT optional probe emits both file and dir patterns.
     write_file(&trace, &format!("PATH\t{}\n", src.join("a/opt.txt").display()));
     assert_eq!(
-        paths.narrow_needed(&[], Some(&trace), &named, false),
+        paths.script_needed(&pkg_a, rerun_build, &trace, &named, false),
         Some(vec!["!a/opt.txt/**".to_string(), "!a/opt.txt".to_string()])
     );
 
     // 3. Once in named_file, ENOENT probe stabilizes to [].
-    write_file(&named, "!a/build.rs\n!a/opt.txt/**\n!a/opt.txt\n");
+    write_file(&named, "!a/Cargo.toml\n!a/build.rs\n!a/opt.txt/**\n!a/opt.txt\n");
     assert_eq!(
-        paths.narrow_needed(&[], Some(&trace), &named, false),
+        paths.script_needed(&pkg_a, rerun_build, &trace, &named, false),
         Some(vec![])
     );
 
     // 4. DIR entry (getdents64) emits !dir/**.
     fs::create_dir_all(src.join("a/fixtures")).unwrap();
-    write_file(&named, "!a/build.rs\n");
+    write_file(&named, "!a/Cargo.toml\n!a/build.rs\n");
     write_file(&trace, &format!("DIR\t{}\n", src.join("a/fixtures").display()));
     assert_eq!(
-        paths.narrow_needed(&[], Some(&trace), &named, false),
+        paths.script_needed(&pkg_a, rerun_build, &trace, &named, false),
         Some(vec!["!a/fixtures/**".to_string()])
     );
 
@@ -253,17 +251,24 @@ fn test_narrow_needed_adversarial_cases() {
     symlink("../shared/real.txt", src.join("a/link.txt")).unwrap();
     write_file(&trace, &format!("PATH\t{}\n", src.join("a/link.txt").display()));
     assert_eq!(
-        paths.narrow_needed(&[], Some(&trace), &named, false),
+        paths.script_needed(&pkg_a, rerun_build, &trace, &named, false),
         Some(vec!["!a/link.txt".to_string(), "!shared/real.txt".to_string()])
     );
 
-    // 6. UNSUPPORTED line forces full fallback (None).
-    write_file(&trace, "UNSUPPORTED\n");
-    assert_eq!(paths.narrow_needed(&[], Some(&trace), &named, false), None);
+    // 6. Undeclared rerun-if-changed widens to package dir.
+    write_file(&trace, "");
+    assert_eq!(
+        paths.script_needed(&pkg_a, b"", &trace, &named, false),
+        Some(vec!["!a/**".to_string()])
+    );
 
-    // 7. DIR at workspace root forces full fallback (None).
+    // 7. UNSUPPORTED line forces full fallback (None).
+    write_file(&trace, "UNSUPPORTED\n");
+    assert_eq!(paths.script_needed(&pkg_a, rerun_build, &trace, &named, false), None);
+
+    // 8. DIR at workspace root forces full fallback (None).
     write_file(&trace, &format!("DIR\t{}\n", src.display()));
-    assert_eq!(paths.narrow_needed(&[], Some(&trace), &named, false), None);
+    assert_eq!(paths.script_needed(&pkg_a, rerun_build, &trace, &named, false), None);
 }
 
 #[test]
@@ -281,22 +286,21 @@ fn test_tar_archive_deterministic() {
 }
 
 #[test]
-fn test_wave_and_script_cache_end_to_end() {
+fn test_unified_wave_selects_workspace_build_script() {
     let tmp = TempDir::new("wave");
     let target = tmp.path().join("t");
     let source = tmp.path().join("src");
     let records = tmp.path().join("rec");
     let boot = tmp.path().join("boot");
     let answers = tmp.path().join("answers");
-    let built = tmp.path().join("built");
     let cargo_home = tmp.path().join("cargo");
     let reg_pkg = cargo_home.join("registry/src/index.crates.io-abc/helper-1.0.0");
     fs::create_dir_all(&source).unwrap();
     fs::create_dir_all(&records).unwrap();
     fs::create_dir_all(&boot).unwrap();
     fs::create_dir_all(&answers).unwrap();
-    fs::create_dir_all(&built).unwrap();
     write_file(&reg_pkg.join("src/lib.rs"), "");
+    write_file(&source.join("app/build.rs"), "fn main() {}\n");
     write_file(&boot.join("launcher-readers"), "");
 
     let helper_out = target.join("debug/build/helper-1/out");
@@ -346,6 +350,7 @@ fn test_wave_and_script_cache_end_to_end() {
             &script_out.to_string_lossy(),
             "--extern",
             &format!("helper={}/libhelper.rlib", helper_out.display()),
+            "app/build.rs",
         ],
         &[
             ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
@@ -364,6 +369,7 @@ fn test_wave_and_script_cache_end_to_end() {
         &[],
         &[
             ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
             ("OUT_DIR", &run_out.to_string_lossy()),
         ],
     );
@@ -372,37 +378,104 @@ fn test_wave_and_script_cache_end_to_end() {
     write_file(&records.join("scripts/app-run.json.key"), "deadbeef\n");
     write_file(&records.join("cargo.jsonl"), "");
 
+    // Package has both a lib and a bin depending on that lib, sharing app's OUT_DIR;
+    // the bin -> lib edge must not make app's build.rs appear to wait on itself.
+    let lib_out = target.join("debug/build/app/lib111/out");
+    let bin_out = target.join("debug/build/app/bin222/out");
+    write_file(&lib_out.join("libapp.rlib"), "rlib");
+    write_file(&bin_out.join("tool"), "bin");
+    let lib_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "app",
+            "--crate-type",
+            "lib",
+            "--emit=dep-info,metadata,link",
+            "--out-dir",
+            &lib_out.to_string_lossy(),
+            "app/src/lib.rs",
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+            ("OUT_DIR", &run_out.to_string_lossy()),
+        ],
+    );
+    write_file(
+        &records.join("app-lib.json"),
+        &format!("{}\n", lib_spec.to_canonical_json()),
+    );
+    let bin_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "tool",
+            "--crate-type",
+            "bin",
+            "--emit=dep-info,link",
+            "--out-dir",
+            &bin_out.to_string_lossy(),
+            "--extern",
+            &format!("app={}/libapp.rlib", lib_out.display()),
+            "app/src/bin/tool.rs",
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+            ("OUT_DIR", &run_out.to_string_lossy()),
+        ],
+    );
+    write_file(
+        &records.join("tool-bin.json"),
+        &format!("{}\n", bin_spec.to_canonical_json()),
+    );
+
     let env_cfg = PlanEnv {
         target: target.clone(),
         source: source.clone(),
-        view: tmp.path().join("view"),
         cargo_home,
         boot: boot.clone(),
         answers,
-        built,
     };
 
-    plan::run_wave(&records, &env_cfg).unwrap();
+    // External-only wave stops at the workspace boundary and publishes external build-deps.
+    plan::run_wave(&records, true, &env_cfg).unwrap();
+    let ext_val = json::parse(&fs::read_to_string(records.join("wave.json")).unwrap()).unwrap();
+    assert_eq!(ext_val.get("supported").and_then(Value::as_bool), Some(true));
+    assert_eq!(ext_val.get("more").and_then(Value::as_bool), Some(true));
+    assert_eq!(ext_val.get("scripts").and_then(Value::as_array).unwrap().len(), 0);
+    let ext_units = ext_val.get("units").and_then(Value::as_array).unwrap();
+    assert_eq!(ext_units.len(), 1);
+    assert_eq!(ext_units[0].get("name").and_then(Value::as_str), Some("helper"));
+    let ext_reads = ext_val.get("reads").and_then(Value::as_array).unwrap();
+    assert_eq!(ext_reads.len(), 1);
+    assert_eq!(ext_reads[0].get("name").and_then(Value::as_str), Some("libhelper.rlib"));
+
+    // Unified workspace wave selects the workspace build script directly.
+    plan::run_wave(&records, false, &env_cfg).unwrap();
     let wave_val = json::parse(&fs::read_to_string(records.join("wave.json")).unwrap()).unwrap();
     assert_eq!(wave_val.get("supported").and_then(Value::as_bool), Some(true));
-    let serve = wave_val.get("serve").and_then(Value::as_array).unwrap();
-    assert_eq!(serve.len(), 1);
-    assert_eq!(
-        serve[0].get("out").and_then(Value::as_str),
-        Some(helper_out.to_string_lossy().as_ref())
-    );
-    // Verify launcher var was stripped from external unit command.
+    // Workspace build script is selected directly in the wave alongside its external build-dep.
+    let scripts = wave_val.get("scripts").and_then(Value::as_array).unwrap();
+    assert_eq!(scripts.len(), 1);
+    assert_eq!(scripts[0].get("external").and_then(Value::as_bool), Some(false));
+    assert_eq!(scripts[0].get("package").and_then(Value::as_str), Some("app"));
+    assert_eq!(scripts[0].get("root").and_then(Value::as_str), Some("build.rs"));
+    assert_eq!(scripts[0].get("prebuilt").and_then(Value::as_array).unwrap().len(), 0);
     let units = wave_val.get("units").and_then(Value::as_array).unwrap();
-    assert_eq!(units.len(), 1);
-    let cmd_str = units[0].get("command").and_then(Value::as_str).unwrap();
+    assert_eq!(units.len(), 2);
+    // Verify launcher var was stripped from external unit command.
+    let helper_u = units
+        .iter()
+        .find(|u| u.get("name").and_then(Value::as_str) == Some("helper"))
+        .unwrap();
+    let cmd_str = helper_u.get("command").and_then(Value::as_str).unwrap();
     assert!(!cmd_str.contains("CLIPPY_ARGS"));
-
-    // Verify script_cache unit helper.
-    assert_eq!(
-        script_cache::unit(&helper_out.to_string_lossy(), &target),
-        Some(PathBuf::from("debug/build/helper-1"))
-    );
-    assert_eq!(script_cache::unit("/other/out", &target), None);
 }
 
 #[test]
@@ -782,11 +855,9 @@ fn test_final_plan_emits_command_hash_opt_level_and_lto() {
     let env_cfg = PlanEnv {
         target,
         source,
-        view: tmp.path().join("view"),
         cargo_home,
         boot,
         answers: tmp.path().join("answers"),
-        built: tmp.path().join("built"),
     };
     let cmds = plan::load_commands(&records).unwrap();
     plan::final_plan(&records, &cmds, &[], &env_cfg).unwrap();

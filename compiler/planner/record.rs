@@ -6,7 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
@@ -105,80 +105,15 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> Result<i32, S
     };
     fs::create_dir_all(&records).map_err(|e| format!("mkdir {}: {e}", records.display()))?;
     let file = records.join(OsStr::from_bytes(&join(&[&stem, b".json"])));
-    let recorded_bytes = record(&file, kind, &program, &args, &[])?;
+    record(&file, kind, &program, &args, &[])?;
     if kind != "rustc" {
         return Ok(0);
     }
     let out = out.ok_or("rustc invocation missing --out-dir")?;
-    let built = Path::new("/built").join(OsStr::from_bytes(&stem));
-    let given = fs::read("/built/sums").is_ok_and(|sums| {
-        let sum_hex = sha256::hex(&recorded_bytes);
-        sums.split(|b| *b == b'\n')
-            .filter_map(|line| line.strip_prefix(&stem[..])?.strip_prefix(b" "))
-            .any(|sum| sum == sum_hex.as_bytes())
-    });
-
-    if !given
-        && fs::read("/boot/required").is_ok_and(|list| {
-            list.split(|b| *b == b'\n')
-                .any(|line| line == out.as_os_str().as_bytes())
-        })
-    {
-        return compile_real(&file, &out, &name, &program, &args);
-    }
-
-    emit_placeholders(&file, &out, &built, &name, &args, given)
+    emit_placeholders(&out, &name, &args)
 }
 
-fn compile_real(
-    file: &Path,
-    out: &Path,
-    name: &OsStr,
-    program: &OsStr,
-    args: &[OsString],
-) -> Result<i32, String> {
-    let real_marker = with_suffix(file, ".real");
-    fs::write(&real_marker, b"").map_err(|e| format!("write {}: {e}", real_marker.display()))?;
-    let status = Command::new(program).args(args).status();
-    if status.as_ref().is_ok_and(|s| s.success()) {
-        if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/planner").is_file() {
-            wrap_traced_build_script(out, name, args);
-        }
-        return Ok(0);
-    }
-    let failed_marker = with_suffix(file, ".failed");
-    fs::write(&failed_marker, b"")
-        .map_err(|e| format!("write {}: {e}", failed_marker.display()))?;
-    Ok(status.ok().and_then(|s| s.code()).unwrap_or(1))
-}
-
-fn wrap_traced_build_script(out: &Path, name: &OsStr, args: &[OsString]) {
-    let extra = extra_filename(args);
-    let bin = out.join(OsStr::from_bytes(&join(&[name.as_bytes(), &extra])));
-    let real_bin = PathBuf::from(OsString::from_vec(join(&[
-        bin.as_os_str().as_bytes(),
-        b".real-bin",
-    ])));
-    let _ = fs::remove_file(&real_bin);
-    if bin.is_file() && fs::rename(&bin, &real_bin).is_ok() {
-        let wrapper = join(&[
-            b"#!/bin/sh\nexec /w/planner trace ",
-            &sh_quote(real_bin.as_os_str().as_bytes()),
-            b" \"$@\"\n",
-        ]);
-        let _ = fs::write(&bin, wrapper);
-        let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
-    }
-}
-
-fn emit_placeholders(
-    file: &Path,
-    out: &Path,
-    built: &Path,
-    name: &OsStr,
-    args: &[OsString],
-    given: bool,
-) -> Result<i32, String> {
+fn emit_placeholders(out: &Path, name: &OsStr, args: &[OsString]) -> Result<i32, String> {
     let extra = extra_filename(args);
     let mut emit: &[u8] = b"";
     let mut types: Vec<&[u8]> = Vec::new();
@@ -224,23 +159,6 @@ fn emit_placeholders(
         ]),
     )
     .map_err(|e| format!("write {}: {e}", dep_info.display()))?;
-
-    if given {
-        let rd = fs::read_dir(built).map_err(|e| format!("read_dir {}: {e}", built.display()))?;
-        for entry in rd {
-            let entry = entry.map_err(|e| format!("read_dir entry: {e}"))?;
-            if entry.file_name().as_bytes().ends_with(b".d") {
-                continue;
-            }
-            let link = out.join(entry.file_name());
-            let _ = fs::remove_file(&link);
-            symlink(entry.path(), &link)
-                .map_err(|e| format!("symlink {}: {e}", link.display()))?;
-        }
-        let served = with_suffix(file, ".served");
-        fs::write(&served, b"").map_err(|e| format!("write {}: {e}", served.display()))?;
-        return Ok(0);
-    }
 
     let emits = |mode: &[u8]| emit.split(|b| *b == b',').any(|m| m == mode);
     if emits(b"metadata") {
@@ -301,8 +219,8 @@ fn script(program: OsString, args: Vec<OsString>) -> Result<i32, String> {
         .into_os_string()
         .into_vec();
     directory.push(b'/');
-    let reads_launcher = directory.starts_with(b"/src/")
-        || fs::read("/boot/launcher-readers").is_ok_and(|readers| contains(&readers, &directory));
+    let reads_launcher =
+        fs::read("/boot/launcher-readers").is_ok_and(|readers| contains(&readers, &directory));
     let mut dropped = vec!["NUM_JOBS"];
     if !reads_launcher {
         dropped.extend_from_slice(LAUNCHER);
@@ -321,24 +239,47 @@ fn script(program: OsString, args: Vec<OsString>) -> Result<i32, String> {
             _ => env::remove_var("LD_LIBRARY_PATH"),
         }
     }
-    let recorded_bytes = record(&file, "script", &program, &args, &dropped)?;
-    let key = &sha256::hex(&recorded_bytes)[..32];
+    let mut recorded_bytes = record(&file, "script", &program, &args, &dropped)?;
+    let mut key = sha256::hex(&recorded_bytes)[..32].to_string();
+    let answers_dir = Path::new("/answers");
+    // If a cached answer explicitly watches a launcher env var that is set in this
+    // invocation (e.g. CLIPPY_ARGS), keep LAUNCHER vars in the key so it re-runs.
+    if !reads_launcher && LAUNCHER.iter().any(|k| env::var_os(k).is_some()) {
+        if let Ok(prev) = fs::read(answers_dir.join(&key)) {
+            if answer_watches_launcher(&prev) {
+                recorded_bytes = record(&file, "script", &program, &args, &["NUM_JOBS"])?;
+                key = sha256::hex(&recorded_bytes)[..32].to_string();
+            }
+        }
+    }
     let key_file = with_suffix(&file, ".key");
     fs::write(&key_file, format!("{key}\n"))
         .map_err(|e| format!("write {}: {e}", key_file.display()))?;
     let served = with_suffix(&file, ".served");
-    match fs::read(Path::new("/answers").join(key)) {
+    match fs::read(answers_dir.join(&key)) {
         Ok(answer) => {
             fs::write(&served, b"").map_err(|e| format!("write {}: {e}", served.display()))?;
             std::io::stdout()
                 .write_all(&answer)
                 .map_err(|e| format!("write answer stdout: {e}"))?;
+            if let Ok(err_bytes) = fs::read(answers_dir.join(format!("{key}.stderr"))) {
+                let _ = std::io::stderr().write_all(&err_bytes);
+            }
         }
         Err(_) => {
             let _ = fs::remove_file(&served);
         }
     }
     Ok(0)
+}
+
+fn answer_watches_launcher(stdout: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(stdout);
+    text.lines().any(|line| {
+        line.strip_prefix("cargo::rerun-if-env-changed=")
+            .or_else(|| line.strip_prefix("cargo:rerun-if-env-changed="))
+            .is_some_and(|var| LAUNCHER.contains(&var) && env::var_os(var).is_some())
+    })
 }
 
 fn record(
@@ -394,19 +335,6 @@ fn extra_filename(args: &[OsString]) -> Vec<u8> {
         prev = a;
     }
     extra
-}
-
-fn sh_quote(word: &[u8]) -> Vec<u8> {
-    let mut out = vec![b'\''];
-    for &b in word {
-        if b == b'\'' {
-            out.extend_from_slice(b"'\\''");
-        } else {
-            out.push(b);
-        }
-    }
-    out.push(b'\'');
-    out
 }
 
 fn run(program: &OsStr, args: &[OsString]) -> ! {

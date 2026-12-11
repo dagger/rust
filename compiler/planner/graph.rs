@@ -250,17 +250,20 @@ pub fn detach_units(
 pub struct WaveSelection<'a> {
     pub waiting: BTreeMap<String, &'a ScriptRun>,
     pub ready: Vec<&'a ScriptRun>,
-    pub required: BTreeSet<String>,
-    pub served: BTreeSet<String>,
-    pub asked: BTreeSet<String>,
     pub selected: BTreeSet<String>,
+    pub more: bool,
+    pub pending_closure: BTreeSet<String>,
 }
 
-/// Partition waiting build scripts into the next wave's ready scripts and pre-served units.
+/// Partition waiting build scripts into the next ready wave.
+/// When `external_only` is true, only workspace-independent external build scripts run;
+/// once none remain, `more = true` returns settled external build-dependencies so workspace
+/// waves never re-visit third-party units across workspace edits.
 /// Returns `Ok(None)` when no build scripts remain unanswered.
 pub fn select_wave<'a>(
     outputs: &BTreeMap<String, &CommandRecord>,
     runs: &'a [ScriptRun],
+    external_only: bool,
     env_cfg: &PlanEnv,
 ) -> Result<Option<WaveSelection<'a>>, String> {
     for run in runs {
@@ -288,58 +291,56 @@ pub fn select_wave<'a>(
             .get("OUT_DIR")
             .is_none_or(|o| !waiting.contains_key(o))
     })?;
-    let alone_set = holding(outputs, |cmd| cmd.external(&env_cfg.source))?;
-    let settled: BTreeSet<String> = final_set.intersection(&alone_set).cloned().collect();
+    let settled = if external_only {
+        let alone_set = holding(outputs, |cmd| cmd.external(&env_cfg.source))?;
+        final_set.intersection(&alone_set).cloned().collect()
+    } else {
+        final_set
+    };
 
     let mut ready: Vec<&'a ScriptRun> = Vec::new();
     for &run in waiting.values() {
         let run_out = run.out()?;
-        let kept = env_cfg.answers.join(format!("{}.pass", run.key)).exists();
-        if run.command.external(&env_cfg.source)
+        let escalated = external_only
+            && (!run.command.external(&env_cfg.source)
+                || env_cfg.answers.join(format!("{}.workspace", run.key)).exists());
+        if !escalated
             && settled.contains(&run.compiled())
-            && !kept
             && script_deps_answered(run_out, outputs, &waiting)?
         {
             ready.push(run);
         }
     }
 
-    let left: Vec<&'a ScriptRun> = waiting
-        .values()
-        .copied()
-        .filter(|run| {
-            ready.is_empty()
-                || !run.command.external(&env_cfg.source)
-                || env_cfg.answers.join(format!("{}.pass", run.key)).exists()
-        })
-        .collect();
+    if ready.is_empty() {
+        if !external_only {
+            return Err("no build script is ready to run".to_string());
+        }
+        let pending_closure = closure(waiting.values().map(|r| r.compiled()), outputs)?;
+        let waiting_compiled: BTreeSet<String> = waiting.values().map(|r| r.compiled()).collect();
+        let ext_deps: Vec<String> = pending_closure
+            .intersection(&settled)
+            .filter(|o| !waiting_compiled.contains(*o))
+            .cloned()
+            .collect();
+        let selected = closure(ext_deps, outputs)?;
+        return Ok(Some(WaveSelection {
+            waiting,
+            ready,
+            selected,
+            more: true,
+            pending_closure,
+        }));
+    }
 
-    let required = closure(left.iter().map(|r| r.compiled()), outputs)?;
-    let waiting_compiled: BTreeSet<String> = waiting.values().map(|r| r.compiled()).collect();
-    let served: BTreeSet<String> = required
-        .intersection(&settled)
-        .filter(|o| !waiting_compiled.contains(*o))
-        .cloned()
-        .collect();
-    let asked: BTreeSet<String> = served
-        .iter()
-        .filter(|out| {
-            !PathBuf::from(format!("{}.served", outputs[*out].script.display())).exists()
-        })
-        .cloned()
-        .collect();
-
-    let mut seeds: Vec<String> = ready.iter().map(|r| r.compiled()).collect();
-    seeds.extend(asked.iter().cloned());
-    let selected = closure(seeds, outputs)?;
+    let selected = closure(ready.iter().map(|r| r.compiled()), outputs)?;
 
     Ok(Some(WaveSelection {
         waiting,
         ready,
-        required,
-        served,
-        asked,
         selected,
+        more: false,
+        pending_closure: BTreeSet::new(),
     }))
 }
 
@@ -358,7 +359,7 @@ fn script_deps_answered(
                     .spec
                     .env
                     .get("OUT_DIR")
-                    .is_some_and(|o| waiting.contains_key(o))
+                    .is_some_and(|o| o != run_out && waiting.contains_key(o))
                 {
                     return Ok(false);
                 }

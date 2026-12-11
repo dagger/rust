@@ -121,11 +121,14 @@ impl PrebuiltOutput {
 pub struct ScriptJob {
     pub command: String,
     pub dir: String,
+    pub external: bool,
     pub key: String,
     pub name: String,
     pub out: String,
+    pub package: String,
     pub prebuilt: Vec<String>,
     pub program: ArtifactInput,
+    pub root: String,
     pub sources: Vec<String>,
     pub view: String,
 }
@@ -135,30 +138,16 @@ impl ScriptJob {
         w.write_object(|o| {
             o.field_str("command", &self.command);
             o.field_str("dir", &self.dir);
+            o.field_bool("external", self.external);
             o.field_str("key", &self.key);
             o.field_str("name", &self.name);
             o.field_str("out", &self.out);
+            o.field_str("package", &self.package);
             o.field_str_array("prebuilt", &self.prebuilt);
             o.field_with("program", |w| self.program.write_json(w));
+            o.field_str("root", &self.root);
             o.field_str_array("sources", &self.sources);
             o.field_str("view", &self.view);
-        });
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServedUnit {
-    pub name: String,
-    pub out: String,
-    pub recorded: String,
-}
-
-impl ServedUnit {
-    pub fn write_json(&self, w: &mut JsonWriter) {
-        w.write_object(|o| {
-            o.field_str("name", &self.name);
-            o.field_str("out", &self.out);
-            o.field_str("recorded", &self.recorded);
         });
     }
 }
@@ -286,9 +275,10 @@ impl DetachedPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WavePlan {
     pub crates: Vec<CrateRef>,
+    pub more: bool,
     pub prebuilt: Vec<PrebuiltOutput>,
+    pub reads: Vec<DetachedRead>,
     pub scripts: Vec<ScriptJob>,
-    pub serve: Vec<ServedUnit>,
     pub supported: bool,
     pub units: Vec<Unit>,
 }
@@ -297,9 +287,10 @@ impl WavePlan {
     pub fn empty(supported: bool) -> Self {
         Self {
             crates: Vec::new(),
+            more: false,
             prebuilt: Vec::new(),
+            reads: Vec::new(),
             scripts: Vec::new(),
-            serve: Vec::new(),
             supported,
             units: Vec::new(),
         }
@@ -309,9 +300,10 @@ impl WavePlan {
         let mut w = JsonWriter::new();
         w.write_object(|o| {
             o.field_array("crates", &self.crates, |w, c| c.write_json(w));
+            o.field_bool("more", self.more);
             o.field_array("prebuilt", &self.prebuilt, |w, p| p.write_json(w));
+            o.field_array("reads", &self.reads, |w, r| r.write_json(w));
             o.field_array("scripts", &self.scripts, |w, s| s.write_json(w));
-            o.field_array("serve", &self.serve, |w, s| s.write_json(w));
             o.field_bool("supported", self.supported);
             o.field_array("units", &self.units, |w, u| u.write_json(w));
         });

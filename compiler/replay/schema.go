@@ -39,6 +39,8 @@ type ReplayWaves struct {
 	Pass     *dagger.Container
 	Archives *dagger.Directory
 	Answers  *dagger.Directory
+	More     bool
+	Built    *ReplayDetached
 }
 
 type ReplaySources struct {
@@ -67,6 +69,8 @@ type unit struct {
 	OptLevel        string      `json:"optLevel"`
 	LTO             bool        `json:"lto"`
 	Dir             string      `json:"dir"`
+	Root            string      `json:"root"`
+	Files           []string    `json:"files"`
 	Out             string      `json:"out"`
 	Deps            []string    `json:"deps"`
 	Inputs          []artifact  `json:"inputs"`
@@ -82,6 +86,7 @@ type unit struct {
 	RuntimeTmp      string      `json:"runtimeTmp"`
 	Finals          []finalFile `json:"finals"`
 	External        bool        `json:"external"`
+	Clippy          bool        `json:"clippy"`
 }
 
 func (u unit) name() string {
@@ -113,27 +118,35 @@ type planFile struct {
 
 type script struct {
 	Name     string   `json:"name"`
+	Package  string   `json:"package"`
 	Key      string   `json:"key"`
 	Command  string   `json:"command"`
 	Out      string   `json:"out"`
 	Dir      string   `json:"dir"`
+	Root     string   `json:"root"`
+	External bool     `json:"external"`
 	Program  artifact `json:"program"`
 	Sources  []string `json:"sources"`
 	Prebuilt []string `json:"prebuilt"`
 	View     string   `json:"view"`
 }
 
-type given struct {
-	Out      string `json:"out"`
-	Name     string `json:"name"`
-	Recorded string `json:"recorded"`
-}
-
 type wavePlan struct {
 	Supported bool `json:"supported"`
+	More      bool `json:"more"`
 	planBase
-	Scripts []script `json:"scripts"`
-	Serve   []given  `json:"serve"`
+	Reads   []artifact `json:"reads"`
+	Scripts []script   `json:"scripts"`
+}
+
+type waveWorkspace struct {
+	Members       []string `json:"members"`
+	Inheriting    []string `json:"inheriting"`
+	ExtraInputs   []string `json:"extraInputs"`
+	PackageEnv    []string `json:"packageEnv"`
+	ActiveProfile string   `json:"activeProfile"`
+	Incremental   bool     `json:"incremental"`
+	Toolchain     string   `json:"toolchain"`
 }
 
 type detachedPlan struct {
@@ -334,6 +347,22 @@ func unitIncrementalKey(u unit, toolchain string) string {
 	}
 	sum := sha256.Sum256([]byte(toolchain + "\x00" + u.CommandHash))
 	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:16])
+}
+
+func loadDetached(d *ReplayDetached) map[string]*result {
+	built := map[string]*result{}
+	if d == nil {
+		return built
+	}
+	for i, out := range d.Outputs {
+		built[out] = &result{dir: d.Directories[i], files: map[string]*dagger.File{}}
+	}
+	for i, at := range d.Paths {
+		if r := built[path.Dir(at)]; r != nil {
+			r.files[path.Base(at)] = d.Files[i]
+		}
+	}
+	return built
 }
 
 func execFailure(err error) error {

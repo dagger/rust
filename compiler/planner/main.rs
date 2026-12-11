@@ -1,7 +1,7 @@
 //! Pure-Rust Cargo planning helper binary (`/w/planner`).
 //!
 //! Subcommands: `plan`, `stub`, `fetch`, `registry`, `registry-cache`,
-//! `script-cache`, `trace`. Symlinked invocations named `record` or `record-*`
+//! `script-run`, `trace`. Symlinked invocations named `record` or `record-*`
 //! dispatch directly to `record::entry`.
 
 mod graph;
@@ -12,7 +12,6 @@ mod plan_inputs;
 mod record;
 mod registry;
 mod schema;
-mod script_cache;
 mod sha256;
 mod tar;
 mod toml;
@@ -24,11 +23,13 @@ mod tests;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, File};
+use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
 use std::time::Instant;
 
+use json::ActionSpec;
 use plan::PlanEnv;
 use schema::{Plan, WavePlan};
 
@@ -56,10 +57,10 @@ fn main() {
             Ok(())
         }
         Some("registry-cache") => cmd_registry_cache(&args[2..]),
-        Some("script-cache") => script_cache::run_cli(&args[2..]),
+        Some("script-run") => cmd_script_run(&args[2..]),
         Some("trace") => trace::run(&args[2..]),
         _ => {
-            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-cache|trace> [args...]");
+            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-run|trace> [args...]");
             exit(2);
         }
     };
@@ -155,10 +156,6 @@ fn write_unsupported() -> ! {
     exit(0);
 }
 
-fn touch(path: &str) {
-    let _ = fs::OpenOptions::new().create(true).append(true).open(path);
-}
-
 fn ensure_symlink(target: &str, link: &str) -> Result<(), String> {
     let _ = fs::remove_file(link);
     symlink(target, link).map_err(|e| format!("symlink {link} -> {target}: {e}"))
@@ -178,31 +175,27 @@ fn run_cargo(c_args: &[OsString]) -> Result<bool, String> {
 
 fn cmd_plan(args: &[OsString]) -> Result<(), String> {
     if args.len() < 2 {
-        eprintln!("usage: planner plan <kind> <wave|partial|full> [cargo args...]");
+        eprintln!("usage: planner plan <kind> <wave|wave-ext> [cargo args...]");
         exit(2);
     }
     let kind = args[0].to_string_lossy().into_owned();
-    let coverage = args[1].to_string_lossy().into_owned();
+    let external_only = args[1].to_string_lossy() == "wave-ext";
     let mut cargo_args: Vec<OsString> = args[2..].to_vec();
 
     let rec = "/rec/actions";
     let rec_path = Path::new(rec);
-    let stamp = Path::new("/tmp/pass-start");
     let env_cfg = PlanEnv::default();
 
     env::set_var("REC", rec);
     fs::create_dir_all(rec_path).map_err(|e| format!("mkdir {rec}: {e}"))?;
     fs::create_dir_all("/t").map_err(|e| format!("mkdir /t: {e}"))?;
-    fs::write(stamp, b"").map_err(|e| format!("write pass-start: {e}"))?;
 
-    if coverage == "wave" {
-        let start = Instant::now();
-        let res = plan::begin(rec_path, &env_cfg);
-        eprintln!("rust planner begin: {:.3} s", start.elapsed().as_secs_f64());
-        if let Err(err) = res {
-            eprintln!("Cargo replay: {err}");
-            write_unsupported();
-        }
+    let start = Instant::now();
+    let res = plan::begin(rec_path, &env_cfg);
+    eprintln!("rust planner begin: {:.3} s", start.elapsed().as_secs_f64());
+    if let Err(err) = res {
+        eprintln!("Cargo replay: {err}");
+        write_unsupported();
     }
 
     ensure_symlink("/w/planner", "/tmp/record")?;
@@ -221,81 +214,112 @@ fn cmd_plan(args: &[OsString]) -> Result<(), String> {
         cargo_args = rebuilt;
     }
 
-    if coverage == "wave" {
-        if !run_cargo(&cargo_args)? {
-            write_unsupported();
-        }
-        let start = Instant::now();
-        let res = plan::run_wave(rec_path, &env_cfg);
-        eprintln!("rust planner wave: {:.3} s", start.elapsed().as_secs_f64());
-        if let Err(err) = res {
-            eprintln!("Cargo replay: {err}");
-            write_unsupported();
-        }
-        exit(0);
-    }
-
-    if !Path::new("/boot/required").is_file() {
-        write_unsupported();
-    }
-    let _ = fs::remove_file("/rec/actions/needs-source");
-    let _ = fs::remove_file("/rec/actions/script-reads");
-    if coverage == "partial" && Path::new("/view/named").is_file() {
-        env::set_var("TRACE_SCRIPTS_OUT", "/rec/actions/script-reads");
-    } else {
-        env::remove_var("TRACE_SCRIPTS_OUT");
-    }
-
-    cmd_stub(Some(PathBuf::from("/view/rust-files")))?;
-
-    if coverage == "partial" && Path::new("/boot/needs-source").is_file() {
-        if let Err(err) = plan::run_required(rec_path, Path::new("/boot/needs-source"), &env_cfg) {
-            eprintln!("Cargo replay: {err}");
-            touch("/rec/actions/needs-source");
-        }
-        if Path::new("/rec/actions/needs-source").exists() {
-            exit(0);
-        }
-    }
-
-    let cp = Command::new("cp")
-        .args(["-a", "/view/files/.", "/src/"])
-        .status()
-        .map_err(|e| format!("cp /view/files: {e}"))?;
-    if !cp.success() {
-        exit(1);
-    }
-
     if !run_cargo(&cargo_args)? {
-        if coverage == "partial" {
-            if let Err(err) = plan::run_failed(rec_path, stamp, &env_cfg) {
-                eprintln!("Cargo replay: {err}");
-                let _ = fs::write("/rec/actions/needs-source", b"");
-            }
-            exit(0);
-        }
         write_unsupported();
     }
-
-    fs::write("/rec/actions/cargo-complete", b"")
-        .map_err(|e| format!("write cargo-complete: {e}"))?;
-    if let Err(err) = plan::work(rec_path, stamp, &env_cfg) {
-        eprintln!("Cargo replay: {err}");
-    }
-
     let start = Instant::now();
-    let res = plan::run_project(rec_path, &coverage, stamp, &env_cfg);
-    eprintln!("rust planner project: {:.3} s", start.elapsed().as_secs_f64());
-    match res {
-        Ok(0) => Ok(()),
-        Ok(2) if coverage == "partial" => {
-            touch("/rec/actions/needs-source");
-            Ok(())
-        }
-        Ok(_) => write_unsupported(),
-        Err(err) => {
-            eprintln!("Cargo replay: {err}");
-            write_unsupported();
+    let res = plan::run_wave(rec_path, external_only, &env_cfg);
+    eprintln!("rust planner wave: {:.3} s", start.elapsed().as_secs_f64());
+    if let Err(err) = res {
+        eprintln!("Cargo replay: {err}");
+        write_unsupported();
+    }
+    Ok(())
+}
+
+fn unpack_view_tar() -> Result<(), String> {
+    if !Path::new("/view/inputs.tar").is_file() {
+        return Ok(());
+    }
+    let st = Command::new("tar")
+        .args(["-xf", "/view/inputs.tar", "-C", "/"])
+        .status()
+        .map_err(|e| format!("unpack /view/inputs.tar: {e}"))?;
+    if !st.success() {
+        return Err(format!("unpack /view/inputs.tar exited with {st}"));
+    }
+    Ok(())
+}
+
+fn cmd_script_run(args: &[OsString]) -> Result<(), String> {
+    if args.len() < 5 {
+        eprintln!("usage: planner script-run <spec> <out> <package-dir> <named> <traced|full>");
+        exit(2);
+    }
+    let spec_path = Path::new(&args[0]);
+    let out = args[1].to_string_lossy().into_owned();
+    let pkg_dir = Path::new(&args[2]);
+    let named_file = Path::new(&args[3]);
+    let mode = args[4].to_string_lossy();
+
+    fs::create_dir_all("/res").map_err(|e| format!("mkdir /res: {e}"))?;
+    fs::create_dir_all(&out).map_err(|e| format!("mkdir {out}: {e}"))?;
+    unpack_view_tar()?;
+
+    let raw = fs::read_to_string(spec_path)
+        .map_err(|e| format!("read {}: {e}", spec_path.display()))?;
+    let spec = ActionSpec::from_json_str(&raw)
+        .map_err(|e| format!("parse {}: {e}", spec_path.display()))?;
+    let jobs = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .to_string();
+    let trace_path = Path::new("/res/trace");
+    let _ = fs::remove_file(trace_path);
+
+    let mut cmd = if mode == "traced" {
+        let mut c = Command::new("/w/planner");
+        c.arg("trace")
+            .args(&spec.argv)
+            .env("TRACE_SCRIPTS_OUT", trace_path);
+        c
+    } else {
+        let mut c = Command::new(&spec.argv[0]);
+        c.args(&spec.argv[1..]);
+        c
+    };
+    let output = cmd
+        .current_dir(&spec.cwd)
+        .envs(&spec.env)
+        .env("NUM_JOBS", &jobs)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("spawn build script {}: {e}", spec.argv[0]))?;
+
+    fs::write("/res/stdout", &output.stdout).map_err(|e| format!("write stdout: {e}"))?;
+    fs::write("/res/stderr", &output.stderr).map_err(|e| format!("write stderr: {e}"))?;
+
+    let code = output.status.code().unwrap_or(1);
+    if mode == "traced" {
+        let paths = plan_inputs::Paths {
+            source: Path::new("/src"),
+        };
+        match paths.script_needed(pkg_dir, &output.stdout, trace_path, named_file, code != 0) {
+            None => {
+                fs::write("/res/needs", b"").map_err(|e| format!("write needs: {e}"))?;
+                fs::write("/res/status", b"full\n").map_err(|e| format!("write status: {e}"))?;
+                return Ok(());
+            }
+            Some(needs) if !needs.is_empty() => {
+                let body: String = needs.iter().map(|g| format!("{g}\n")).collect();
+                fs::write("/res/needs", body).map_err(|e| format!("write needs: {e}"))?;
+                fs::write("/res/status", b"widen\n").map_err(|e| format!("write status: {e}"))?;
+                return Ok(());
+            }
+            Some(_) => {}
         }
     }
+
+    if code != 0 {
+        let _ = std::io::stderr().write_all(&output.stderr);
+        fs::write("/res/status", format!("{code}\n"))
+            .map_err(|e| format!("write status: {e}"))?;
+        return Ok(());
+    }
+
+    tar::write_archive(Path::new("/res/out.tar"), std::slice::from_ref(&out))
+        .map_err(|e| format!("archive {out}: {e}"))?;
+    fs::write("/res/status", b"0\n").map_err(|e| format!("write status: {e}"))?;
+    Ok(())
 }
