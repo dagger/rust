@@ -1,0 +1,546 @@
+type RustUnit {
+  package: String!
+  script: String!
+  dir: String!
+  root: String!
+  files: [String!]!
+  out: String!
+  kind: String!
+  deps: [String!]!
+  external: Boolean!
+  clippy: Boolean!
+  detached: Boolean!
+}
+
+type CrateSource {
+  name: String!
+  version: String!
+  checksum: String!
+  path: String!
+}
+
+type PrebuiltOutput {
+  path: String!
+  archive: String!
+}
+
+type RustPlan {
+  supported: Boolean!
+  units: [RustUnit!]!
+  crates: [CrateSource!]!
+  prebuilt: [PrebuiltOutput!]!
+}
+
+# Run a command directly without Dagger-in-Dagger or an init process to avoid per-step overhead.
+let exec(from: Container!, command: [String!]!, expect: ReturnType! = ReturnType.SUCCESS): Container! {
+  from.withExec(command, disableDaggerInDagger: true, noInit: true, expect: expect)
+}
+
+let normalizePath(segments: [String!]!): [String!]! {
+  segments.reduce([] :: [String!]!) { out, part =>
+    if (part == "" or part == ".") {
+      out
+    } else if (part == "..") {
+      if (out.isEmpty) { out } else { out.takeFirst(out.length - 1) }
+    } else {
+      out + [part]
+    }
+  }
+}
+
+let parseExtraInput(entry: String!): {{pkg: String!, path: String!}}! {
+  let parts = entry.split(":")
+  assert("invalid extraInputs entry \"" + entry + "\" (expected \"<package>:<path>\")") { parts.length >= 2 }
+  let pkg = parts[0]!
+  {{pkg: pkg, path: entry.trimPrefix(pkg + ":")}}
+}
+
+let parsePackageEnv(entry: String!, activeProfile: String!): {{pkg: String!, key: String!, value: String!, matchesProfile: Boolean!}}! {
+  let parts = entry.split(":")
+  assert("invalid packageEnv entry \"" + entry + "\" (expected \"<package>[@<profile>]:<KEY>=<VALUE>\")") { parts.length >= 2 }
+  let target = parts[0]!
+  let assign = entry.trimPrefix(target + ":")
+  let kv = assign.split("=")
+  assert("invalid packageEnv assignment \"" + entry + "\" (expected KEY=VALUE)") { kv.length >= 2 and kv[0]! != "" }
+  let tparts = target.split("@")
+  let matchesProfile = if (tparts.length == 1) { true } else { tparts[1]! == activeProfile }
+  {{pkg: tparts[0]!, key: kv[0]!, value: assign.trimPrefix(kv[0]! + "="), matchesProfile: matchesProfile}}
+}
+
+let replayContainer(id: ID!): Container! {
+  case (node(id: id)) {
+    ctr: Container! => ctr
+    else => raise "Expected a test target's container"
+  }
+}
+
+type Compiler {
+  toolchain: Container!
+  clippyToolchain: Container
+  built: Container!
+  archives: Directory!
+  source: Directory!
+  nonRust: Directory!
+  manifests: Directory!
+  denyWarnings: Boolean!
+  workspaceMembers: [String!]!
+  extraInputs: [String!]! = []
+  packageEnv: [String!]! = []
+  activeProfile: String! = "dev"
+  incremental: Boolean! = true
+  toolchainKey: String! = ""
+
+  let packageDir(u: RustUnit!): String! {
+    u.dir.trimPrefix("/src").trimPrefix("/")
+  }
+
+  let ownPackage(u: RustUnit!): String! {
+    if (packageDir(u) == "") { "." } else { packageDir(u) }
+  }
+
+  let memberDirs(plan: RustPlan!): [String!]! {
+    (workspaceMembers + plan.units.filter { u => !u.external }.map { u => packageDir(u) })
+      .filter { dir => dir != "" }.uniq
+  }
+
+  # For virtual workspaces (no root .rs files), slice from nonRust so member edits never re-hash root fixtures.
+  let rootPackage(tree: Directory!, members: [String!]!): Directory! {
+    if (members.isEmpty) {
+      tree
+    } else if (!tree.glob("**/*.rs").any { path => !members.any { dir => path.hasPrefix(dir + "/") } }) {
+      nonRust.filter(exclude: members)
+    } else {
+      tree.filter(exclude: members)
+    }
+  }
+
+  let owner(path: String!, members: [String!]!): String! {
+    members.reduce(".") { best, member =>
+      if ((path == member or path.hasPrefix(member + "/")) and (best == "." or member.length > best.length)) { member } else { best }
+    }
+  }
+
+  let extraTarget(path: String!, members: [String!]!): String! {
+    let own = owner(path, members)
+    if (own != ".") { own } else if (path == "") { "." } else { path }
+  }
+
+  let memberDirectory(tree: Directory!, dir: String!, members: [String!]!): Directory! {
+    if (dir == "") {
+      rootPackage(tree, members)
+    } else {
+      let raw = tree.directory(dir)
+      let nested = members.filter { m => m.hasPrefix(dir + "/") }.map { m => m.trimPrefix(dir + "/") }
+      if (nested.isEmpty) { raw } else { raw.filter(exclude: nested) }
+    }
+  }
+
+  let rootSlice(tree: Directory!, members: [String!]!, paths: [String!]!): Directory! {
+    let includes = paths.reduce([] :: [String!]!) { acc, p => acc + [p, p + "/**"] }
+    if (members.isEmpty) {
+      tree.filter(include: includes)
+    } else {
+      tree.filter(include: includes, exclude: members)
+    }
+  }
+
+  let shallowFirst(dirs: [String!]!): [String!]! {
+    if (dirs.length <= 1) {
+      dirs
+    } else {
+      let tops = dirs.filter { d => !dirs.any { other => d != other and d.hasPrefix(other + "/") } }
+      let rest = dirs.filter { d => !tops.contains(d) }
+      if (tops.isEmpty or rest.isEmpty) { dirs } else { tops + shallowFirst(rest) }
+    }
+  }
+
+  # Leaf mounts stay read-only so Dagger skips copying/snapshotting them; a mount stays
+  # writable only when child mounts must create mountpoint stubs beneath it.
+  let withExtras(
+    from: Container!,
+    tree: Directory!,
+    members: [String!]!,
+    extras: [String!]!,
+    beneath: Directory = null,
+    readOnly: Boolean! = true,
+    hasSubmounts: Boolean! = false,
+    ownDir: String! = "",
+  ): Container! {
+    let memberExtras = shallowFirst(extras.filter { dir => dir != "." and members.contains(dir) })
+    let rootPaths = extras.filter { dir => dir != "." and !members.contains(dir) }
+    let root = if (extras.contains(".")) {
+      rootPackage(tree, members)
+    } else if (!rootPaths.isEmpty) {
+      rootSlice(tree, members, rootPaths)
+    } else {
+      null
+    }
+    let ground = if (root == null) { beneath } else if (beneath == null) { root } else { root!.withDirectory("/", beneath!) }
+    let submounts = hasSubmounts or !memberExtras.isEmpty
+    let rooted = if (ground == null) { from } else { from.withMountedDirectory("/src", ground!, readOnly: readOnly and !submounts) }
+    memberExtras.reduce(rooted) { mounted, dir =>
+      let hasChild = (ownDir != "" and ownDir.hasPrefix(dir + "/")) or memberExtras.any { other => other.hasPrefix(dir + "/") }
+      mounted.withMountedDirectory("/src/" + dir, memberDirectory(tree, dir, members), readOnly: readOnly and !hasChild)
+    }
+  }
+
+  let inheriting: [String!]! {
+    manifests.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
+      hit.filePath.split("/").dropLast(1).join("/")
+    }.uniq
+  }
+
+  let above(u: RustUnit!, inherit: [String!]!, rootManifest: Directory!, lintConfig: Directory): Directory {
+    let needManifest = !u.external and inherit.contains(packageDir(u))
+    let needLint = !u.external and u.clippy and lintConfig != null
+    if (!needManifest and !needLint) {
+      null
+    } else if (needManifest and needLint) {
+      rootManifest.withDirectory("/", lintConfig!)
+    } else if (needManifest) {
+      rootManifest
+    } else {
+      lintConfig
+    }
+  }
+
+  let listed(u: RustUnit!, extras: [String!]!, excludedRs: [String!]! = []): Boolean! {
+    (!u.files.isEmpty or !excludedRs.isEmpty) and !extras.contains(ownPackage(u))
+  }
+
+  let withSources(
+    from: Container!,
+    u: RustUnit!,
+    source: Directory!,
+    members: [String!]!,
+    extras: [String!]!,
+    inherit: [String!]!,
+    rootManifest: Directory!,
+    lintConfig: Directory = null,
+    runs: Boolean! = false,
+    excludedRs: [String!]! = [],
+  ): Container! {
+    let others = extras.filter { dir => dir != ownPackage(u) }
+    let readOnly = !runs
+    let narrow = !runs and listed(u, extras, excludedRs)
+    if (u.external) {
+      withExtras(from, source, members, others, above(u, inherit, rootManifest, lintConfig), readOnly)
+    } else if (packageDir(u) == "") {
+      withExtras(from, source, members, others, packageSources(source, u, members, narrow, excludedRs), readOnly)
+    } else {
+      let own = packageDir(u)
+      let outsideOwn = others.filter { dir => !dir.hasPrefix(own + "/") }
+      let insideOwn = shallowFirst(others.filter { dir => dir.hasPrefix(own + "/") and members.contains(dir) })
+      let withOwn = withExtras(from, source, members, outsideOwn, above(u, inherit, rootManifest, lintConfig), readOnly, true, own)
+        .withMountedDirectory(u.dir, packageSources(source, u, members, narrow, excludedRs), readOnly: readOnly and insideOwn.isEmpty)
+      insideOwn.reduce(withOwn) { mounted, dir =>
+        let hasChild = insideOwn.any { other => other.hasPrefix(dir + "/") }
+        mounted.withMountedDirectory("/src/" + dir, memberDirectory(source, dir, members), readOnly: readOnly and !hasChild)
+      }
+    }
+  }
+
+  let packageSources(source: Directory!, u: RustUnit!, members: [String!]!, listed: Boolean!, excludedRs: [String!]! = []): Directory! {
+    let raw = memberDirectory(source, packageDir(u), members)
+    let package = if (listed and !excludedRs.isEmpty) { raw.filter(exclude: excludedRs) } else { raw }
+    let kept = if (u.clippy) { u.files + ["clippy.toml", ".clippy.toml"] } else { u.files }
+    if (listed and !u.files.isEmpty) { package.filter(include: kept) } else { package }
+  }
+
+  # Exclusive .rs patterns owned by a Cargo target root (keeping all non-Rust files mounted).
+  # Cross-target #[path] reads outside a target's own tree fall back cleanly via settledUnits.
+  let targetOwnedRs(root: String!): [String!]! {
+    let segs = root.split("/")
+    let name = segs[segs.length - 1]!
+    let parent = segs.dropLast(1).join("/")
+    if (name == "main.rs" and parent != "" and parent != "src") {
+      [root, parent + "/**/*.rs"]
+    } else if (name != "lib.rs" and name != "main.rs" and name != "mod.rs" and root != "build.rs") {
+      [root, root.trimSuffix(".rs") + "/**/*.rs"]
+    } else {
+      [root]
+    }
+  }
+
+  let targetExcludedRs(plan: RustPlan!): Map[[String!]!]! {
+    let empty: Map[[String!]!]! = [:]
+    let none: [String!]! = []
+    let rootsByPkg: Map[[String!]!]! = empty
+    let multiDirs: [String!]! = []
+    plan.units.each { u =>
+      if (!u.external and u.root != "") {
+        let dir = packageDir(u)
+        let cur = rootsByPkg.get(dir) ?? none
+        if (!cur.contains(u.root)) {
+          let next = cur + [u.root]
+          rootsByPkg = rootsByPkg.with(dir, next)
+          if (next.length == 2 and !multiDirs.contains(dir)) {
+            multiDirs += [dir]
+          }
+        }
+      }
+    }
+    multiDirs.reduce(empty) { acc, dir =>
+      let roots = rootsByPkg.get(dir) ?? none
+      roots.reduce(acc) { out, root =>
+        let drop = roots.filter { other => other != root }.reduce(none) { pats, other =>
+          pats + targetOwnedRs(other).filter { pat =>
+            pat != root and (!pat.hasSuffix("/**/*.rs") or !root.hasPrefix(pat.trimSuffix("/**/*.rs") + "/"))
+          }
+        }.uniq
+        if (drop.isEmpty) { out } else { out.with(dir + "\t" + root, drop) }
+      }
+    }
+  }
+
+  let unitID(u: RustUnit!): String! {
+    let segments = u.script.trimSuffix(".json").trimSuffix(".sh").split("/")
+    segments[segments.length - 1]!
+  }
+
+  let requiredUnits(plan: RustPlan!, packages: [String!]!): [RustUnit!]! {
+    if (packages.isEmpty) {
+      plan.units
+    } else {
+      let needed: Map[Boolean!]! = [:]
+      let idx = plan.units.length - 1
+      plan.units.each { _ =>
+        let u = plan.units[idx]!
+        if (packages.contains(u.package) or (needed.get(u.out) ?? false)) {
+          u.deps.each { dep => needed = needed.with(dep, true) }
+        }
+        idx = idx - 1
+      }
+      plan.units.filter { u => packages.contains(u.package) or (needed.get(u.out) ?? false) }
+    }
+  }
+
+  let testUnits(plan: RustPlan!, packages: [String!]!): [RustUnit!]! {
+    requiredUnits(plan, packages).filter { u =>
+      (packages.isEmpty or packages.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+    }
+  }
+
+  let sourcesOf(plan: RustPlan!): ReplaySources! {
+    replay.sources(toolchain: toolchain, crates: JSON.encode(plan.crates) :: String!,
+      archives: archives, prebuilt: JSON.encode(plan.prebuilt) :: String!)
+  }
+
+  let detachedUnits(plan: RustPlan!): ReplayDetached {
+    if (plan.units.any { u => u.detached }) {
+      let units = replay.detached(toolchain: toolchain, archives: archives,
+        plan: built.file("/rec/actions/detached.json").sync(keyByContent: true))
+      if (units.outside) { null } else { units }
+    } else {
+      null
+    }
+  }
+
+  let matchingPackageEnv(u: RustUnit!): [{{key: String!, value: String!}}!]! {
+    if (packageEnv.isEmpty) {
+      []
+    } else {
+      let own = if (u.external) { "" } else { ownPackage(u) }
+      packageEnv.reduce([] :: [{{key: String!, value: String!}}!]!) { acc, entry =>
+        let parsed = parsePackageEnv(entry, activeProfile)
+        if (parsed.matchesProfile and (parsed.pkg == u.package or (!u.external and parsed.pkg == own))) {
+          acc + [{{key: parsed.key, value: parsed.value}}]
+        } else {
+          acc
+        }
+      }
+    }
+  }
+
+  let withPackageEnv(from: Container!, u: RustUnit!): Container! {
+    let entries = matchingPackageEnv(u)
+    if (entries.isEmpty) {
+      from
+    } else {
+      let keys = entries.map { e => e.key }.uniq.join(",")
+      entries.reduce(from) { c, e =>
+        c.withEnvVariable(e.key, e.value)
+      }.withEnvVariable("DAGGER_RUST_PACKAGE_ENV_KEYS", keys)
+    }
+  }
+
+  let buildUnits(
+    plan: RustPlan!,
+    source: Directory!,
+    extras: Map[[String!]!]!,
+    tolerate: Boolean!,
+    only: [String!]!,
+    targets: [RustUnit!]!,
+  ): ReplayBuild! {
+    let members = memberDirs(plan)
+    let noExtras: [String!]! = []
+    let compiles = requiredUnits(plan, only).filter { u => u.kind != "doctest" }
+    let detachedAffected = !packageEnv.isEmpty and compiles.any { u => u.detached and !matchingPackageEnv(u).isEmpty }
+    let detached = if (detachedAffected) { null } else { detachedUnits(plan) }
+    let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
+    let inherit = inheriting
+    let rootManifest = manifests.filter(include: ["Cargo.toml"])
+    let lintConfig = if (clippyToolchain != null) { nonRust.filter(include: ["**/clippy.toml", "**/.clippy.toml"]) } else { null }
+    let excludedByTarget = targetExcludedRs(plan)
+    let prepared = scheduled.map { u =>
+      let base = if (u.clippy) { clippyToolchain! } else { toolchain }
+      let pkgExtras = extras.get(packageDir(u)) ?? noExtras
+      let drop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(packageDir(u) + "\t" + u.root) ?? noExtras }
+      {{
+        base: withPackageEnv(withSources(base, u, source, members, pkgExtras, inherit, rootManifest, lintConfig, false, drop), u),
+        job: {{script: u.script, listed: listed(u, pkgExtras, drop)}},
+      }}
+    }
+    let runners = targets.map { u =>
+      withPackageEnv(withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true), u)
+    }
+    let request = JSON.encode({{
+      jobs: prepared.map { p => p.job },
+      tests: targets.map { u => u.script },
+      tolerate: tolerate,
+      incremental: incremental,
+      toolchain: toolchainKey,
+    }}) :: String!
+    replay.schedule(planner: built, bases: prepared.map { p => p.base }, sources: sourcesOf(plan), detached: detached, runners: runners, request: request)
+  }
+
+  let withExtra(extras: Map[[String!]!]!, reader: String!, from: String!, whole: Boolean! = false): Map[[String!]!]! {
+    let none: [String!]! = []
+    let key = if (reader == ".") { "" } else { reader }
+    let have = extras.get(key) ?? none
+    if ((from == reader and !whole) or have.contains(from)) { extras } else { extras.with(key, have + [from]) }
+  }
+
+  let declaredExtras(source: Directory!, plan: RustPlan!, members: [String!]!, links: String!): Map[[String!]!]! {
+    let none: [String!]! = []
+    let empty: Map[[String!]!]! = [:]
+    let linked = links.split("\n").reduce(empty) { extras, line =>
+      let parts = line.split("\t")
+      if (parts.length == 2) { withExtra(extras, owner(parts[0]!, members), owner(parts[1]!, members)) } else { extras }
+    }
+    let configured = extraInputs.reduce(linked) { extras, entry =>
+      let parsed = parseExtraInput(entry)
+      let matched = plan.units.filter { u => !u.external and u.package == parsed.pkg }
+      let reader = if (parsed.pkg == "." or parsed.pkg == "") {
+        "."
+      } else if (!matched.isEmpty) {
+        ownPackage(matched[0]!)
+      } else {
+        let trimmed = parsed.pkg.trimPrefix("./").trimPrefix("/")
+        if (trimmed == "") { "." } else { trimmed }
+      }
+      let start: [String!]! = if (parsed.path.hasPrefix("/") or reader == ".") { none } else { reader.split("/") }
+      let targetPath = normalizePath(start + parsed.path.split("/")).join("/")
+      withExtra(extras, reader, extraTarget(targetPath, members), true)
+    }
+    let result = configured
+    source.search(pattern: "include(_str|_bytes)?!|#\\[path|#\\[[^\\]]*\\bfolder\\s*=|^\\s*\"[^\" ]*\\.\\./", globs: ["*.rs"]).{{filePath, matchedLines}}.each { hit =>
+      let reader = owner(hit.filePath, members)
+      let fileSegments = hit.filePath.split("/")
+      let fileDir = fileSegments.takeFirst(fileSegments.length - 1)
+      let packageSegments = if (reader == ".") { none } else { reader.split("/") }
+      hit.matchedLines.split("\n").each { line =>
+        let isFolder = line.contains("#[") and line.contains("folder") and line.contains("=")
+        let inQuote = false
+        line.split("\"").each { piece =>
+          if (inQuote and piece.split("../").length > 1 and piece.split(" ").length == 1) {
+            let clean = piece.trimPrefix("$CARGO_MANIFEST_DIR")
+            let start = if (isFolder or clean.hasPrefix("/")) { packageSegments } else { fileDir }
+            let targetPath = normalizePath(start + clean.split("/")).join("/")
+            let target = if (isFolder) { extraTarget(targetPath, members) } else { owner(targetPath, members) }
+            result = withExtra(result, reader, target)
+          }
+          inQuote = !inQuote
+        }
+      }
+    }
+    result
+  }
+
+  let settledUnits(
+    plan: RustPlan!,
+    source: Directory!,
+    extras: Map[[String!]!]!,
+    tolerate: Boolean!,
+    only: [String!]!,
+    targets: [RustUnit!]!,
+  ): ReplayBuild! {
+    let build = buildUnits(plan, source, extras, tolerate, only, targets)
+    let found = if (tolerate) { build.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
+    if (found.length == 0) {
+      build
+    } else {
+      let members = memberDirs(plan)
+      let none: [String!]! = []
+      let next: Map[[String!]!]! = extras
+      let grew: Boolean! = false
+      found.each { hit =>
+        hit.matchedLines.split("\n").each { line =>
+          let parts = line.split("\t")
+          if (parts.length == 2) {
+            let key = parts[0]!.trimPrefix("/")
+            let before = (next.get(key) ?? none).length
+            next = withExtra(next, if (key == "") { "." } else { key }, owner(parts[1]!, members), true)
+            if ((next.get(key) ?? none).length != before) { grew = true }
+          }
+        }
+      }
+      settledUnits(plan, source, next, grew, only, targets)
+    }
+  }
+
+  let unitsOf(only: [String!]! = [], tests: Boolean! = false): {{plan: RustPlan!, build: ReplayBuild!}}! {
+    let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
+    # Scan non-Rust symlinks upfront so fixtures/configs stay cached across .rs edits;
+    # any broken .rs symlink is caught and settled by /w/unit (tolerate=1).
+    let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["/w/unit", "links"]).stdout
+    let none: [RustUnit!]! = []
+    let targets = if (tests) { testUnits(plan, only) } else { none }
+    let build = settledUnits(plan, source, declaredExtras(source, plan, memberDirs(plan), links), true, only, targets)
+    if (denyWarnings) {
+      let warnings = build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
+      if (!warnings.isEmpty) {
+        let diagnostics = warnings.map { hit =>
+          build.logs.file(hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".status") + ".log").contents
+        }.join("\n")
+        assert(diagnostics + "\nerror: warnings are denied (denyWarnings)") { false }
+      }
+    }
+    {{plan: plan, build: build}}
+  }
+
+  pub artifacts: Directory! {
+    let build = unitsOf.build
+    build.marks.sync
+    assert("Cargo reported no workspace final artifacts") { build.hasFinals }
+    build.finals
+  }
+
+  pub validate: Void {
+    unitsOf.build.marks.sync
+    null
+  }
+
+  let testSet(packages: [String!]!): PreparedTests! {
+    let units = unitsOf(packages, true)
+    units.build.marks.sync
+    let runners = units.build.runners.{{id}}
+    let commands = units.build.runnerCommands
+    let at = 0
+    let targets: [TestTarget!]! = []
+    testUnits(units.plan, packages).each { u =>
+      let cmd: [String!]! = JSON.decode(commands[at]!)
+      targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id), command: cmd)]
+      at += 1
+    }
+    PreparedTests(targets: targets, source: source)
+  }
+
+  pub prepareTests(packages: [String!]!): PreparedTests! {
+    if (packages.length > 1) {
+      testSet(packages) rescue PreparedTests(retryIndividually: true, targets: [], source: source)
+    } else {
+      testSet(packages)
+    }
+  }
+}

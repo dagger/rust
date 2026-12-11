@@ -247,6 +247,9 @@ def run_project():
     inspected = args.output / "inspected-module"
     inspected.mkdir()
     shutil.copyfile(module / "dagger-module.toml", inspected / "dagger-module.toml")
+    for dang in module.glob("*.dang"):
+        if dang.name != "main.dang":
+            shutil.copyfile(dang, inspected / dang.name)
     shutil.copytree(module / "compiler", inspected / "compiler")
     debug = '''
   pub contractArtifacts(ws: Workspace!): Directory! {

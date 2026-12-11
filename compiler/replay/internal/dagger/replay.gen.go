@@ -25,8 +25,7 @@ type Replay struct { // replay (../../:0:0)
 	// field again.
 	refetchID bool
 
-	id    *ID
-	ready *bool
+	id *ID
 }
 
 func (r *Replay) WithGraphQLQuery(q *querybuilder.Selection) *Replay {
@@ -38,9 +37,6 @@ func (r *Replay) WithGraphQLQuery(q *querybuilder.Selection) *Replay {
 	}
 }
 
-// Archives is the crates.io archive of each crate in crates, a JSON list,
-// under the name Cargo gives it. A command asks once for the whole list:
-// asking per crate would have the engine look each one up on every command.
 func (r *Replay) Archives(crates string) *Directory {
 	q := r.query.Select("archives")
 	q = q.Arg("crates", crates)
@@ -48,11 +44,6 @@ func (r *Replay) Archives(crates string) *Directory {
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-// Detached builds the third-party units that read nothing of the workspace:
-// those of plan, the file plan.py writes them in. The call is keyed by the
-// content of that file, which no edit to the workspace changes, so a
-// command after the first gets these results from the engine's cache
-// without visiting a unit.
 func (r *Replay) Detached(toolchain *Container, archives *Directory, plan *File) *ReplayDetached {
 	assertNotNil("toolchain", toolchain)
 	assertNotNil("archives", archives)
@@ -123,29 +114,11 @@ func (r *Replay) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-// Ready answers once the helper is built: an engine that has built it
-// keeps it, so a caller can pay for the build ahead of the first compile.
-func (r *Replay) Ready(ctx context.Context) (bool, error) {
-	if r.ready != nil {
-		return *r.ready, nil
-	}
-	q := r.query.Select("ready")
-
-	var response bool
-
-	q = q.Bind(&response)
-	return response, q.Execute(ctx)
-}
-
 // ReplayRunTestsOpts contains options for Replay.RunTests
 type ReplayRunTestsOpts struct {
-	// Fail the call if any container fails (used for pass-2 retries).
 	ExpectSuccess bool
 }
 
-// RunTests executes prepared test containers with bounded concurrency and
-// returns a directory containing each target's outcome file (<id>.test) and,
-// when a pass-1 target fails and records per-case failures, <id>.failed.
 func (r *Replay) RunTests(containers []*Container, ids []string, opts ...ReplayRunTestsOpts) *Directory {
 	q := r.query.Select("runTests")
 	for i := len(opts) - 1; i >= 0; i-- {
@@ -162,19 +135,11 @@ func (r *Replay) RunTests(containers []*Container, ids []string, opts ...ReplayR
 
 // ReplayScheduleOpts contains options for Replay.Schedule
 type ReplayScheduleOpts struct {
-	// What Detached returned for the plan's detached units, which the
-	// request then leaves out.
 	Detached *ReplayDetached
-	// Each test target's toolchain with its sources mounted, in request's
-	// order.
+
 	Runners []*Container
 }
 
-// Schedule runs the units of request, each in the container of bases at its
-// index, with its command and generated inputs read from planner, and
-// returns their outputs in the same order. It gives each test target of
-// request its container, in runners at its index, with what the target
-// reads of those outputs.
 func (r *Replay) Schedule(planner *Container, bases []*Container, sources *ReplaySources, request string, opts ...ReplayScheduleOpts) *ReplayBuild {
 	assertNotNil("planner", planner)
 	assertNotNil("sources", sources)
@@ -202,17 +167,11 @@ func (r *Replay) Schedule(planner *Container, bases []*Container, sources *Repla
 
 // ReplaySourcesOpts contains options for Replay.Sources
 type ReplaySourcesOpts struct {
-	// The archives of what build scripts generated.
 	Archives *Directory
 
 	Prebuilt string
 }
 
-// Sources is what units read that neither they nor the workspace made: the
-// unpacked source of each crate in crates, and each build script output
-// directory in prebuilt, archived in archives, both JSON lists, in their
-// order. Each is a step keyed by its archive's content, so every plan that
-// reads it shares it, and no unit asks the plan for it.
 func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySourcesOpts) *ReplaySources {
 	assertNotNil("toolchain", toolchain)
 	q := r.query.Select("sources")
@@ -237,30 +196,11 @@ func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySour
 
 // ReplayWavesOpts contains options for Replay.Waves
 type ReplayWavesOpts struct {
-	// What the build scripts printed in another command's passes over the
-	// same dependencies, by the key of each run.
 	Answers *Directory
-	// The archives of what those scripts generated.
+
 	Archives *Directory
 }
 
-// Waves plans a command with Cargo, running each third-party build script
-// in a step of its own. Cargo plans over stubs and runs no script: a
-// stand-in records how Cargo starts each one, and prints the script's
-// answer once it has run. A pass says which scripts can run next (plan.py);
-// they run here, each keyed by what it reads, with the units their binaries
-// are compiled from, and the next pass gives Cargo what they printed. A
-// change to the lockfile therefore runs the passes again, and only the
-// scripts and units it reaches.
-//
-// The build scripts of the workspace, and those that read it, are left to
-// the passes that see the workspace: the last pass here has Cargo take as
-// built the third-party units they are compiled from.
-//
-// Cargo starts a dependency's build script the same way under a build, a
-// check and Clippy, and a run is known by everything Cargo gave it. A
-// command given what another's passes found has Cargo take those answers
-// in its first pass, and runs only the scripts it starts another way.
 func (r *Replay) Waves(toolchain *Container, planner *Container, command []string, opts ...ReplayWavesOpts) *ReplayWaves {
 	assertNotNil("toolchain", toolchain)
 	assertNotNil("planner", planner)
@@ -285,7 +225,6 @@ func (r *Replay) Waves(toolchain *Container, planner *Container, command []strin
 	}
 }
 
-// ReplayBuild is what Schedule leaves for the rust module.
 type ReplayBuild struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
@@ -293,7 +232,8 @@ type ReplayBuild struct { // replay (../../:0:0)
 	// field again.
 	refetchID bool
 
-	id *ID
+	hasFinals *bool
+	id        *ID
 }
 
 func (r *ReplayBuild) WithGraphQLQuery(q *querybuilder.Selection) *ReplayBuild {
@@ -305,36 +245,22 @@ func (r *ReplayBuild) WithGraphQLQuery(q *querybuilder.Selection) *ReplayBuild {
 	}
 }
 
-// Each scheduled unit's output directory, in the request's order.
-func (r *ReplayBuild) Directories(ctx context.Context) ([]Directory, error) {
-	q := r.query.Select("directories")
+func (r *ReplayBuild) Finals() *Directory {
+	q := r.query.Select("finals")
 
-	q = q.Select("id")
+	return new(Directory).WithGraphQLQuery(q)
+}
 
-	type directories struct {
-		Id ID
+func (r *ReplayBuild) HasFinals(ctx context.Context) (bool, error) {
+	if r.hasFinals != nil {
+		return *r.hasFinals, nil
 	}
+	q := r.query.Select("hasFinals")
 
-	convert := func(fields []directories) []Directory {
-		out := []Directory{}
-
-		for i := range fields {
-			val := *loaded[*Directory](q, fields[i].Id)
-			out = append(out, val)
-		}
-
-		return out
-	}
-	var response []directories
+	var response bool
 
 	q = q.Bind(&response)
-
-	err := q.Execute(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return convert(response), nil
+	return response, q.Execute(ctx)
 }
 
 // A unique identifier for this ReplayBuild.
@@ -392,23 +318,27 @@ func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-// The compiler's rendered diagnostics for each of the workspace's
-// units, as <unit>.log.
 func (r *ReplayBuild) Logs() *Directory {
 	q := r.query.Select("logs")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-// Every unit's status file, by the unit's name: its warning count, or
-// the outside paths it read. The detached units' are included.
 func (r *ReplayBuild) Marks() *Directory {
 	q := r.query.Select("marks")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-// Each test target's container, ready to run, in the request's order.
+func (r *ReplayBuild) RunnerCommands(ctx context.Context) ([]string, error) {
+	q := r.query.Select("runnerCommands")
+
+	var response []string
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
+}
+
 func (r *ReplayBuild) Runners(ctx context.Context) ([]Container, error) {
 	q := r.query.Select("runners")
 
@@ -440,8 +370,6 @@ func (r *ReplayBuild) Runners(ctx context.Context) ([]Container, error) {
 	return convert(response), nil
 }
 
-// ReplayDetached is what Detached leaves: the results of the third-party
-// units that read nothing of the workspace.
 type ReplayDetached struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
@@ -462,7 +390,6 @@ func (r *ReplayDetached) WithGraphQLQuery(q *querybuilder.Selection) *ReplayDeta
 	}
 }
 
-// Each unit's output directory, in the same order.
 func (r *ReplayDetached) Directories(ctx context.Context) ([]Directory, error) {
 	q := r.query.Select("directories")
 
@@ -494,7 +421,6 @@ func (r *ReplayDetached) Directories(ctx context.Context) ([]Directory, error) {
 	return convert(response), nil
 }
 
-// Those files, each keyed by its content, in the same order.
 func (r *ReplayDetached) Files(ctx context.Context) ([]File, error) {
 	q := r.query.Select("files")
 
@@ -581,14 +507,12 @@ func (r *ReplayDetached) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-// Every unit's status file, by the unit's name.
 func (r *ReplayDetached) Marks() *Directory {
 	q := r.query.Select("marks")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-// Each unit's output directory path, in the order of its plan.
 func (r *ReplayDetached) Outputs(ctx context.Context) ([]string, error) {
 	q := r.query.Select("outputs")
 
@@ -598,8 +522,6 @@ func (r *ReplayDetached) Outputs(ctx context.Context) ([]string, error) {
 	return response, q.Execute(ctx)
 }
 
-// A unit read a path of the workspace after all. Nothing else is set:
-// the units are then scheduled with the workspace's own.
 func (r *ReplayDetached) Outside(ctx context.Context) (bool, error) {
 	if r.outside != nil {
 		return *r.outside, nil
@@ -612,7 +534,6 @@ func (r *ReplayDetached) Outside(ctx context.Context) (bool, error) {
 	return response, q.Execute(ctx)
 }
 
-// The path of each file the rest of the plan reads from these units.
 func (r *ReplayDetached) Paths(ctx context.Context) ([]string, error) {
 	q := r.query.Select("paths")
 
@@ -622,7 +543,6 @@ func (r *ReplayDetached) Paths(ctx context.Context) ([]string, error) {
 	return response, q.Execute(ctx)
 }
 
-// ReplaySources is what Sources returns, for Schedule.
 type ReplaySources struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
@@ -642,7 +562,6 @@ func (r *ReplaySources) WithGraphQLQuery(q *querybuilder.Selection) *ReplaySourc
 	}
 }
 
-// Each crate's source directory, in the order they were asked for.
 func (r *ReplaySources) Directories(ctx context.Context) ([]Directory, error) {
 	q := r.query.Select("directories")
 
@@ -729,7 +648,6 @@ func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-// Each prebuilt output directory, in the order they were asked for.
 func (r *ReplaySources) Prebuilt(ctx context.Context) ([]Directory, error) {
 	q := r.query.Select("prebuilt")
 
@@ -761,7 +679,6 @@ func (r *ReplaySources) Prebuilt(ctx context.Context) ([]Directory, error) {
 	return convert(response), nil
 }
 
-// ReplayWaves is what Waves leaves for the rust module.
 type ReplayWaves struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
@@ -781,15 +698,12 @@ func (r *ReplayWaves) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWaves {
 	}
 }
 
-// What each of those scripts printed, by the key of its run.
 func (r *ReplayWaves) Answers() *Directory {
 	q := r.query.Select("answers")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-// The output directory of each build script that ran in a step of its
-// own, archived under the name the plan gives it.
 func (r *ReplayWaves) Archives() *Directory {
 	q := r.query.Select("archives")
 
@@ -851,8 +765,6 @@ func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-// Cargo's last planning pass: the plan itself, or the start of the
-// passes that see the workspace.
 func (r *ReplayWaves) Pass() *Container {
 	q := r.query.Select("pass")
 

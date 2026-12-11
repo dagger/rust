@@ -1,0 +1,354 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+	"sync"
+
+	"dagger.io/dagger/core"
+	"dagger/replay/internal/dagger"
+)
+
+type Replay struct{}
+
+type ReplayBuild struct {
+	Marks          *dagger.Directory
+	Logs           *dagger.Directory
+	Finals         *dagger.Directory
+	HasFinals      bool
+	Runners        []*dagger.Container
+	RunnerCommands []string
+}
+
+type ReplayDetached struct {
+	Outputs     []string
+	Directories []*dagger.Directory
+	Paths       []string
+	Files       []*dagger.File
+	Marks       *dagger.Directory
+	Outside     bool
+}
+
+type ReplayWaves struct {
+	Pass     *dagger.Container
+	Archives *dagger.Directory
+	Answers  *dagger.Directory
+}
+
+type ReplaySources struct {
+	Directories []*dagger.Directory
+	Prebuilt    []*dagger.Directory
+}
+
+type artifact struct {
+	Output string `json:"output"`
+	Path   string `json:"path"`
+	Name   string `json:"name"`
+}
+
+type finalFile struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+type unit struct {
+	Name            string      `json:"name"`
+	Package         string      `json:"package"`
+	Kind            string      `json:"kind"`
+	Script          string      `json:"script"`
+	Command         string      `json:"command"`
+	CommandHash     string      `json:"commandHash"`
+	OptLevel        string      `json:"optLevel"`
+	LTO             bool        `json:"lto"`
+	Dir             string      `json:"dir"`
+	Out             string      `json:"out"`
+	Deps            []string    `json:"deps"`
+	Inputs          []artifact  `json:"inputs"`
+	Helpers         []artifact  `json:"helpers"`
+	View            string      `json:"view"`
+	Sources         []string    `json:"sources"`
+	Prebuilt        []string    `json:"prebuilt"`
+	Runner          string      `json:"runner"`
+	Executable      string      `json:"executable"`
+	Runtime         []artifact  `json:"runtime"`
+	RuntimeView     string      `json:"runtimeView"`
+	RuntimePrebuilt []string    `json:"runtimePrebuilt"`
+	RuntimeTmp      string      `json:"runtimeTmp"`
+	Finals          []finalFile `json:"finals"`
+	External        bool        `json:"external"`
+}
+
+func (u unit) name() string {
+	return strings.TrimSuffix(strings.TrimSuffix(path.Base(u.Script), ".json"), ".sh")
+}
+
+type crate struct {
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Checksum string `json:"checksum"`
+	Path     string `json:"path"`
+}
+
+type prebuiltOutput struct {
+	Path    string `json:"path"`
+	Archive string `json:"archive"`
+}
+
+type planBase struct {
+	Units    []unit           `json:"units"`
+	Crates   []crate          `json:"crates"`
+	Prebuilt []prebuiltOutput `json:"prebuilt"`
+}
+
+type planFile struct {
+	Supported bool `json:"supported"`
+	planBase
+}
+
+type script struct {
+	Name     string   `json:"name"`
+	Key      string   `json:"key"`
+	Command  string   `json:"command"`
+	Out      string   `json:"out"`
+	Dir      string   `json:"dir"`
+	Program  artifact `json:"program"`
+	Sources  []string `json:"sources"`
+	Prebuilt []string `json:"prebuilt"`
+	View     string   `json:"view"`
+}
+
+type given struct {
+	Out      string `json:"out"`
+	Name     string `json:"name"`
+	Recorded string `json:"recorded"`
+}
+
+type wavePlan struct {
+	Supported bool `json:"supported"`
+	planBase
+	Scripts []script `json:"scripts"`
+	Serve   []given  `json:"serve"`
+}
+
+type detachedPlan struct {
+	planBase
+	Reads []artifact `json:"reads"`
+}
+
+type scheduledJob struct {
+	Script string `json:"script"`
+	Listed bool   `json:"listed"`
+}
+
+type scheduleRequest struct {
+	Jobs        []scheduledJob `json:"jobs"`
+	Tests       []string       `json:"tests"`
+	Tolerate    bool           `json:"tolerate"`
+	Incremental bool           `json:"incremental"`
+	Toolchain   string         `json:"toolchain"`
+}
+
+var (
+	bare = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: true}
+	// TransparentHugePages reduces page-fault overhead for rustc/LLVM heaps on THP hosts.
+	pkgExec  = dagger.ContainerWithExecOpts{DisableDaggerInDagger: true, NoInit: true, TransparentHugePages: true}
+	roDir    = dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true}
+	roFile   = core.ContainerWithMountedFileOpts{ReadOnly: true}
+	byDigest = core.FileSyncOpts{KeyByContent: true}
+)
+
+const (
+	readsDir = "/reads"
+	// rustc isolates sessions in private s-*-working/ dirs with FLOCK WRITE and holds
+	// FLOCK READ on finalized sessions while GC'ing stale dirs, so SHARED is race-free.
+	stateDir = "/inc/state"
+)
+
+func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
+	var list []crate
+	if err := json.Unmarshal([]byte(crates), &list); err != nil {
+		return nil, fmt.Errorf("crates: %w", err)
+	}
+	dir := dag.Directory()
+	for _, c := range list {
+		dir = dir.WithFile(c.Name+"-"+c.Version+".crate", archive(c))
+	}
+	return dir, nil
+}
+
+func (m *Replay) Sources(
+	ctx context.Context,
+	toolchain *dagger.Container,
+	crates string,
+	// +optional
+	archives *dagger.Directory,
+	// +optional
+	prebuilt string,
+) (*ReplaySources, error) {
+	var list []crate
+	if err := json.Unmarshal([]byte(crates), &list); err != nil {
+		return nil, fmt.Errorf("crates: %w", err)
+	}
+	var built []prebuiltOutput
+	if prebuilt != "" {
+		if err := json.Unmarshal([]byte(prebuilt), &built); err != nil {
+			return nil, fmt.Errorf("prebuilt: %w", err)
+		}
+	}
+	outs, err := unpackOutputs(ctx, toolchain, archives, built)
+	if err != nil {
+		return nil, err
+	}
+	return &ReplaySources{Directories: unpackCrates(toolchain, list), Prebuilt: outs}, nil
+}
+
+func readPlan(ctx context.Context, planner *dagger.Container) (*planFile, error) {
+	body, err := planner.File("/rec/actions/plan.json").Contents(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("plan.json: %w", err)
+	}
+	var p planFile
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		return nil, fmt.Errorf("plan.json: %w", err)
+	}
+	return &p, nil
+}
+
+func archive(c crate) *dagger.File {
+	file := c.Name + "-" + c.Version + ".crate"
+	return dag.HTTP("https://static.crates.io/crates/"+c.Name+"/"+file, dagger.HTTPOpts{Checksum: "sha256:" + c.Checksum})
+}
+
+func unpackTar(toolchain *dagger.Container, file *dagger.File, pathInCtr, tarFlag, outSubdir string) *dagger.Directory {
+	return toolchain.WithMountedFile(pathInCtr, file).
+		WithExec([]string{"sh", "-c", "mkdir /unpacked && tar " + tarFlag + " " + pathInCtr + " -C /unpacked"}, bare).
+		Directory("/unpacked" + outSubdir)
+}
+
+func unpackCrates(toolchain *dagger.Container, crates []crate) []*dagger.Directory {
+	dirs := make([]*dagger.Directory, len(crates))
+	for i, c := range crates {
+		dirs[i] = unpackTar(toolchain, archive(c), "/tmp/crate.tar.gz", "-xzf", "/"+c.Name+"-"+c.Version)
+	}
+	return dirs
+}
+
+func unpackOutput(toolchain *dagger.Container, file *dagger.File, at string) *dagger.Directory {
+	return unpackTar(toolchain, file, "/tmp/prebuilt.tar", "-xf", at)
+}
+
+func unpackOutputs(ctx context.Context, toolchain *dagger.Container, archives *dagger.Directory, built []prebuiltOutput) ([]*dagger.Directory, error) {
+	outs, errs := make([]*dagger.Directory, len(built)), make([]error, len(built))
+	var wg sync.WaitGroup
+	for i, p := range built {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			file, err := archives.File(p.Archive).Sync(ctx, byDigest)
+			if err != nil {
+				errs[i] = fmt.Errorf("%s: %w", p.Path, err)
+				return
+			}
+			outs[i] = unpackOutput(toolchain, file, p.Path)
+		}()
+	}
+	wg.Wait()
+	return outs, errors.Join(errs...)
+}
+
+func unpackAll(ctx context.Context, toolchain *dagger.Container, archives *dagger.Directory, crates []crate, prebuilt []prebuiltOutput, into map[string]*dagger.Directory) error {
+	var needCrates []crate
+	for _, c := range crates {
+		if into[c.Path] == nil {
+			needCrates = append(needCrates, c)
+		}
+	}
+	for i, dir := range unpackCrates(toolchain, needCrates) {
+		into[needCrates[i].Path] = dir
+	}
+	var needPrebuilt []prebuiltOutput
+	for _, p := range prebuilt {
+		if into[p.Path] == nil {
+			needPrebuilt = append(needPrebuilt, p)
+		}
+	}
+	outs, err := unpackOutputs(ctx, toolchain, archives, needPrebuilt)
+	if err != nil {
+		return err
+	}
+	for i, p := range needPrebuilt {
+		into[p.Path] = outs[i]
+	}
+	return nil
+}
+
+func mapSources(crates []crate, prebuilt []prebuiltOutput, sources *ReplaySources) (map[string]*dagger.Directory, error) {
+	if len(crates) != len(sources.Directories) {
+		return nil, fmt.Errorf("%d crates for %d sources", len(crates), len(sources.Directories))
+	}
+	if len(prebuilt) != len(sources.Prebuilt) {
+		return nil, fmt.Errorf("%d prebuilt outputs for %d sources", len(prebuilt), len(sources.Prebuilt))
+	}
+	unpacked := make(map[string]*dagger.Directory, len(crates)+len(prebuilt))
+	for i, c := range crates {
+		unpacked[c.Path] = sources.Directories[i]
+	}
+	for i, p := range prebuilt {
+		unpacked[p.Path] = sources.Prebuilt[i]
+	}
+	return unpacked, nil
+}
+
+func mountPlanInputs(ctr *dagger.Container, sources, prebuilt []string, unpacked map[string]*dagger.Directory, view *dagger.File) (*dagger.Container, error) {
+	if view != nil {
+		ctr = ctr.WithMountedFile("/view/inputs.tar", view, roFile)
+	}
+	for _, list := range [][]string{sources, prebuilt} {
+		for _, at := range list {
+			dir := unpacked[at]
+			if dir == nil {
+				return nil, fmt.Errorf("no archive for %s", at)
+			}
+			ctr = ctr.WithMountedDirectory(at, dir, roDir)
+		}
+	}
+	return ctr, nil
+}
+
+func reads(u unit) []artifact { return append(append([]artifact{}, u.Inputs...), u.Helpers...) }
+
+func isOptimizedBuild(u unit) bool {
+	return u.OptLevel == "2" || u.OptLevel == "3" || u.OptLevel == "s" || u.OptLevel == "z"
+}
+
+func unitIncrementalKey(u unit, toolchain string) string {
+	if u.External || u.Kind == "doctest" || strings.HasPrefix(u.Name, "build_script_") ||
+		u.CommandHash == "" || u.LTO || u.OptLevel == "3" || u.OptLevel == "s" || u.OptLevel == "z" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(toolchain + "\x00" + u.CommandHash))
+	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:16])
+}
+
+func execFailure(err error) error {
+	var execErr *dagger.ExecError
+	if !errors.As(err, &execErr) {
+		return err
+	}
+	var out []string
+	for _, o := range []string{execErr.Stdout, execErr.Stderr} {
+		if o = strings.TrimSpace(o); o != "" {
+			out = append(out, o)
+		}
+	}
+	if len(out) == 0 {
+		return err
+	}
+	return fmt.Errorf("%s: %s", strings.Join(out, "\n"), err.Error())
+}
