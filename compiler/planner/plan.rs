@@ -397,8 +397,33 @@ pub fn check_config(env_cfg: &PlanEnv) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn contains_launcher_env(bytes: &[u8]) -> bool {
+    if crate::record::contains(bytes, b"CLIPPY_ARGS") {
+        return true;
+    }
+    const RUST_SUFFIXES: &[&[u8]] = &[
+        b"C_WORKSPACE_WRAPPER",
+        b"UP_TOOLCHAIN_SOURCE",
+        b"_RECURSION_COUNT",
+    ];
+    let mut pos = 0;
+    while let Some(offset) = bytes[pos..].iter().position(|&b| b == b'R') {
+        let start = pos + offset;
+        if let Some(after_rust) = bytes[start..].strip_prefix(b"RUST") {
+            if RUST_SUFFIXES.iter().any(|s| after_rust.starts_with(s)) {
+                return true;
+            }
+            pos = start + 4;
+        } else {
+            pos = start + 1;
+        }
+    }
+    false
+}
+
 pub fn find_launcher_readers(env_cfg: &PlanEnv) -> Result<(), String> {
     let mut found = Vec::new();
+    let mut buf = Vec::new();
     for base in [
         env_cfg.cargo_home.join("registry/src"),
         env_cfg.cargo_home.join("git/checkouts"),
@@ -419,11 +444,9 @@ pub fn find_launcher_readers(env_cfg: &PlanEnv) -> Result<(), String> {
                 if ft.is_dir() {
                     stack.push(p);
                 } else if ft.is_file() && p.extension().and_then(|e| e.to_str()) == Some("rs") {
-                    if let Ok(bytes) = fs::read(&p) {
-                        if LAUNCHER
-                            .iter()
-                            .any(|needle| crate::record::contains(&bytes, needle.as_bytes()))
-                        {
+                    if let Ok(mut f) = File::open(&p) {
+                        buf.clear();
+                        if f.read_to_end(&mut buf).is_ok() && contains_launcher_env(&buf) {
                             found.push(p.to_string_lossy().into_owned());
                         }
                     }

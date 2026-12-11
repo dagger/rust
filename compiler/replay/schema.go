@@ -147,6 +147,7 @@ type waveWorkspace struct {
 	ActiveProfile string   `json:"activeProfile"`
 	Incremental   bool     `json:"incremental"`
 	Toolchain     string   `json:"toolchain"`
+	RustDirs      []string `json:"rustDirs"`
 }
 
 type detachedPlan struct {
@@ -188,11 +189,14 @@ func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
 	if err := json.Unmarshal([]byte(crates), &list); err != nil {
 		return nil, fmt.Errorf("crates: %w", err)
 	}
-	dir := dag.Directory()
-	for _, c := range list {
-		dir = dir.WithFile(c.Name+"-"+c.Version+".crate", archive(c))
+	if len(list) == 0 {
+		return dag.Directory(), nil
 	}
-	return dir, nil
+	files := make([]*dagger.File, len(list))
+	for i, c := range list {
+		files[i] = archive(c)
+	}
+	return dag.Directory().WithFiles(".", files), nil
 }
 
 func (m *Replay) Sources(

@@ -390,3 +390,40 @@ include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 		})
 	}
 }
+
+func TestPackageIncludePatterns(t *testing.T) {
+	files := []string{
+		"Cargo.toml",
+		"Cargo.lock",
+		"src/**/*",
+		"tests/**",
+		"benches/**",
+		"examples/**",
+		"registry/**/*",
+		"assets/**",
+		"**/settings.toml",
+		"**/build.rs",
+		"crates/**/*",
+		"gen/**/*",
+		"README.md",
+		"README",
+		"LICENSE-MIT",
+		"CHANGELOG.md",
+		"docs/guide.md",
+		"templates/*.html",
+	}
+	members := []string{"crates/vfox", "crates/aqua"}
+	rustDirs := []string{".", "src", "src/cli", "gen/rust", "crates/vfox/src"}
+
+	got := packageIncludePatterns("", files, members, rustDirs)
+	want := []string{"registry/**", "assets/**", "settings.toml", "settings.toml/**"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("packageIncludePatterns(root) = %#v, want %#v", got, want)
+	}
+
+	subGot := packageIncludePatterns("crates/app", []string{"Cargo.toml", "data/**", "**/schema.json", "src/**"}, []string{"crates/app", "crates/app/sub"}, []string{"crates/app/src"})
+	subWant := []string{"crates/app/data/**", "crates/app/schema.json", "crates/app/schema.json/**"}
+	if !slices.Equal(subGot, subWant) {
+		t.Fatalf("packageIncludePatterns(sub) = %#v, want %#v", subGot, subWant)
+	}
+}

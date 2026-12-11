@@ -1624,3 +1624,42 @@ fn test_record_filter_env_preserves_and_normalizes_rustdoc_for_scripts() {
     let rustc_env = record::filter_env(vars, "rustc", &[]);
     assert!(!rustc_env.contains_key("RUSTDOC"));
 }
+
+#[test]
+fn test_record_contains_edge_cases() {
+    assert!(record::contains(b"", b""));
+    assert!(record::contains(b"abc", b""));
+    assert!(!record::contains(b"", b"a"));
+    assert!(!record::contains(b"ab", b"abc"));
+    assert!(record::contains(b"a", b"a"));
+    assert!(!record::contains(b"a", b"b"));
+    assert!(record::contains(b"abcdef", b"abc"));
+    assert!(record::contains(b"abcdef", b"def"));
+    assert!(record::contains(b"abcdef", b"cde"));
+    assert!(record::contains(b"abcdef", b"abcdef"));
+    assert!(!record::contains(b"abcdef", b"abcdeg"));
+    assert!(record::contains(b"aaab", b"aab"));
+    assert!(record::contains(b"ababac", b"abac"));
+    assert!(!record::contains(b"aaaac", b"aaab"));
+}
+
+#[test]
+fn test_contains_launcher_env() {
+    for needle in [
+        b"CLIPPY_ARGS".as_slice(),
+        b"RUSTC_WORKSPACE_WRAPPER".as_slice(),
+        b"RUSTUP_TOOLCHAIN_SOURCE".as_slice(),
+        b"RUST_RECURSION_COUNT".as_slice(),
+    ] {
+        assert!(plan::contains_launcher_env(needle));
+        let mut padded = b"prefix ".to_vec();
+        padded.extend_from_slice(needle);
+        padded.extend_from_slice(b" suffix");
+        assert!(plan::contains_launcher_env(&padded));
+    }
+    assert!(plan::contains_launcher_env(b"RUSTRUST_RECURSION_COUNT"));
+    assert!(plan::contains_launcher_env(b"RRUSTC_WORKSPACE_WRAPPER"));
+    assert!(!plan::contains_launcher_env(b""));
+    assert!(!plan::contains_launcher_env(b"RUSTC RUSTUP RUST_BACKTRACE CLIPPY_ARG"));
+    assert!(!plan::contains_launcher_env(b"RUSTC_WORKSPACE_WRAPPE"));
+}
