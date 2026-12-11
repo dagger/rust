@@ -1,11 +1,13 @@
-//! Carry the build-script units Cargo built itself from one command's planning to another's.
+//! Carry genuinely compiled build-script units across planning commands.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use crate::json::{self, Value};
+use crate::package_files::norm_path;
 use crate::plan::{CommandRecord, DEFAULT_BOOTSTRAP, DEFAULT_SOURCE, DEFAULT_TARGET};
 use crate::plan_inputs::rerun_directives;
 use crate::toml;
@@ -18,8 +20,7 @@ pub fn unit(out: &str, target: &Path) -> Option<PathBuf> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return None;
     }
-    let rel = path.parent()?.strip_prefix(target).ok()?;
-    Some(rel.to_path_buf())
+    Some(path.parent()?.strip_prefix(target).ok()?.to_path_buf())
 }
 
 fn registry_needs_workspace(
@@ -28,18 +29,15 @@ fn registry_needs_workspace(
     runs: &[&Value],
 ) -> bool {
     for manifest in manifests.values() {
-        if manifest.starts_with(source) {
-            if let Ok(text) = fs::read_to_string(manifest) {
-                if let Ok(parsed) = toml::parse(&text) {
-                    if parsed
-                        .get("package")
-                        .and_then(|p| p.get("links"))
-                        .is_some()
-                    {
-                        return true;
-                    }
-                }
-            }
+        if !manifest.starts_with(source) {
+            continue;
+        }
+        let has_links = fs::read_to_string(manifest)
+            .ok()
+            .and_then(|text| toml::parse(&text).ok())
+            .is_some_and(|parsed| parsed.get("package").and_then(|p| p.get("links")).is_some());
+        if has_links {
+            return true;
         }
     }
     for message in runs {
@@ -49,15 +47,16 @@ fn registry_needs_workspace(
         let Some(manifest) = manifests.get(pid) else {
             continue;
         };
-        if !manifest.starts_with(source) {
-            let pkg_dir = manifest.parent().unwrap_or_else(|| Path::new("/"));
-            for (key, value) in rerun_directives(message) {
-                if key == "rerun-if-changed" {
-                    let resolved = fs::canonicalize(pkg_dir.join(&value))
-                        .unwrap_or_else(|_| crate::package_files::norm_path(&pkg_dir.join(&value)));
-                    if resolved.starts_with(source) {
-                        return true;
-                    }
+        if manifest.starts_with(source) {
+            continue;
+        }
+        let pkg_dir = manifest.parent().unwrap_or_else(|| Path::new("/"));
+        for (key, value) in rerun_directives(message) {
+            if key == "rerun-if-changed" {
+                let candidate = pkg_dir.join(&value);
+                let resolved = fs::canonicalize(&candidate).unwrap_or_else(|_| norm_path(&candidate));
+                if resolved.starts_with(source) {
+                    return true;
                 }
             }
         }
@@ -77,57 +76,9 @@ pub fn genuine(records: &Path, target: &Path, source: &Path) -> BTreeMap<String,
         .filter(|l| !l.trim().is_empty())
         .filter_map(|l| json::parse(l).ok())
         .collect();
-    let scripts: Vec<&Value> = messages
-        .iter()
-        .filter(|m| {
-            m.get("reason").and_then(Value::as_str) == Some("compiler-artifact")
-                && m.get("target")
-                    .and_then(|t| t.get("kind"))
-                    .and_then(Value::as_array)
-                    .is_some_and(|a| a.iter().any(|k| k.as_str() == Some("custom-build")))
-        })
-        .collect();
 
-    let mut commands: BTreeMap<PathBuf, CommandRecord> = BTreeMap::new();
-    let mut real: BTreeSet<String> = BTreeSet::new();
-    if let Ok(rd) = fs::read_dir(records) {
-        for entry in rd.flatten() {
-            let p = entry.path();
-            if p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with(".json.real"))
-            {
-                let spec_path = PathBuf::from(p.to_string_lossy().trim_end_matches(".real"));
-                if let Ok(cmd) = CommandRecord::read(&spec_path) {
-                    real.insert(cmd.out().to_string());
-                    commands.insert(spec_path, cmd);
-                }
-            }
-        }
-    }
-
-    let mut manifests: BTreeMap<String, PathBuf> = BTreeMap::new();
-    for m in &scripts {
-        let has_real = m
-            .get("filenames")
-            .and_then(Value::as_array)
-            .is_some_and(|arr| {
-                arr.iter().any(|f| {
-                    f.as_str()
-                        .and_then(|s| Path::new(s).parent())
-                        .is_some_and(|p| real.contains(&p.to_string_lossy().into_owned()))
-                })
-            });
-        if has_real {
-            if let (Some(pid), Some(mp)) = (
-                m.get("package_id").and_then(Value::as_str),
-                m.get("manifest_path").and_then(Value::as_str),
-            ) {
-                manifests.insert(pid.to_string(), PathBuf::from(mp));
-            }
-        }
-    }
-
+    let (commands, real) = load_real_commands(records);
+    let manifests = real_script_manifests(&messages, &real);
     let runs: Vec<&Value> = messages
         .iter()
         .filter(|m| {
@@ -167,6 +118,63 @@ pub fn genuine(records: &Path, target: &Path, source: &Path) -> BTreeMap<String,
             unit(out, target).is_some_and(|key| target.join(key).join("fingerprint").is_dir())
         })
         .collect()
+}
+
+fn load_real_commands(records: &Path) -> (BTreeMap<PathBuf, CommandRecord>, BTreeSet<String>) {
+    let mut commands = BTreeMap::new();
+    let mut real = BTreeSet::new();
+    let Ok(rd) = fs::read_dir(records) else {
+        return (commands, real);
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".json.real"))
+        {
+            continue;
+        }
+        let spec_path = PathBuf::from(p.to_string_lossy().trim_end_matches(".real"));
+        if let Ok(cmd) = CommandRecord::read(&spec_path) {
+            real.insert(cmd.out().to_string());
+            commands.insert(spec_path, cmd);
+        }
+    }
+    (commands, real)
+}
+
+fn real_script_manifests(messages: &[Value], real: &BTreeSet<String>) -> BTreeMap<String, PathBuf> {
+    let mut manifests = BTreeMap::new();
+    for m in messages {
+        let is_custom = m.get("reason").and_then(Value::as_str) == Some("compiler-artifact")
+            && m.get("target")
+                .and_then(|t| t.get("kind"))
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|k| k.as_str() == Some("custom-build")));
+        if !is_custom {
+            continue;
+        }
+        let has_real = m
+            .get("filenames")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.iter().any(|f| {
+                    f.as_str()
+                        .and_then(|s| Path::new(s).parent())
+                        .is_some_and(|p| real.contains(p.to_string_lossy().as_ref()))
+                })
+            });
+        if has_real {
+            if let (Some(pid), Some(mp)) = (
+                m.get("package_id").and_then(Value::as_str),
+                m.get("manifest_path").and_then(Value::as_str),
+            ) {
+                manifests.insert(pid.to_string(), PathBuf::from(mp));
+            }
+        }
+    }
+    manifests
 }
 
 pub fn index(records: &Path, cache: &Path, target: &Path, source: &Path) -> Result<(), String> {
@@ -219,8 +227,7 @@ pub fn restore(
                     .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
             }
             let st = Command::new("cp")
-                .arg("-a")
-                .arg("--reflink=auto")
+                .args(["-a", "--reflink=auto"])
                 .arg(previous.join(&key))
                 .arg(&dest)
                 .status()
@@ -247,7 +254,7 @@ pub fn restore(
     Ok(())
 }
 
-pub fn run_cli(args: &[std::ffi::OsString]) -> Result<(), String> {
+pub fn run_cli(args: &[OsString]) -> Result<(), String> {
     let mode = args.first().and_then(|a| a.to_str()).unwrap_or("");
     let records = args.get(1).map(PathBuf::from).ok_or("missing records path")?;
     let cache = args.get(2).map(PathBuf::from).ok_or("missing cache path")?;
