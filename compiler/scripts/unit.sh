@@ -1,7 +1,14 @@
 # Replay one recorded compiler command against the mounted sources.
-#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <dependency-outputs...>
+#   unit.sh <script> <out> <tolerate-outside> <listed> <package-dir> <state> <dependency-outputs...>
 # The diagnostics and the status file belong to the cached result, so
 # warning policy can be applied without recompiling.
+#
+# With a state directory other than "-", the compiler keeps its incremental
+# state there, as Cargo has it do for the workspace's own crates. The state
+# may hold an earlier compile's: the compiler checks all of it and reuses
+# what still holds, so the crate is the one a compile without it makes,
+# though not byte for byte: where a query comes out as it did, the compiler
+# writes what it wrote then.
 #
 # A crate may read files outside its own package (include!, #[path], a
 # symlink). Only its package is mounted, and no stub stands in for anything
@@ -19,8 +26,8 @@
 # from another, so a unit that fails then names its own package, and is
 # built again with the whole directory.
 
-script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"
-shift 5
+script="$1"; out="$2"; tolerate="$3"; listed="$4"; own="$5"; state="$6"
+shift 6
 id=${script##*/}
 status="/res/${id%.sh}.status"
 mkdir -p /res "$out"
@@ -56,8 +63,23 @@ render() {
     esac
   done
 }
-bash "$script" 2> /tmp/unit.err
+incremental=()
+[ "$state" = - ] || incremental=(-C "incremental=$state")
+bash "$script" "${incremental[@]}" 2> /tmp/unit.err
 code=$?
+# With incremental state the compiler names a library's objects with a
+# token of its own session, the only part of the library that differs from
+# one compile of the same sources to the next. The names are in the
+# archive's name table and in the link metadata, each a length-prefixed
+# string: the token is rewritten as zeros of its own length, so that every
+# offset and length holds, and the library is the same whatever state the
+# compile started from, and the units that read it stay cached.
+if [ $code = 0 ] && [ "$state" != - ]; then
+  for lib in "$out"/*.rlib; do
+    [ -f "$lib" ] || continue
+    perl -0777 -pi -e 's/\.([a-z0-9]+)\.rcgu\.o/".".("0" x length($1)).".rcgu.o"/ge' "$lib"
+  done
+fi
 if [ $code != 0 ] && [ "$tolerate" = 1 ]; then
   # Files the compiler could not read or find: paths inside the workspace
   # that this unit was not given. The module knows whose they are. If the

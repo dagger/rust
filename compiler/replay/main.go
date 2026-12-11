@@ -164,6 +164,10 @@ type wavePlan struct {
 
 type job struct {
 	Unit unit `json:"unit"`
+	// Incremental says the unit keeps incremental state, and Changed that
+	// its sources differ from the seed tree's (Schedule's seeds).
+	Incremental bool `json:"incremental"`
+	Changed     bool `json:"changed"`
 	// Listed says the unit's package is mounted as its manifest lists its
 	// files: a failure may be for a file the list leaves out (unit.sh).
 	Listed bool `json:"listed"`
@@ -232,6 +236,20 @@ type result struct {
 	files map[string]*dagger.File
 	// later guards files once the unit is done, for the walks after its own.
 	later sync.Mutex
+	// state is what the unit's compiler kept for a later compile, if it
+	// keeps incremental state.
+	state *dagger.Directory
+	// differs says the unit's compile is not its compile at the seed tree:
+	// its sources differ there, or a unit it reads does. atSeed is that
+	// compile, made once when a unit that differs asks for it.
+	differs bool
+	seeding sync.Once
+	atSeed  *result
+	// inputs are the results of the units it read, by output directory,
+	// and view its generated inputs: what its compile at the seed tree reads
+	// in their place where they differ there.
+	inputs map[string]*result
+	view   *dagger.File
 }
 
 // file is a file of a finished unit's output, keyed by its content. The
@@ -707,6 +725,11 @@ func (m *Replay) Schedule(
 	// order.
 	// +optional
 	runners []*dagger.Container,
+	// Each unit's toolchain with its sources as they are at the seed tree:
+	// the commit a changed crate's incremental state starts from. In
+	// request's order; none without one.
+	// +optional
+	seeds []*dagger.Container,
 	// The units, the test targets and what they read, as JSON.
 	request string,
 ) (*ReplayBuild, error) {
@@ -753,13 +776,21 @@ func (m *Replay) Schedule(
 		}
 	}
 	w := &walk{
-		units:    units,
-		base:     func(i int) *dagger.Container { return bases[i] },
-		views:    func(dir string) *dagger.Directory { return planner.Directory(dir) },
-		unpacked: unpacked,
-		tolerate: req.Tolerate,
-		listed:   func(i int) bool { return req.Jobs[i].Listed },
-		built:    built,
+		units:       units,
+		base:        func(i int) *dagger.Container { return bases[i] },
+		views:       func(dir string) *dagger.Directory { return planner.Directory(dir) },
+		unpacked:    unpacked,
+		tolerate:    req.Tolerate,
+		listed:      func(i int) bool { return req.Jobs[i].Listed },
+		built:       built,
+		incremental: func(i int) bool { return req.Jobs[i].Incremental },
+	}
+	if len(seeds) > 0 {
+		if len(seeds) != len(units) {
+			return nil, fmt.Errorf("%d units for %d seed containers", len(units), len(seeds))
+		}
+		w.seed = func(i int) *dagger.Container { return seeds[i] }
+		w.changed = func(i int) bool { return req.Jobs[i].Changed }
 	}
 	for _, t := range req.Tests {
 		w.reads = append(w.reads, t.Reads...)
@@ -813,6 +844,23 @@ type walk struct {
 	built map[string]*result
 	// reads are files to publish besides those the walk's own units read.
 	reads []artifact
+	// incremental says the unit at an index keeps incremental state, as
+	// Cargo has the workspace's own crates do. Nil for none.
+	incremental func(i int) bool
+	// seed is the container of the unit at an index with its sources as they
+	// are at the seed tree, and changed says they differ there. Nil without
+	// a seed tree.
+	seed    func(i int) *dagger.Container
+	changed func(i int) bool
+
+	// What start sets up for its units: who starts with a slot, the slots,
+	// each unit's priority, the files each publishes, and each unit's index
+	// by its output directory.
+	first   map[string]bool
+	slots   *gate
+	heights map[string]int64
+	publish map[string]map[string]bool
+	index   map[string]int
 }
 
 // run builds every unit and returns their results by output directory, or
@@ -895,15 +943,19 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 	}
 	heights := heightsOf(w.units, consumers)
 	limit := concurrency()
-	first := firstSlots(w.units, results, heights, limit)
-	slots := newGate(limit - len(first))
+	w.first = firstSlots(w.units, results, heights, limit)
+	w.slots = newGate(limit - len(w.first))
+	w.heights, w.publish = heights, publish
+	w.index = map[string]int{}
+	for i, u := range w.units {
+		w.index[u.Out] = i
+	}
 
 	for i, u := range w.units {
 		go func() {
 			r := results[u.Out]
 			defer close(r.done)
 			id := u.name()
-			dest := "/rec/" + id + ".sh"
 
 			// The generated inputs depend only on the plan: they are read
 			// while the unit's dependencies build.
@@ -918,7 +970,8 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 				}()
 			}
 
-			skipped := false
+			skipped, differs := false, w.seed != nil && w.changed(i)
+			deps := map[string]*result{}
 			for _, d := range u.Deps {
 				dr, ok := resultOf(d)
 				if !ok {
@@ -933,121 +986,205 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 					return
 				}
 				skipped = skipped || dr.outside
+				differs = differs || dr.differs
+				deps[d] = dr
 			}
 			prep.Wait()
 			if viewErr != nil {
 				r.err = fmt.Errorf("%s: %w", id, viewErr)
 				return
 			}
+			r.differs = differs && !skipped
+			r.inputs, r.view = deps, view
 
-			// The command is written in the step's own query: a file read
-			// from the plan would cost a request of its own for its ID.
-			ctr := w.base(i).WithNewFile(dest, u.Command)
-			if view != nil {
-				ctr = ctr.WithMountedFile("/view/inputs.tar", view)
-			}
-			for _, src := range append(append([]string{}, u.Sources...), u.Prebuilt...) {
-				dir := w.unpacked[src]
-				if dir == nil {
-					r.err = fmt.Errorf("%s: no archive for %s", id, src)
-					return
-				}
-				ctr = ctr.WithMountedDirectory(src, dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true})
-			}
-			// The files a unit reads of other units are mounted together,
-			// read-only, in one directory: one mount and one request, however
-			// many crates it depends on. Cargo's command names each file at
-			// its own path, where unit.sh puts a link. A marker, and a file
-			// whose name another already has there, are mounted in place.
-			mounted := map[string]bool{}
-			named := map[string]bool{}
-			var together []*dagger.File
-			var links []string
-			for _, a := range reads(u) {
-				dr, _ := resultOf(a.Output)
-				at, name := a.Path, a.Name
-				if dr.outside {
-					at, name = a.Output+"/.outside", ".outside"
-				}
-				if mounted[at] {
-					continue
-				}
-				mounted[at] = true
-				f, err := dr.file(ctx, name)
-				if err != nil {
-					r.err = fmt.Errorf("%s: %w", id, err)
-					return
-				}
-				if dr.outside || named[name] {
-					ctr = ctr.WithMountedFile(at, f, core.ContainerWithMountedFileOpts{ReadOnly: true})
-					continue
-				}
-				named[name] = true
-				together = append(together, f)
-				links = append(links, at+"\t"+name+"\n")
-			}
-			if len(together) > 0 {
-				ctr = ctr.WithMountedFiles(readsDir, together).WithNewFile(dest+".reads", strings.Join(links, ""))
-			}
-			tolerate, listed := "0", "0"
-			if w.tolerate {
-				tolerate = "1"
-			}
-			if w.listed != nil && w.listed(i) {
-				listed = "1"
-			}
-			ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir}, u.Deps...), bare)
-
-			if !first[u.Out] {
-				slots.acquire(heights[u.Out])
-			}
-			defer slots.release()
-
-			r.status = ran.File("/res/" + id + ".status")
-			// The request that runs the exec reads its status.
-			contents, err := r.status.Contents(ctx)
-			if err != nil {
-				r.err = execFailure(err)
-				return
-			}
-			r.dir = ran.Directory(u.Out)
-			r.log = ran.File("/res/log")
-			r.outside = skipped || strings.Contains(contents, "\t")
-			names := []string{}
-			if r.outside {
-				if len(publish[u.Out]) > 0 {
-					names = []string{".outside"}
-				}
-			} else {
-				for name := range publish[u.Out] {
-					names = append(names, name)
+			// A crate that keeps incremental state and differs from its
+			// compile at the seed tree starts from that compile's state:
+			// the compile an earlier build of that tree ran, so it is
+			// cached. Any other compile is the one at the seed tree.
+			var seed *dagger.Directory
+			if r.differs && w.incremental != nil && w.incremental(i) {
+				if at := w.seeded(ctx, i, r); at != nil {
+					seed = at.state
 				}
 			}
-			// Each file other units read is keyed by its content, once,
-			// here: a unit whose output came out unchanged leaves the units
-			// that read it cached.
-			files := make([]*dagger.File, len(names))
-			errs := make([]error, len(names))
-			var sync_ sync.WaitGroup
-			for k, name := range names {
-				sync_.Add(1)
-				go func() {
-					defer sync_.Done()
-					files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
-				}()
-			}
-			sync_.Wait()
-			if err := errors.Join(errs...); err != nil {
-				r.err = fmt.Errorf("%s: %w", id, err)
-				return
-			}
-			r.files = map[string]*dagger.File{}
-			for k, name := range names {
-				r.files[name] = files[k]
-			}
+			w.execute(ctx, i, w.base(i), deps, view, skipped, seed, true, r)
 		}()
 	}
 	return results, nil
+}
+
+// stateDir is where a unit that keeps incremental state keeps it: a path of
+// its own step, which only a later compile of the unit reads, as a seed.
+const stateDir = "/inc/state"
+
+// withVolatileDirectory is ctr with a directory at path that only its path
+// keys: the engine's Container.withVolatileDirectory, which the Go library
+// this helper is built with does not know yet. Its source, nil for an empty
+// directory, never enters the key of what follows.
+func withVolatileDirectory(ctx context.Context, ctr *dagger.Container, path string, source *dagger.Directory) (*dagger.Container, error) {
+	id, err := ctr.ID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := dag.QueryBuilder().Select("node").Arg("id", id).InlineFragment("Container").
+		Select("withVolatileDirectory").Arg("path", path)
+	if source != nil {
+		q = q.Arg("source", source)
+	}
+	return new(dagger.Container).WithGraphQLQuery(q), nil
+}
+
+// seeded is unit i, whose result is r, compiled at the seed tree, made
+// once: of each unit it reads, the compile at the seed tree where that unit
+// differs there, and the same unit where it does not. Nil where that compile
+// failed or read outside its inputs; it never fails the walk.
+func (w *walk) seeded(ctx context.Context, i int, r *result) *result {
+	r.seeding.Do(func() {
+		at := map[string]*result{}
+		for out, dr := range r.inputs {
+			if dr.differs {
+				if dr = w.seeded(ctx, w.index[out], dr); dr == nil {
+					return
+				}
+			}
+			at[out] = dr
+		}
+		s := &result{}
+		w.execute(ctx, i, w.seed(i), at, r.view, false, nil, false, s)
+		if s.err == nil && !s.outside {
+			r.atSeed = s
+		}
+	})
+	return r.atSeed
+}
+
+// execute runs unit i in ctr with the files it reads of the units in deps
+// mounted, starting from seed where it keeps incremental state, and fills r
+// with what the exec left. top says it is a unit of the walk itself, which
+// may hold a first slot, not its compile at the seed tree.
+func (w *walk) execute(ctx context.Context, i int, ctr *dagger.Container, deps map[string]*result, view *dagger.File, skipped bool, seed *dagger.Directory, top bool, r *result) {
+	u := w.units[i]
+	id := u.name()
+	dest := "/rec/" + id + ".sh"
+	// The command is written in the step's own query: a file read
+	// from the plan would cost a request of its own for its ID.
+	ctr = ctr.WithNewFile(dest, u.Command)
+	if view != nil {
+		ctr = ctr.WithMountedFile("/view/inputs.tar", view)
+	}
+	for _, src := range append(append([]string{}, u.Sources...), u.Prebuilt...) {
+		dir := w.unpacked[src]
+		if dir == nil {
+			r.err = fmt.Errorf("%s: no archive for %s", id, src)
+			return
+		}
+		ctr = ctr.WithMountedDirectory(src, dir, dagger.ContainerWithMountedDirectoryOpts{ReadOnly: true})
+	}
+	// The files a unit reads of other units are mounted together,
+	// read-only, in one directory: one mount and one request, however
+	// many crates it depends on. Cargo's command names each file at
+	// its own path, where unit.sh puts a link. A marker, and a file
+	// whose name another already has there, are mounted in place.
+	mounted := map[string]bool{}
+	named := map[string]bool{}
+	var together []*dagger.File
+	var links []string
+	for _, a := range reads(u) {
+		dr := deps[a.Output]
+		at, name := a.Path, a.Name
+		if dr.outside {
+			at, name = a.Output+"/.outside", ".outside"
+		}
+		if mounted[at] {
+			continue
+		}
+		mounted[at] = true
+		f, err := dr.file(ctx, name)
+		if err != nil {
+			r.err = fmt.Errorf("%s: %w", id, err)
+			return
+		}
+		if dr.outside || named[name] {
+			ctr = ctr.WithMountedFile(at, f, core.ContainerWithMountedFileOpts{ReadOnly: true})
+			continue
+		}
+		named[name] = true
+		together = append(together, f)
+		links = append(links, at+"\t"+name+"\n")
+	}
+	if len(together) > 0 {
+		ctr = ctr.WithMountedFiles(readsDir, together).WithNewFile(dest+".reads", strings.Join(links, ""))
+	}
+	tolerate, listed := "0", "0"
+	if w.tolerate {
+		tolerate = "1"
+	}
+	if w.listed != nil && w.listed(i) {
+		listed = "1"
+	}
+	state := "-"
+	if w.incremental != nil && w.incremental(i) {
+		// Only the path keys the compile: the state it starts from is
+		// volatile, and the compile is the same whatever it was.
+		state = stateDir
+		var err error
+		if ctr, err = withVolatileDirectory(ctx, ctr, stateDir, seed); err != nil {
+			r.err = fmt.Errorf("%s: %w", id, err)
+			return
+		}
+	}
+	ran := ctr.WithExec(append([]string{"bash", "/w/unit.sh", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...), bare)
+
+	if !w.first[u.Out] || !top {
+		w.slots.acquire(w.heights[u.Out])
+	}
+	defer w.slots.release()
+
+	r.status = ran.File("/res/" + id + ".status")
+	// The request that runs the exec reads its status.
+	contents, err := r.status.Contents(ctx)
+	if err != nil {
+		r.err = execFailure(err)
+		return
+	}
+	r.dir = ran.Directory(u.Out)
+	r.log = ran.File("/res/log")
+	r.outside = skipped || strings.Contains(contents, "\t")
+	if state != "-" {
+		r.state = ran.Directory(stateDir)
+	}
+	names := []string{}
+	if r.outside {
+		if len(w.publish[u.Out]) > 0 {
+			names = []string{".outside"}
+		}
+	} else {
+		for name := range w.publish[u.Out] {
+			names = append(names, name)
+		}
+	}
+	// Each file other units read is keyed by its content, once,
+	// here: a unit whose output came out unchanged leaves the units
+	// that read it cached.
+	files := make([]*dagger.File, len(names))
+	errs := make([]error, len(names))
+	var sync_ sync.WaitGroup
+	for k, name := range names {
+		sync_.Add(1)
+		go func() {
+			defer sync_.Done()
+			files[k], errs[k] = r.dir.File(name).Sync(ctx, core.FileSyncOpts{KeyByContent: true})
+		}()
+	}
+	sync_.Wait()
+	if err := errors.Join(errs...); err != nil {
+		r.err = fmt.Errorf("%s: %w", id, err)
+		return
+	}
+	r.files = map[string]*dagger.File{}
+	for k, name := range names {
+		r.files[name] = files[k]
+	}
 }
 
 // prepare gives each test target its container: its base with its command,

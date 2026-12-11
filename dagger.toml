@@ -17,5 +17,5 @@ name = "replay"
 dangEntrypoint = true
 unifiedClients = true
 globalClient = true
-targetVersion = "v1.0.0-beta.26"
+targetVersion = "v1.0.0-beta.28"
 daggerGo = false

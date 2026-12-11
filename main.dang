@@ -192,6 +192,51 @@ type Rust {
     }
   }
 
+  # A tree a workspace crate's incremental state may start from (seed.sh):
+  # HEAD (/head.tar) or its first parent (/parent.tar), only where its manifests are the
+  # workspace's. A crate compiled there is the step an earlier build ran on
+  # those sources, so it comes from cache: a tree is read as a workspace,
+  # which keys what is read of it by content, as the project's own files are
+  # (packageDirectory in the compiler). The state is a volatile mount: it
+  # never enters a compile's key, so where it starts from only changes how
+  # fast a crate compiles. Null where there is no such commit, or whatever
+  # fails here: the crates then compile without a seed.
+  let seedTree(ws: Workspace!, source: Directory!, archive: String!): Directory {
+    if (repository(ws)) {
+      unpackTree(seedArchives(ws, source).file(archive)) rescue null
+    } else {
+      null
+    }
+  }
+
+  # Whether the workspace is a Git checkout, where its crates keep their
+  # incremental state for a later build to start from (keepState).
+  let repository(ws: Workspace!): Boolean! {
+    ws.directory("/", include: [".git/HEAD"]).exists(".git/HEAD")
+  }
+
+  # The step that archives them, as /head.tar and /parent.tar.
+  let seedArchives(ws: Workspace!, source: Directory!): Container! {
+    let git = ws.directory("/", include: [".git/HEAD", ".git/objects", ".git/refs", ".git/packed-refs", ".git/shallow"])
+    exec(container.from(image)
+      .withMountedDirectory("/repo/.git", git.directory(".git"))
+      .withMountedDirectory("/w", helpers(["seed.sh"]))
+      .withMountedDirectory("/src", manifests(source))
+      .withWorkdir("/repo"), ["sh", "/w/seed.sh", "/head.tar", "/parent.tar", "/src"])
+  }
+
+  # A commit's tree from its archive, read as a workspace; null for none.
+  let unpackTree(tar: File!): Directory {
+    let archive = tar.sync(keyByContent: true)
+    if (archive.size == 0) {
+      null
+    } else {
+      let unpacked = exec(container.from(image).withMountedFile("/tree.tar", archive),
+        ["sh", "-c", "mkdir /tree && tar -xf /tree.tar -C /tree"]).directory("/tree")
+      unpacked.asWorkspace.directory("/", exclude: [".git", "target", "dagger.toml", "dagger.lock"])
+    }
+  }
+
   # What decides the third-party crates: Cargo manifests, the lockfile, and
   # Cargo and toolchain configuration.
   let manifests(source: Directory!): Directory! {
@@ -429,7 +474,7 @@ type Rust {
   }
 
   # A command's compiler, its layers built once.
-  let planned(source: Directory!, kind: String!, packages: [String!]! = []): Compiler! {
+  let planned(source: Directory!, kind: String!, packages: [String!]! = [], head: Directory = null, parent: Directory = null, keepState: Boolean! = false): Compiler! {
     let selected = selectedToolchain(source)
     let tools = equipped(selected)
     let rust = stepTools(tools)
@@ -445,7 +490,7 @@ type Rust {
     }.filter { path => path != "" }
     let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
     compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
-      source: source, denyWarnings: denyWarnings, workspaceMembers: members)
+      source: source, head: head, parent: parent, keepState: keepState, denyWarnings: denyWarnings, workspaceMembers: members)
   }
 
   # Preserve the workspace-wide cache key when every package is selected.
@@ -456,8 +501,18 @@ type Rust {
   # That compiler where the plan can be followed crate by crate. Null with
   # perCrate off, and where Cargo or the selected toolchain needs the full
   # source tree in one command.
-  let compile(source: Directory!, kind: String!, packages: [String!]! = []): Compiler {
-    if (perCrate) { followed(planned(source, kind, packages)) rescue null } else { null }
+  let compile(source: Directory!, kind: String!, packages: [String!]! = [], ws: Workspace = null): Compiler {
+    if (perCrate) {
+      if (ws == null) {
+        followed(planned(source, kind, packages)) rescue null
+      } else {
+        let head = seedTree(ws!, source, "/head.tar")
+        let parent = seedTree(ws!, source, "/parent.tar")
+        followed(planned(source, kind, packages, head, parent, repository(ws!))) rescue null
+      }
+    } else {
+      null
+    }
   }
 
   let followed(build: Compiler!): Compiler {
@@ -489,7 +544,7 @@ type Rust {
   # Run a kind of action over the workspace.
   let action(ws: Workspace!, kind: String!): Void {
     let source = projectSource(ws)
-    let build = compile(source, kind)
+    let build = compile(source, kind, ws: ws)
     if (build != null) {
       build!.validate
     } else {
@@ -500,7 +555,7 @@ type Rust {
 
   let testPackages(ws: Workspace!, packages: [String!]!, package: String = null): Void {
     let source = projectSource(ws)
-    let build = compile(source, "test", packages)
+    let build = compile(source, "test", packages, ws)
     if (build != null) {
       let results = build!.prepareTests(packages)
       if (package != null and packages.length > 1 and results.retryIndividually) {
@@ -565,7 +620,7 @@ type Rust {
   """
   pub artifacts(ws: Workspace!): Directory! {
     let source = projectSource(ws)
-    let build = compile(source, "build")
+    let build = compile(source, "build", ws: ws)
     if (build != null) { build!.artifacts } else { published(oneCommand(source, ["build"])) }
   }
 

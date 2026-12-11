@@ -12,9 +12,14 @@ import (
 	"sort"
 	"strings"
 
+	core "dagger.io/dagger/core"
+	dagger "dagger/replay/internal/dagger"
 	telemetry "github.com/dagger/otel-go"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
+	"maps"
+	"slices"
 )
 
 // callRequest is the ModuleEntrypoint.call input. The entrypoint passes each
@@ -43,7 +48,7 @@ var functions = []functionSpec{
 	{Name: "archives", Receiver: "Replay", FnName: "Archives", Args: map[string]argumentSpec{"crates": {Required: true, Default: "", Encoding: "string"}}},
 	{Name: "detached", Receiver: "Replay", FnName: "Detached", Args: map[string]argumentSpec{"toolchain": {Required: false, Default: "", Encoding: "string"}, "archives": {Required: false, Default: "", Encoding: "string"}, "plan": {Required: false, Default: "", Encoding: "string"}}},
 	{Name: "ready", Receiver: "Replay", FnName: "Ready", Args: map[string]argumentSpec{}},
-	{Name: "schedule", Receiver: "Replay", FnName: "Schedule", Args: map[string]argumentSpec{"planner": {Required: false, Default: "", Encoding: "string"}, "bases": {Required: true, Default: "", Encoding: "json"}, "sources": {Required: false, Default: "", Encoding: "json"}, "detached": {Required: false, Default: "", Encoding: "json"}, "runners": {Required: false, Default: "", Encoding: "json"}, "request": {Required: true, Default: "", Encoding: "string"}}},
+	{Name: "schedule", Receiver: "Replay", FnName: "Schedule", Args: map[string]argumentSpec{"planner": {Required: false, Default: "", Encoding: "string"}, "bases": {Required: true, Default: "", Encoding: "json"}, "sources": {Required: false, Default: "", Encoding: "json"}, "detached": {Required: false, Default: "", Encoding: "json"}, "runners": {Required: false, Default: "", Encoding: "json"}, "seeds": {Required: false, Default: "", Encoding: "json"}, "request": {Required: true, Default: "", Encoding: "string"}}},
 	{Name: "sources", Receiver: "Replay", FnName: "Sources", Args: map[string]argumentSpec{"toolchain": {Required: false, Default: "", Encoding: "string"}, "crates": {Required: true, Default: "", Encoding: "string"}, "archives": {Required: false, Default: "", Encoding: "string"}, "prebuilt": {Required: false, Default: "", Encoding: "string"}}},
 	{Name: "waves", Receiver: "Replay", FnName: "Waves", Args: map[string]argumentSpec{"toolchain": {Required: false, Default: "", Encoding: "string"}, "planner": {Required: false, Default: "", Encoding: "string"}, "command": {Required: true, Default: "", Encoding: "json"}, "answers": {Required: false, Default: "", Encoding: "string"}, "archives": {Required: false, Default: "", Encoding: "string"}}},
 	{Name: "replayDetached", Receiver: "ReplayDetached", FnName: "", Args: map[string]argumentSpec{}},
@@ -82,7 +87,9 @@ func main() {
 	default:
 		err = fmt.Errorf("unknown mode %q", os.Args[1])
 	}
-
+	if err != nil && os.Args[1] == "engine-call" {
+		errorID = daggerErrorID(ctx, err)
+	}
 	// fatalf exits without running deferred calls, so spans are flushed first.
 	telemetry.Close()
 	if err != nil {
@@ -101,8 +108,62 @@ func fatalf(format string, args ...any) {
 	}
 	encoded, _ := json.Marshal(reported)
 	fmt.Fprintf(os.Stderr, "%s\n%s%s\n", message, "::dagger-function-error::", encoded)
-
+	if errorID != "" {
+		fmt.Fprintf(os.Stderr, "%s%s\n", "::dagger-function-error-id::", errorID)
+	}
 	os.Exit(2)
+}
+
+// errorID is the ID of the Dagger Error built from the function's error, or
+// empty when it could not be built.
+var errorID string
+
+// daggerErrorID returns the ID of a Dagger Error that carries err as the
+// engine reported it: its message, and each of its extensions as a value,
+// such as a failed exec's exit code and output. The entrypoint raises that
+// Error, so the function's caller gets it. It returns "" when the Error
+// can't be built; the entrypoint then raises err's message.
+func daggerErrorID(ctx context.Context, err error) string {
+	message := err.Error()
+	var values map[string]any
+	if gqlErr := findSingleGQLError(err); gqlErr != nil {
+		message = gqlErr.Message
+		values = gqlErr.Extensions
+	}
+	dagErr := dagger.Connect().Error(message)
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		value, err := json.Marshal(values[name])
+		if err != nil {
+			continue
+		}
+		dagErr = dagErr.WithValue(name, core.JSON(value))
+	}
+	id, err := dagErr.ID(ctx)
+	if err != nil {
+		return ""
+	}
+	return string(id)
+}
+
+// findSingleGQLError returns the GraphQL error that err wraps, or nil when it
+// wraps none or several. dagger.io/dagger wraps a response's errors as a
+// list, which holds one for a failed call.
+func findSingleGQLError(err error) *gqlerror.Error {
+	switch x := err.(type) {
+	case *gqlerror.Error:
+		return x
+	case gqlerror.List:
+		if len(x) == 1 {
+			return x[0]
+		}
+		return nil
+	case interface{ Unwrap() []error }:
+		return nil
+	case interface{ Unwrap() error }:
+		return findSingleGQLError(x.Unwrap())
+	default:
+		return nil
+	}
 }
 
 func engineCall(ctx context.Context, input io.Reader, output io.Writer) error {
