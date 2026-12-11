@@ -1581,3 +1581,46 @@ checksum = "2222222222222222222222222222222222222222222222222222222222222222"
     assert_eq!(crates.len(), 1);
     assert_eq!(crates[0].get("name").and_then(Value::as_str), Some("c-src"));
 }
+
+#[test]
+fn test_record_filter_env_preserves_and_normalizes_rustdoc_for_scripts() {
+    let vars = [
+        ("RUSTDOC", "/tmp/record-rustdoc"),
+        ("RUSTC", "rustc"),
+        ("RUSTC_WRAPPER", "/tmp/record"),
+        ("CARGO_PKG_NAME", "demo"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (std::ffi::OsString::from(k), std::ffi::OsString::from(v)))
+    .collect::<Vec<_>>();
+
+    let script_env = record::filter_env(vars.clone(), "script", &[]);
+    assert_eq!(script_env.get("RUSTDOC").map(String::as_str), Some("rustdoc"));
+    assert_eq!(script_env.get("RUSTC").map(String::as_str), Some("rustc"));
+    assert!(!script_env.contains_key("RUSTC_WRAPPER"));
+    assert!(!script_env.contains_key("OTEL_EXPORTER_OTLP_ENDPOINT"));
+
+    let toolchain_vars = [(
+        std::ffi::OsString::from("RUSTDOC"),
+        std::ffi::OsString::from("/usr/local/rustup/toolchains/1.100.1/bin/rustdoc"),
+    )];
+    let toolchain_env = record::filter_env(toolchain_vars, "script", &[]);
+    assert_eq!(
+        toolchain_env.get("RUSTDOC").map(String::as_str),
+        Some("rustdoc")
+    );
+
+    let custom_vars = [(
+        std::ffi::OsString::from("RUSTDOC"),
+        std::ffi::OsString::from("/opt/custom/my-rustdoc"),
+    )];
+    let custom_env = record::filter_env(custom_vars, "script", &[]);
+    assert_eq!(
+        custom_env.get("RUSTDOC").map(String::as_str),
+        Some("/opt/custom/my-rustdoc")
+    );
+
+    let rustc_env = record::filter_env(vars, "rustc", &[]);
+    assert!(!rustc_env.contains_key("RUSTDOC"));
+}

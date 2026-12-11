@@ -282,6 +282,36 @@ fn answer_watches_launcher(stdout: &[u8]) -> bool {
     })
 }
 
+pub(crate) fn filter_env<I>(vars: I, kind: &str, dropped: &[&str]) -> BTreeMap<String, String>
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    let mut env_map = BTreeMap::new();
+    for (name, value) in vars {
+        let k = name.to_string_lossy().into_owned();
+        if kind == "script" && k == "RUSTDOC" {
+            let v = value.to_string_lossy();
+            let normalized = if v == "/tmp/record-rustdoc"
+                || Path::new(v.as_ref()).file_name() == Some(OsStr::new("rustdoc"))
+            {
+                "rustdoc"
+            } else {
+                v.as_ref()
+            };
+            env_map.insert(k, normalized.to_string());
+            continue;
+        }
+        if OWN.contains(&k.as_str())
+            || dropped.contains(&k.as_str())
+            || OWN_PREFIXES.iter().any(|p| k.starts_with(p))
+        {
+            continue;
+        }
+        env_map.insert(k, value.to_string_lossy().into_owned());
+    }
+    env_map
+}
+
 fn record(
     file: &Path,
     kind: &str,
@@ -293,17 +323,7 @@ fn record(
         .map_err(|e| format!("current_dir: {e}"))?
         .to_string_lossy()
         .into_owned();
-    let mut env_map = BTreeMap::new();
-    for (name, value) in env::vars_os() {
-        let k = name.to_string_lossy().into_owned();
-        if OWN.contains(&k.as_str())
-            || dropped.contains(&k.as_str())
-            || OWN_PREFIXES.iter().any(|p| k.starts_with(p))
-        {
-            continue;
-        }
-        env_map.insert(k, value.to_string_lossy().into_owned());
-    }
+    let env_map = filter_env(env::vars_os(), kind, dropped);
     let mut argv = Vec::with_capacity(args.len() + 1);
     argv.push(program.to_string_lossy().into_owned());
     for arg in args {
