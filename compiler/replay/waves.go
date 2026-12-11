@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -710,29 +711,74 @@ func (ws *wsState) buildScriptCompileBase(base *dagger.Container, u unit, scanne
 	return base.WithMountedDirectory("/src", filterSource(ws.source, pats, nil), roDir)
 }
 
+var (
+	scriptIncludeRe = regexp.MustCompile(
+		`(?:include(?:_str|_bytes)?!\s*\(\s*(?:concat!\s*\(\s*(?:std::)?env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*)?|#\[\s*path\s*=\s*)"([^"\\]+)"`,
+	)
+	scriptModRe = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;`)
+)
+
+func unescapedQuotes(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == '"' {
+			n++
+		}
+	}
+	return n
+}
+
+func isValidIncludePattern(pat string) bool {
+	if pat == "" || strings.Trim(pat, "/.") == "" || strings.ContainsAny(pat, " \t\r\n\\*?[](){},;=!\"") {
+		return false
+	}
+	_, err := path.Match(pat, "")
+	return err == nil
+}
+
 func scanScriptIncludes(body, pkgDir, scriptRoot string) []string {
 	fileDir := path.Dir(cleanRel(pkgDir, scriptRoot))
 	if fileDir == "." {
 		fileDir = ""
 	}
 	var out []string
-	for _, line := range strings.Split(body, "\n") {
-		if !strings.Contains(line, "include!") && !strings.Contains(line, "include_str!") &&
-			!strings.Contains(line, "include_bytes!") && !strings.Contains(line, "#[path") {
-			continue
-		}
-		parts := strings.Split(line, "\"")
-		for idx := 1; idx < len(parts); idx += 2 {
-			piece := parts[idx]
-			if piece == "" || strings.ContainsAny(piece, " \t") {
+	var prevAttrPath bool
+	for _, raw := range strings.Split(body, "\n") {
+		line, _, _ := strings.Cut(raw, "//")
+		matchedAttr := false
+		for _, loc := range scriptIncludeRe.FindAllStringSubmatchIndex(line, -1) {
+			// Skip matches appearing inside an enclosing string literal (e.g. format!("include_str!(...)")).
+			if unescapedQuotes(line[:loc[0]])%2 != 0 {
 				continue
+			}
+			piece := line[loc[2]:loc[3]]
+			if !isValidIncludePattern(piece) {
+				continue
+			}
+			if strings.HasPrefix(line[loc[0]:loc[1]], "#[") {
+				matchedAttr = true
 			}
 			clean, hadManifest := strings.CutPrefix(piece, "$CARGO_MANIFEST_DIR")
 			base := fileDir
-			if hadManifest || strings.HasPrefix(clean, "/") {
+			if hadManifest || strings.HasPrefix(clean, "/") || strings.Contains(line[loc[0]:loc[2]], "CARGO_MANIFEST_DIR") {
 				base = pkgDir
 			}
-			appendUnique(&out, cleanRel(base, clean))
+			if pat := cleanRel(base, clean); isValidIncludePattern(pat) {
+				appendUnique(&out, pat)
+			}
+		}
+		if m := scriptModRe.FindStringSubmatch(line); m != nil && !prevAttrPath && !matchedAttr {
+			appendUnique(&out, cleanRel(fileDir, m[1]+".rs"))
+			appendUnique(&out, cleanRel(fileDir, m[1]+"/mod.rs"))
+		}
+		if matchedAttr {
+			prevAttrPath = true
+		} else if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#[") {
+			prevAttrPath = false
 		}
 	}
 	return out
