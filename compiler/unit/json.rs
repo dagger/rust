@@ -1,6 +1,3 @@
-//! Minimal RFC-8259 JSON parser for /w/unit action specs and rustc diagnostics
-//! (zero external crates).
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -19,44 +16,55 @@ impl ActionSpec {
     pub fn read(path: &Path) -> Result<Self, String> {
         let text = fs::read_to_string(path)
             .map_err(|e| format!("read action spec {}: {e}", path.display()))?;
-        let val = parse(&text).map_err(|e| format!("parse action spec {}: {e}", path.display()))?;
-        let mut obj = match val {
-            Value::Object(m) => m,
-            _ => return Err(format!("action spec {} is not a JSON object", path.display())),
-        };
-        let kind = match obj.remove("kind") {
-            Some(Value::Str(s)) => s,
-            _ => String::new(),
-        };
-        let cwd = match obj.remove("cwd") {
-            Some(Value::Str(s)) => s,
-            _ => return Err(format!("action spec {} missing cwd", path.display())),
-        };
-        let mut env = BTreeMap::new();
-        if let Some(Value::Object(map)) = obj.remove("env") {
-            for (k, v) in map {
-                if let Value::Str(s) = v {
-                    env.insert(k, s);
-                }
-            }
+        Self::parse_str(&text).map_err(|e| format!("action spec {}: {e}", path.display()))
+    }
+
+    fn parse_str(text: &str) -> Result<Self, String> {
+        let mut p = Parser::new(text);
+        p.skip_ws();
+        if p.peek() != Some(b'{') {
+            return Err("expected JSON object".to_string());
         }
-        let argv = match obj.remove("argv") {
-            Some(Value::Array(items)) => {
-                let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    match item {
-                        Value::Str(s) => out.push(s),
-                        _ => return Err(format!("action spec {} non-string argv", path.display())),
+
+        let mut kind = String::new();
+        let mut cwd = None;
+        let mut env = BTreeMap::new();
+        let mut argv = None;
+
+        p.for_each_object_entry(|p, key| {
+            match key {
+                "kind" => kind = p.parse_opt_string()?.unwrap_or_default(),
+                "cwd" => cwd = p.parse_opt_string()?,
+                "env" => {
+                    p.skip_ws();
+                    if p.peek() == Some(b'{') {
+                        env = p.parse_string_map()?;
+                    } else {
+                        p.skip_value()?;
+                        env.clear();
                     }
                 }
-                out
+                "argv" => {
+                    p.skip_ws();
+                    if p.peek() == Some(b'[') {
+                        argv = Some(p.parse_string_array()?);
+                    } else {
+                        p.skip_value()?;
+                        argv = None;
+                    }
+                }
+                _ => p.skip_value()?,
             }
-            _ => return Err(format!("action spec {} missing argv", path.display())),
-        };
+            Ok(())
+        })?;
+        p.finish()?;
+
+        let cwd = cwd.ok_or_else(|| "missing cwd".to_string())?;
+        let argv = argv.ok_or_else(|| "missing argv".to_string())?;
         if argv.is_empty() {
-            return Err(format!("action spec {} has empty argv", path.display()));
+            return Err("empty argv".to_string());
         }
-        Ok(ActionSpec { kind, cwd, env, argv })
+        Ok(Self { kind, cwd, env, argv })
     }
 }
 
@@ -72,51 +80,37 @@ pub enum RustcMessage {
     Other,
 }
 
-/// Parse a rustc `--error-format=json` line (identified by a top-level
-/// `"$message_type"` string field). Returns `None` for non-JSON lines or JSON
-/// objects without `"$message_type"`.
 pub fn parse_rustc_message(line: &str) -> Option<RustcMessage> {
     let trimmed = line.trim();
     if !trimmed.starts_with('{') {
         return None;
     }
-    let Value::Object(mut obj) = parse(trimmed).ok()? else {
-        return None;
-    };
-    let Some(Value::Str(msg_type)) = obj.remove("$message_type") else {
-        return None;
-    };
-    match msg_type.as_str() {
-        "diagnostic" => {
-            let level = match obj.remove("level") {
-                Some(Value::Str(s)) => s,
-                _ => String::new(),
-            };
-            let rendered = match obj.remove("rendered") {
-                Some(Value::Str(s)) => Some(s),
-                _ => None,
-            };
-            Some(RustcMessage::Diagnostic { level, rendered })
+    let mut p = Parser::new(trimmed);
+    let (mut msg_type, mut level, mut rendered, mut emit) = (None, None, None, None);
+
+    p.for_each_object_entry(|p, key| {
+        match key {
+            "$message_type" => msg_type = p.parse_opt_string()?,
+            "level" => level = p.parse_opt_string()?,
+            "rendered" => rendered = p.parse_opt_string()?,
+            "emit" => emit = p.parse_opt_string()?,
+            _ => p.skip_value()?,
         }
-        "artifact" => {
-            let emit = match obj.remove("emit") {
-                Some(Value::Str(s)) => s,
-                _ => String::new(),
-            };
-            Some(RustcMessage::Artifact { emit })
-        }
+        Ok(())
+    })
+    .ok()?;
+    p.finish().ok()?;
+
+    match msg_type.as_deref()? {
+        "diagnostic" => Some(RustcMessage::Diagnostic {
+            level: level.unwrap_or_default(),
+            rendered,
+        }),
+        "artifact" => Some(RustcMessage::Artifact {
+            emit: emit.unwrap_or_default(),
+        }),
         _ => Some(RustcMessage::Other),
     }
-}
-
-#[derive(Debug, Clone)]
-enum Value {
-    Null,
-    Bool,
-    Number,
-    Str(String),
-    Array(Vec<Value>),
-    Object(BTreeMap<String, Value>),
 }
 
 struct Parser<'a> {
@@ -125,27 +119,22 @@ struct Parser<'a> {
     depth: usize,
 }
 
-fn parse(input: &str) -> Result<Value, String> {
-    let mut p = Parser {
-        bytes: input.as_bytes(),
-        pos: 0,
-        depth: 0,
-    };
-    let v = p.parse_value()?;
-    p.skip_ws();
-    if p.pos != p.bytes.len() {
-        return Err(format!("trailing data at byte {}", p.pos));
-    }
-    Ok(v)
-}
-
 impl<'a> Parser<'a> {
+    fn new(input: &'a str) -> Self {
+        Self { bytes: input.as_bytes(), pos: 0, depth: 0 }
+    }
+
+    fn finish(&mut self) -> Result<(), String> {
+        self.skip_ws();
+        if self.pos != self.bytes.len() {
+            return Err(format!("trailing data at byte {}", self.pos));
+        }
+        Ok(())
+    }
+
     fn skip_ws(&mut self) {
-        while self.pos < self.bytes.len() {
-            match self.bytes[self.pos] {
-                b' ' | b'\t' | b'\r' | b'\n' => self.pos += 1,
-                _ => break,
-            }
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.pos += 1;
         }
     }
 
@@ -153,31 +142,133 @@ impl<'a> Parser<'a> {
         self.bytes.get(self.pos).copied()
     }
 
-    fn parse_value(&mut self) -> Result<Value, String> {
+    fn delimited(
+        &mut self,
+        close: u8,
+        mut item: impl FnMut(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if self.depth >= MAX_DEPTH {
+            return Err("JSON nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
+        self.pos += 1;
+        self.skip_ws();
+        if self.peek() == Some(close) {
+            self.pos += 1;
+            self.depth -= 1;
+            return Ok(());
+        }
+        loop {
+            item(self)?;
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(c) if c == close => {
+                    self.pos += 1;
+                    self.depth -= 1;
+                    return Ok(());
+                }
+                _ => return Err(format!("expected ',' or '{}' at {}", close as char, self.pos)),
+            }
+        }
+    }
+
+    fn read_object_key(&mut self, buf: Option<&mut String>) -> Result<(), String> {
+        self.skip_ws();
+        if self.peek() != Some(b'"') {
+            return Err(format!("expected string key at {}", self.pos));
+        }
+        self.read_string(buf)?;
+        self.skip_ws();
+        if self.peek() != Some(b':') {
+            return Err(format!("expected ':' at {}", self.pos));
+        }
+        self.pos += 1;
+        Ok(())
+    }
+
+    fn for_each_object_entry(
+        &mut self,
+        mut on_entry: impl FnMut(&mut Self, &str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut key = String::new();
+        self.delimited(b'}', |p| {
+            key.clear();
+            p.read_object_key(Some(&mut key))?;
+            on_entry(p, &key)
+        })
+    }
+
+    fn parse_opt_string(&mut self) -> Result<Option<String>, String> {
+        self.skip_ws();
+        if self.peek() == Some(b'"') {
+            self.parse_string().map(Some)
+        } else {
+            self.skip_value()?;
+            Ok(None)
+        }
+    }
+
+    fn parse_string_map(&mut self) -> Result<BTreeMap<String, String>, String> {
+        let mut map = BTreeMap::new();
+        self.for_each_object_entry(|p, key| {
+            if let Some(val) = p.parse_opt_string()? {
+                map.insert(key.to_string(), val);
+            }
+            Ok(())
+        })?;
+        Ok(map)
+    }
+
+    fn parse_string_array(&mut self) -> Result<Vec<String>, String> {
+        let mut items = Vec::new();
+        self.delimited(b']', |p| {
+            p.skip_ws();
+            if p.peek() != Some(b'"') {
+                return Err(format!("non-string array element at {}", p.pos));
+            }
+            items.push(p.parse_string()?);
+            Ok(())
+        })?;
+        Ok(items)
+    }
+
+    fn skip_value(&mut self) -> Result<(), String> {
         self.skip_ws();
         match self.peek() {
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
-            Some(b'"') => self.parse_string().map(Value::Str),
-            Some(b't') => self.expect_lit(b"true", Value::Bool),
-            Some(b'f') => self.expect_lit(b"false", Value::Bool),
-            Some(b'n') => self.expect_lit(b"null", Value::Null),
-            Some(b'-' | b'0'..=b'9') => self.parse_number(),
+            Some(b'{') => self.delimited(b'}', |p| {
+                p.read_object_key(None)?;
+                p.skip_value()
+            }),
+            Some(b'[') => self.delimited(b']', Self::skip_value),
+            Some(b'"') => self.read_string(None),
+            Some(b't') => self.skip_lit(b"true"),
+            Some(b'f') => self.skip_lit(b"false"),
+            Some(b'n') => self.skip_lit(b"null"),
+            Some(b'-' | b'0'..=b'9') => self.skip_number(),
             Some(c) => Err(format!("unexpected byte 0x{c:02x} at {}", self.pos)),
             None => Err("unexpected EOF".to_string()),
         }
     }
 
-    fn expect_lit(&mut self, lit: &[u8], val: Value) -> Result<Value, String> {
+    fn skip_lit(&mut self, lit: &[u8]) -> Result<(), String> {
         if self.bytes[self.pos..].starts_with(lit) {
             self.pos += lit.len();
-            Ok(val)
+            Ok(())
         } else {
             Err(format!("invalid literal at {}", self.pos))
         }
     }
 
-    fn parse_number(&mut self) -> Result<Value, String> {
+    fn skip_digits(&mut self) -> usize {
+        let start = self.pos;
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+        self.pos - start
+    }
+
+    fn skip_number(&mut self) -> Result<(), String> {
         if self.peek() == Some(b'-') {
             self.pos += 1;
         }
@@ -189,20 +280,14 @@ impl<'a> Parser<'a> {
                 }
             }
             Some(b'1'..=b'9') => {
-                self.pos += 1;
-                while matches!(self.peek(), Some(b'0'..=b'9')) {
-                    self.pos += 1;
-                }
+                self.skip_digits();
             }
             _ => return Err(format!("invalid number at {}", self.pos)),
         }
         if self.peek() == Some(b'.') {
             self.pos += 1;
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+            if self.skip_digits() == 0 {
                 return Err(format!("expected digit after '.' at {}", self.pos));
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
             }
         }
         if matches!(self.peek(), Some(b'e' | b'E')) {
@@ -210,123 +295,31 @@ impl<'a> Parser<'a> {
             if matches!(self.peek(), Some(b'+' | b'-')) {
                 self.pos += 1;
             }
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+            if self.skip_digits() == 0 {
                 return Err(format!("expected digit in exponent at {}", self.pos));
             }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
         }
-        Ok(Value::Number)
-    }
-
-    fn parse_array(&mut self) -> Result<Value, String> {
-        if self.depth >= MAX_DEPTH {
-            return Err("JSON nesting depth exceeded".to_string());
-        }
-        self.depth += 1;
-        self.pos += 1; // '['
-        let mut items = Vec::new();
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            self.depth -= 1;
-            return Ok(Value::Array(items));
-        }
-        loop {
-            items.push(self.parse_value()?);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b']') => {
-                    self.pos += 1;
-                    self.depth -= 1;
-                    return Ok(Value::Array(items));
-                }
-                _ => return Err(format!("expected ',' or ']' at {}", self.pos)),
-            }
-        }
-    }
-
-    fn parse_object(&mut self) -> Result<Value, String> {
-        if self.depth >= MAX_DEPTH {
-            return Err("JSON nesting depth exceeded".to_string());
-        }
-        self.depth += 1;
-        self.pos += 1; // '{'
-        let mut map = BTreeMap::new();
-        self.skip_ws();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            self.depth -= 1;
-            return Ok(Value::Object(map));
-        }
-        loop {
-            self.skip_ws();
-            if self.peek() != Some(b'"') {
-                return Err(format!("expected string key at {}", self.pos));
-            }
-            let key = self.parse_string()?;
-            self.skip_ws();
-            if self.peek() != Some(b':') {
-                return Err(format!("expected ':' at {}", self.pos));
-            }
-            self.pos += 1;
-            let val = self.parse_value()?;
-            map.insert(key, val);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b'}') => {
-                    self.pos += 1;
-                    self.depth -= 1;
-                    return Ok(Value::Object(map));
-                }
-                _ => return Err(format!("expected ',' or '}}' at {}", self.pos)),
-            }
-        }
+        Ok(())
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
-        self.pos += 1; // '"'
         let mut out = String::new();
+        self.read_string(Some(&mut out))?;
+        Ok(out)
+    }
+
+    fn read_string(&mut self, mut out: Option<&mut String>) -> Result<(), String> {
+        self.pos += 1;
         while self.pos < self.bytes.len() {
             let b = self.bytes[self.pos];
             if b == b'"' {
                 self.pos += 1;
-                return Ok(out);
+                return Ok(());
             }
             if b == b'\\' {
-                self.pos += 1;
-                let esc = *self.bytes.get(self.pos).ok_or("unterminated escape")?;
-                self.pos += 1;
-                match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'b' => out.push('\u{0008}'),
-                    b'f' => out.push('\u{000c}'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
-                        let code = self.parse_hex4()?;
-                        if (0xD800..=0xDBFF).contains(&code) {
-                            if !self.bytes[self.pos..].starts_with(b"\\u") {
-                                return Err(format!("unpaired high surrogate at {}", self.pos));
-                            }
-                            self.pos += 2;
-                            let low = self.parse_hex4()?;
-                            if !(0xDC00..=0xDFFF).contains(&low) {
-                                return Err(format!("invalid low surrogate at {}", self.pos));
-                            }
-                            let cp = 0x10000 + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                            out.push(char::from_u32(cp).ok_or("invalid codepoint")?);
-                        } else {
-                            out.push(char::from_u32(code as u32).ok_or("invalid codepoint")?);
-                        }
-                    }
-                    _ => return Err(format!("invalid escape '\\{}'", esc as char)),
+                let ch = self.parse_escape()?;
+                if let Some(buf) = out.as_deref_mut() {
+                    buf.push(ch);
                 }
             } else if b < 0x20 {
                 return Err(format!("unescaped control byte 0x{b:02x} at {}", self.pos));
@@ -339,12 +332,48 @@ impl<'a> Parser<'a> {
                 {
                     self.pos += 1;
                 }
-                let s = std::str::from_utf8(&self.bytes[start..self.pos])
-                    .map_err(|e| format!("invalid utf-8 in string: {e}"))?;
-                out.push_str(s);
+                if let Some(buf) = out.as_deref_mut() {
+                    let s = std::str::from_utf8(&self.bytes[start..self.pos])
+                        .map_err(|e| format!("invalid utf-8 in string: {e}"))?;
+                    buf.push_str(s);
+                }
             }
         }
         Err("unterminated string".to_string())
+    }
+
+    fn parse_escape(&mut self) -> Result<char, String> {
+        self.pos += 1;
+        let esc = *self.bytes.get(self.pos).ok_or("unterminated escape")?;
+        self.pos += 1;
+        match esc {
+            b'"' => Ok('"'),
+            b'\\' => Ok('\\'),
+            b'/' => Ok('/'),
+            b'b' => Ok('\u{0008}'),
+            b'f' => Ok('\u{000c}'),
+            b'n' => Ok('\n'),
+            b'r' => Ok('\r'),
+            b't' => Ok('\t'),
+            b'u' => {
+                let code = self.parse_hex4()?;
+                if (0xD800..=0xDBFF).contains(&code) {
+                    if !self.bytes[self.pos..].starts_with(b"\\u") {
+                        return Err(format!("unpaired high surrogate at {}", self.pos));
+                    }
+                    self.pos += 2;
+                    let low = self.parse_hex4()?;
+                    if !(0xDC00..=0xDFFF).contains(&low) {
+                        return Err(format!("invalid low surrogate at {}", self.pos));
+                    }
+                    let cp = 0x10000 + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                    char::from_u32(cp).ok_or_else(|| "invalid codepoint".to_string())
+                } else {
+                    char::from_u32(code as u32).ok_or_else(|| "invalid codepoint".to_string())
+                }
+            }
+            _ => Err(format!("invalid escape '\\{}'", esc as char)),
+        }
     }
 
     fn parse_hex4(&mut self) -> Result<u16, String> {
@@ -362,10 +391,16 @@ impl<'a> Parser<'a> {
 mod tests {
     use super::*;
 
+    fn validate(input: &str) -> Result<(), String> {
+        let mut p = Parser::new(input);
+        p.skip_value()?;
+        p.finish()
+    }
+
     #[test]
     fn parse_number_accepts_valid_rfc8259_numbers() {
         for valid in ["0", "-0", "42", "-123", "0.5", "-0.25", "1e10", "1E-10", "3.14e+2"] {
-            assert!(parse(valid).is_ok(), "expected valid number: {valid}");
+            assert!(validate(valid).is_ok(), "expected valid number: {valid}");
         }
     }
 
@@ -374,8 +409,31 @@ mod tests {
         for invalid in [
             "-", "--1", "01", "-01", "1.", ".5", "1e", "1e+", "1e-", "1.2.3", "1--2", "1e2e3", "+1",
         ] {
-            assert!(parse(invalid).is_err(), "expected invalid number: {invalid}");
+            assert!(validate(invalid).is_err(), "expected invalid number: {invalid}");
         }
+    }
+
+    #[test]
+    fn rejects_control_bytes_unpaired_surrogates_and_excess_depth() {
+        assert!(validate("\"a\nb\"").is_err());
+        assert!(validate(r#""\uD83D""#).is_err());
+        assert!(validate(r#""\uDC00""#).is_err());
+        let deep = format!("{}{}", "[".repeat(MAX_DEPTH + 1), "]".repeat(MAX_DEPTH + 1));
+        assert!(validate(&deep).is_err());
+    }
+
+    #[test]
+    fn action_spec_parses_and_validates_required_fields() {
+        let raw = r#"{"kind":"rustc","cwd":"/src","env":{"A":"1","IGNORED":2},"argv":["rustc","-v"],"extra":[1,2]}"#;
+        let spec = ActionSpec::parse_str(raw).unwrap();
+        assert_eq!(spec.kind, "rustc");
+        assert_eq!(spec.cwd, "/src");
+        assert_eq!(spec.env, BTreeMap::from([("A".to_string(), "1".to_string())]));
+        assert_eq!(spec.argv, vec!["rustc", "-v"]);
+
+        assert!(ActionSpec::parse_str(r#"{"cwd":"/src","argv":[]}"#).is_err());
+        assert!(ActionSpec::parse_str(r#"{"argv":["rustc"]}"#).is_err());
+        assert!(ActionSpec::parse_str(r#"{"cwd":"/src","argv":[1]}"#).is_err());
     }
 
     #[test]
@@ -396,13 +454,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_rustc_message_distinguishes_artifacts_and_plain_lines() {
+    fn parse_rustc_message_distinguishes_artifacts_null_rendered_and_plain_lines() {
         let artifact = r#"{"$message_type":"artifact","artifact":"/out/libfoo.rmeta","emit":"metadata"}"#;
         assert_eq!(
             parse_rustc_message(artifact),
-            Some(RustcMessage::Artifact {
-                emit: "metadata".to_string(),
-            })
+            Some(RustcMessage::Artifact { emit: "metadata".to_string() })
+        );
+
+        let null_rendered = r#"{"$message_type":"diagnostic","level":"note","rendered":null}"#;
+        assert_eq!(
+            parse_rustc_message(null_rendered),
+            Some(RustcMessage::Diagnostic { level: "note".to_string(), rendered: None })
         );
 
         let diag_mentioning_artifact = r#"{"$message_type":"diagnostic","level":"warning","rendered":"note: \"$message_type\":\"artifact\" \"emit\":\"metadata\"\n"}"#;

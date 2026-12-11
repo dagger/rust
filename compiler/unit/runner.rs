@@ -1,23 +1,13 @@
-//! Nextest-style per-test-case runner for standard Rust `libtest` binaries.
-//!
-//! Instead of executing all tests inside a single OS process (where `set_var`,
-//! `set_current_dir`, global mutex poisoning, or `abort()` bleed across tests),
-//! this runner discovers test cases via `--list --format terse` and executes
-//! each test in its own isolated child process (`setsid()` process group) across
-//! a bounded worker pool.
-//!
-//! Non-`libtest` binaries (doctests, `harness = false` custom harnesses, or any
-//! binary whose `--list --format terse` output is non-standard) fall back
-//! transparently to executing `spec.argv` directly.
-
 use crate::json::ActionSpec;
+use crate::PACKAGE_ENV_KEYS_VAR;
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::thread;
@@ -27,15 +17,6 @@ use std::time::{Duration, Instant};
 struct SigInfo {
     si_signo: i32,
     _rest: [u8; 124],
-}
-
-impl SigInfo {
-    fn zeroed() -> Self {
-        Self {
-            si_signo: 0,
-            _rest: [0; 124],
-        }
-    }
 }
 
 extern "C" {
@@ -56,65 +37,41 @@ const PIPE_DRAIN_GRACE: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone)]
 pub struct RunConfig {
-    /// Retries per failing test case (0 = run once, 2 = up to 3 attempts total).
     pub retries: usize,
-    /// Hard per-test timeout in seconds (0 = disabled).
     pub timeout_secs: u64,
-    /// Slow-test warning threshold in seconds (0 = disabled).
     pub slow_timeout_secs: u64,
-    /// Optional substring filter matching test names (empty = run all).
     pub filter: String,
-    /// Optional exact test case allowlist (empty = run all matching `filter`).
     pub exact_cases: BTreeSet<String>,
-    /// Optional path where failing test case names (one per line) are recorded.
     pub failed_out: Option<PathBuf>,
-    /// Maximum concurrent test processes.
     pub threads: usize,
-    /// Stop starting new tests after the first permanent failure.
     pub fail_fast: bool,
 }
 
+fn env_parse<T: FromStr>(key: &str, default: T) -> T {
+    env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
 fn resolve_threads(available: usize, env_val: Option<&str>) -> usize {
-    if let Some(n) = env_val.and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0) {
-        return n;
-    }
-    available.clamp(1, DEFAULT_MAX_THREADS)
+    env_val
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| available.clamp(1, DEFAULT_MAX_THREADS))
 }
 
 fn parse_case_lines(raw: &str, out: &mut BTreeSet<String>) {
-    for line in raw.lines() {
-        let name = line.trim();
-        if !name.is_empty() {
-            out.insert(name.to_string());
-        }
-    }
+    out.extend(raw.lines().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string));
 }
 
 impl RunConfig {
     pub fn from_env() -> Self {
-        let retries = env::var("UNIT_TEST_RETRIES")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(0);
-        let timeout_secs = env::var("UNIT_TEST_TIMEOUT")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(0);
-        let slow_timeout_secs = env::var("UNIT_TEST_SLOW_TIMEOUT")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(DEFAULT_SLOW_TIMEOUT_SECS);
-        let filter = env::var("UNIT_TEST_FILTER").unwrap_or_default();
         let mut exact_cases = BTreeSet::new();
         if let Ok(raw) = env::var("UNIT_TEST_CASES") {
             parse_case_lines(&raw, &mut exact_cases);
         }
-        if let Ok(path) = env::var("UNIT_TEST_CASES_FILE") {
-            if !path.is_empty() {
-                match fs::read_to_string(&path) {
-                    Ok(raw) => parse_case_lines(&raw, &mut exact_cases),
-                    Err(err) => eprintln!("unit: warning: failed to read {path}: {err}"),
-                }
+        if let Some(path) = env::var("UNIT_TEST_CASES_FILE").ok().filter(|p| !p.is_empty()) {
+            match fs::read_to_string(&path) {
+                Ok(raw) => parse_case_lines(&raw, &mut exact_cases),
+                Err(err) => eprintln!("unit: warning: failed to read {path}: {err}"),
             }
         }
         let failed_out = match env::var("UNIT_TEST_FAILED_OUT") {
@@ -122,24 +79,27 @@ impl RunConfig {
             _ if Path::new("/res").is_dir() => Some(PathBuf::from(DEFAULT_FAILED_OUT_PATH)),
             _ => None,
         };
-        let available = thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
-        let threads = resolve_threads(available, env::var("UNIT_TEST_THREADS").ok().as_deref());
-        let fail_fast = env::var("UNIT_TEST_FAIL_FAST")
-            .ok()
-            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        let available = thread::available_parallelism().map_or(1, |n| n.get());
         Self {
-            retries,
-            timeout_secs,
-            slow_timeout_secs,
-            filter,
+            retries: env_parse("UNIT_TEST_RETRIES", 0),
+            timeout_secs: env_parse("UNIT_TEST_TIMEOUT", 0),
+            slow_timeout_secs: env_parse("UNIT_TEST_SLOW_TIMEOUT", DEFAULT_SLOW_TIMEOUT_SECS),
+            filter: env::var("UNIT_TEST_FILTER").unwrap_or_default(),
             exact_cases,
             failed_out,
-            threads,
-            fail_fast,
+            threads: resolve_threads(available, env::var("UNIT_TEST_THREADS").ok().as_deref()),
+            fail_fast: env::var("UNIT_TEST_FAIL_FAST")
+                .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
         }
     }
+}
+
+fn spec_command(spec: &ActionSpec) -> Command {
+    let mut cmd = Command::new(&spec.argv[0]);
+    cmd.current_dir(&spec.cwd)
+        .envs(&spec.env)
+        .env_remove(PACKAGE_ENV_KEYS_VAR);
+    cmd
 }
 
 fn write_failed_cases(cfg: &RunConfig, names: &[&str]) {
@@ -164,104 +124,124 @@ fn kill_pgid(pid: i32) {
     }
 }
 
-/// Wait for `pid` to exit without reaping it (`WNOWAIT`).
-///
-/// Leaving the child as an unreaped zombie guarantees the kernel cannot
-/// recycle `pid` while we drain stdout/stderr pipes and (if an orphaned
-/// grandchild still holds a pipe open) kill process group `-pid`.
+// Wait with `WNOWAIT` so the child remains an unreaped zombie; the kernel
+// cannot recycle `pid` while we drain pipes or SIGKILL process group `-pid`.
 fn wait_for_exit_unreaped(pid: u32, nonblocking: bool) -> io::Result<bool> {
-    let mut flags = WEXITED | WNOWAIT;
-    if nonblocking {
-        flags |= WNOHANG;
-    }
+    let flags = WEXITED | WNOWAIT | if nonblocking { WNOHANG } else { 0 };
     loop {
-        let mut info = SigInfo::zeroed();
-        let rc = unsafe { waitid(P_PID, pid, &mut info, flags) };
-        if rc == 0 {
+        let mut info = SigInfo { si_signo: 0, _rest: [0; 124] };
+        if unsafe { waitid(P_PID, pid, &mut info, flags) } == 0 {
             return Ok(info.si_signo != 0);
         }
         let err = io::Error::last_os_error();
-        if err.kind() == io::ErrorKind::Interrupted {
-            continue;
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err);
         }
-        return Err(err);
     }
 }
 
-/// Entry point called by `cmd_run`. Returns the process exit code to propagate.
 pub fn run_test_spec(spec: &ActionSpec, cfg: &RunConfig) -> i32 {
     if !should_use_per_test_runner(spec) {
         write_failed_cases(cfg, &[]);
         return run_direct(spec);
     }
-
-    let discovered = match discover_libtest(spec) {
-        Some(d) => d,
-        None => {
-            write_failed_cases(cfg, &[]);
-            return run_direct(spec);
-        }
+    let Some(discovered) = discover_libtest(spec) else {
+        write_failed_cases(cfg, &[]);
+        return run_direct(spec);
     };
 
     let extra_args = &spec.argv[1..];
-    let want_ignored = extra_args.iter().any(|a| a == "--ignored");
-    let include_ignored = extra_args.iter().any(|a| a == "--include-ignored");
-    let show_output = extra_args
-        .iter()
-        .any(|a| a == "--nocapture" || a == "--show-output");
-
-    let mut to_run: Vec<String> = Vec::new();
-    let mut ignored_count: usize = 0;
-    let mut filtered_out: usize = 0;
-
-    for name in discovered.tests {
-        if !cfg.exact_cases.is_empty() && !cfg.exact_cases.contains(&name) {
-            filtered_out += 1;
-            continue;
-        }
-        if !cfg.filter.is_empty() && !name.contains(&cfg.filter) {
-            filtered_out += 1;
-            continue;
-        }
-        let is_ignored = discovered.ignored.contains(&name);
-        if want_ignored {
-            if is_ignored {
-                to_run.push(name);
-            } else {
-                filtered_out += 1;
-            }
-        } else if include_ignored || !is_ignored {
-            to_run.push(name);
-        } else {
-            ignored_count += 1;
-        }
-    }
-
+    let show_output = extra_args.iter().any(|a| a == "--nocapture" || a == "--show-output");
+    let selection = select_cases(discovered, extra_args, cfg);
     let started = Instant::now();
-    let total = to_run.len();
-    if total == 0 {
-        write_failed_cases(cfg, &[]);
-        let mut out = io::stdout().lock();
-        let _ = writeln!(out, "running 0 tests");
+    let total = selection.to_run.len();
+    let slots = if total == 0 {
+        let _ = writeln!(io::stdout().lock(), "running 0 tests");
+        Vec::new()
+    } else {
+        let workers = cfg.threads.max(1).min(total);
         let _ = writeln!(
-            out,
-            "\ntest result: ok. 0 passed; 0 failed; {ignored_count} ignored; 0 measured; {filtered_out} filtered out; finished in {:.2}s",
-            started.elapsed().as_secs_f64()
-        );
-        return 0;
-    }
-
-    let workers = cfg.threads.max(1).min(total);
-    {
-        let mut out = io::stdout().lock();
-        let _ = writeln!(
-            out,
+            io::stdout().lock(),
             "running {total} {} ({workers} {})",
             if total == 1 { "test" } else { "tests" },
             if workers == 1 { "worker" } else { "workers" }
         );
+        execute_pool(spec, &selection.to_run, workers, cfg, show_output)
+    };
+    let (mut passed, mut flaky, mut skipped_fail_fast) = (0, 0, 0);
+    let mut failed_cases = Vec::new();
+    for slot in slots {
+        match slot {
+            None => skipped_fail_fast += 1,
+            Some(res) => match res.status {
+                CaseStatus::Passed => {
+                    passed += 1;
+                    flaky += usize::from(res.attempts > 1);
+                }
+                CaseStatus::Failed { .. } | CaseStatus::TimedOut => failed_cases.push(res),
+            },
+        }
     }
 
+    // Leave `failed_out` empty on fail-fast so a pass-2 rerun never drops skipped tests.
+    if failed_cases.is_empty() || skipped_fail_fast > 0 {
+        write_failed_cases(cfg, &[]);
+    } else {
+        let names: Vec<&str> = failed_cases.iter().map(|c| c.name.as_str()).collect();
+        write_failed_cases(cfg, &names);
+    }
+
+    Summary {
+        passed,
+        flaky,
+        ignored: selection.ignored,
+        filtered_out: selection.filtered_out,
+        skipped_fail_fast,
+        elapsed: started.elapsed(),
+    }
+    .print(&failed_cases, cfg);
+
+    if failed_cases.is_empty() { 0 } else { 101 }
+}
+
+struct Selection {
+    to_run: Vec<String>,
+    ignored: usize,
+    filtered_out: usize,
+}
+
+fn select_cases(discovered: Discovered, extra_args: &[String], cfg: &RunConfig) -> Selection {
+    let want_ignored = extra_args.iter().any(|a| a == "--ignored");
+    let include_ignored = extra_args.iter().any(|a| a == "--include-ignored");
+    let mut sel = Selection { to_run: Vec::new(), ignored: 0, filtered_out: 0 };
+
+    for name in discovered.tests {
+        if (!cfg.exact_cases.is_empty() && !cfg.exact_cases.contains(&name))
+            || (!cfg.filter.is_empty() && !name.contains(&cfg.filter))
+        {
+            sel.filtered_out += 1;
+            continue;
+        }
+        let is_ignored = discovered.ignored.contains(&name);
+        if want_ignored {
+            if is_ignored { sel.to_run.push(name); } else { sel.filtered_out += 1; }
+        } else if include_ignored || !is_ignored {
+            sel.to_run.push(name);
+        } else {
+            sel.ignored += 1;
+        }
+    }
+    sel
+}
+
+fn execute_pool(
+    spec: &ActionSpec,
+    to_run: &[String],
+    workers: usize,
+    cfg: &RunConfig,
+    show_output: bool,
+) -> Vec<Option<TestResult>> {
+    let total = to_run.len();
     let next_idx = AtomicUsize::new(0);
     let stop_flag = AtomicBool::new(false);
     let results: Mutex<Vec<Option<TestResult>>> = Mutex::new((0..total).map(|_| None).collect());
@@ -277,151 +257,39 @@ pub fn run_test_spec(spec: &ActionSpec, cfg: &RunConfig) -> i32 {
                 if idx >= total {
                     break;
                 }
-                let name = &to_run[idx];
-                let res = run_test_with_retries(spec, name, cfg);
-                let failed = matches!(res.status, CaseStatus::Failed { .. } | CaseStatus::TimedOut);
-                if failed {
+                let res = run_test_with_retries(spec, &to_run[idx], cfg);
+                if !matches!(res.status, CaseStatus::Passed) {
                     stop_flag.store(true, Ordering::Relaxed);
                 }
                 {
-                    let _guard = io_lock.lock().unwrap();
+                    let _guard = io_lock.lock().unwrap_or_else(|e| e.into_inner());
                     print_case_line(&res, cfg, show_output);
                 }
-                {
-                    let mut slots = results.lock().unwrap();
-                    slots[idx] = Some(res);
-                }
+                results.lock().unwrap_or_else(|e| e.into_inner())[idx] = Some(res);
             });
         }
     });
 
-    let finished_slots = results.into_inner().unwrap();
-    let mut passed: usize = 0;
-    let mut flaky: usize = 0;
-    let mut failed_cases: Vec<TestResult> = Vec::new();
-    let mut skipped_fail_fast: usize = 0;
-
-    for slot in finished_slots {
-        match slot {
-            None => skipped_fail_fast += 1,
-            Some(res) => match res.status {
-                CaseStatus::Passed => {
-                    passed += 1;
-                    if res.attempts > 1 {
-                        flaky += 1;
-                    }
-                }
-                CaseStatus::Failed { .. } | CaseStatus::TimedOut => {
-                    failed_cases.push(res);
-                }
-            },
-        }
-    }
-
-    if failed_cases.is_empty() || skipped_fail_fast > 0 {
-        write_failed_cases(cfg, &[]);
-    } else {
-        let names: Vec<&str> = failed_cases.iter().map(|c| c.name.as_str()).collect();
-        write_failed_cases(cfg, &names);
-    }
-
-    let mut out = io::stdout().lock();
-    if !failed_cases.is_empty() {
-        let _ = writeln!(out, "\nfailures:\n");
-        for case in &failed_cases {
-            let _ = writeln!(out, "---- {} ----", case.name);
-            match &case.status {
-                CaseStatus::TimedOut => {
-                    let _ = writeln!(
-                        out,
-                        "timed out after {}s (killed process group)",
-                        cfg.timeout_secs
-                    );
-                }
-                CaseStatus::Failed { code, signal } => {
-                    if let Some(sig) = signal {
-                        let _ = writeln!(out, "terminated by signal {} ({})", sig, signal_name(*sig));
-                    } else if let Some(c) = code {
-                        let _ = writeln!(out, "exited with status {c}");
-                    }
-                }
-                CaseStatus::Passed => {}
-            }
-            if !case.stdout.is_empty() {
-                let _ = out.write_all(&case.stdout);
-                if !case.stdout.ends_with(b"\n") {
-                    let _ = writeln!(out);
-                }
-            }
-            if !case.stderr.is_empty() {
-                let _ = out.write_all(&case.stderr);
-                if !case.stderr.ends_with(b"\n") {
-                    let _ = writeln!(out);
-                }
-            }
-            let _ = writeln!(out);
-        }
-        let _ = writeln!(out, "failures:");
-        for case in &failed_cases {
-            let _ = writeln!(out, "    {}", case.name);
-        }
-    }
-
-    let verdict = if failed_cases.is_empty() { "ok" } else { "FAILED" };
-    let flaky_note = if flaky > 0 {
-        format!(" ({flaky} flaky)")
-    } else {
-        String::new()
-    };
-    let skipped_note = if skipped_fail_fast > 0 {
-        format!("; {skipped_fail_fast} skipped (fail-fast)")
-    } else {
-        String::new()
-    };
-    let _ = writeln!(
-        out,
-        "\ntest result: {verdict}. {passed} passed{flaky_note}; {} failed; {ignored_count} ignored; 0 measured; {filtered_out} filtered out{skipped_note}; finished in {:.2}s",
-        failed_cases.len(),
-        started.elapsed().as_secs_f64()
-    );
-    let _ = out.flush();
-
-    if failed_cases.is_empty() {
-        0
-    } else {
-        101
-    }
+    results.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 
 fn should_use_per_test_runner(spec: &ActionSpec) -> bool {
-    if spec.kind != "run" || spec.argv.is_empty() {
-        return false;
-    }
-    for arg in &spec.argv[1..] {
-        if arg == "--list"
-            || arg == "--exact"
-            || arg == "--help"
-            || arg == "-h"
-            || arg == "--test-threads"
-            || arg.starts_with("--test-threads=")
-        {
-            return false;
-        }
-    }
-    true
+    spec.kind == "run"
+        && !spec.argv.is_empty()
+        && !spec.argv[1..].iter().any(|arg| {
+            matches!(arg.as_str(), "--list" | "--exact" | "--help" | "-h" | "--test-threads")
+                || arg.starts_with("--test-threads=")
+        })
 }
 
 fn run_direct(spec: &ActionSpec) -> i32 {
     if spec.argv.is_empty() {
         return 1;
     }
-    Command::new(&spec.argv[0])
+    spec_command(spec)
         .args(&spec.argv[1..])
-        .current_dir(&spec.cwd)
-        .envs(&spec.env)
         .status()
-        .map(status_to_code)
-        .unwrap_or(1)
+        .map_or(1, status_to_code)
 }
 
 struct Discovered {
@@ -433,52 +301,35 @@ fn discover_libtest(spec: &ActionSpec) -> Option<Discovered> {
     let base_args: Vec<&str> = spec.argv[1..]
         .iter()
         .map(String::as_str)
-        .filter(|a| *a != "--ignored" && *a != "--include-ignored" && *a != "--nocapture" && *a != "--show-output")
+        .filter(|a| !matches!(*a, "--ignored" | "--include-ignored" | "--nocapture" | "--show-output"))
         .collect();
 
-    let all_out = Command::new(&spec.argv[0])
-        .args(&base_args)
-        .args(["--list", "--format", "terse"])
-        .current_dir(&spec.cwd)
-        .envs(&spec.env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .ok()?;
-    if !all_out.status.success() {
-        return None;
-    }
-    let tests = parse_terse_list(&String::from_utf8_lossy(&all_out.stdout))?;
-
-    let mut ignored = BTreeSet::new();
-    if !tests.is_empty() {
-        if let Ok(ign_out) = Command::new(&spec.argv[0])
+    let list_with = |flags: &[&str]| -> Option<Vec<String>> {
+        let out = spec_command(spec)
             .args(&base_args)
-            .args(["--list", "--ignored", "--format", "terse"])
-            .current_dir(&spec.cwd)
-            .envs(&spec.env)
+            .args(flags)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output()
-        {
-            if ign_out.status.success() {
-                if let Some(list) = parse_terse_list(&String::from_utf8_lossy(&ign_out.stdout)) {
-                    for name in list {
-                        ignored.insert(name);
-                    }
-                }
-            }
-        }
-    }
+            .ok()?;
+        out.status
+            .success()
+            .then(|| parse_terse_list(&String::from_utf8_lossy(&out.stdout)))?
+    };
 
+    let tests = list_with(&["--list", "--format", "terse"])?;
+    let ignored = if tests.is_empty() {
+        BTreeSet::new()
+    } else {
+        list_with(&["--list", "--ignored", "--format", "terse"])
+            .unwrap_or_default()
+            .into_iter()
+            .collect()
+    };
     Some(Discovered { tests, ignored })
 }
 
-/// Parse `libtest --list --format terse` output.
-/// Returns `None` if any non-empty line does not match `<name>: test` or `<name>: benchmark`,
-/// signalling a non-standard harness that should fall back to direct execution.
 fn parse_terse_list(stdout: &str) -> Option<Vec<String>> {
     let mut tests = Vec::new();
     for raw in stdout.lines() {
@@ -491,11 +342,8 @@ fn parse_terse_list(stdout: &str) -> Option<Vec<String>> {
                 return None;
             }
             tests.push(name.to_string());
-        } else {
-            let name = line.strip_suffix(": benchmark")?;
-            if name.is_empty() {
-                return None;
-            }
+        } else if line.strip_suffix(": benchmark").filter(|n| !n.is_empty()).is_none() {
+            return None;
         }
     }
     Some(tests)
@@ -520,31 +368,89 @@ struct TestResult {
 
 fn run_test_with_retries(spec: &ActionSpec, name: &str, cfg: &RunConfig) -> TestResult {
     let max_attempts = cfg.retries.saturating_add(1);
-    let mut last: Option<TestResult> = None;
-    for attempt in 1..=max_attempts {
+    let mut attempt = 1;
+    loop {
         let mut res = run_single_attempt(spec, name, cfg);
         res.attempts = attempt;
-        if matches!(res.status, CaseStatus::Passed) {
+        if matches!(res.status, CaseStatus::Passed) || attempt >= max_attempts {
             return res;
         }
-        last = Some(res);
+        attempt += 1;
     }
-    last.expect("at least one attempt")
+}
+
+fn spawn_pipe_reader<R: Read + Send + 'static>(
+    pipe: Option<R>,
+) -> (mpsc::Receiver<Vec<u8>>, thread::JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel();
+    let handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        let _ = tx.send(buf);
+    });
+    (rx, handle)
+}
+
+fn wait_child_unreaped(pid_u32: u32, deadline: Option<Instant>) -> (bool, bool) {
+    let Some(dl) = deadline else {
+        return (false, wait_for_exit_unreaped(pid_u32, false).is_ok());
+    };
+    let mut sleep_ms = 1;
+    loop {
+        match wait_for_exit_unreaped(pid_u32, true) {
+            Ok(true) => return (false, true),
+            Ok(false) if Instant::now() >= dl => {
+                kill_pgid(pid_u32 as i32);
+                return (true, true);
+            }
+            Ok(false) => {
+                thread::sleep(Duration::from_millis(sleep_ms));
+                sleep_ms = (sleep_ms * 2).min(5);
+            }
+            Err(_) => return (false, false),
+        }
+    }
+}
+
+fn drain_and_reap(
+    child: &mut Child,
+    pid: i32,
+    timed_out: bool,
+    waited_unreaped: bool,
+    out_rx: mpsc::Receiver<Vec<u8>>,
+    err_rx: mpsc::Receiver<Vec<u8>>,
+) -> (Option<ExitStatus>, Vec<u8>, Vec<u8>) {
+    if !waited_unreaped {
+        // Fallback when waitid is unavailable: reap directly and never kill(-pid) post-reap.
+        let exit_status = child.wait().ok();
+        return (exit_status, out_rx.recv().unwrap_or_default(), err_rx.recv().unwrap_or_default());
+    }
+    let drain_deadline = Instant::now() + PIPE_DRAIN_GRACE;
+    let mut pgid_killed = timed_out;
+    let mut drain_pipe = |rx: mpsc::Receiver<Vec<u8>>| -> Vec<u8> {
+        let rem = drain_deadline.saturating_duration_since(Instant::now());
+        rx.recv_timeout(rem).unwrap_or_else(|_| {
+            if !pgid_killed {
+                kill_pgid(pid);
+                pgid_killed = true;
+            }
+            rx.recv().unwrap_or_default()
+        })
+    };
+    let stdout = drain_pipe(out_rx);
+    let stderr = drain_pipe(err_rx);
+    (child.wait().ok(), stdout, stderr)
 }
 
 fn run_single_attempt(spec: &ActionSpec, name: &str, cfg: &RunConfig) -> TestResult {
-    let mut cmd = Command::new(&spec.argv[0]);
-    cmd.args(&spec.argv[1..])
-        .arg("--exact")
-        .arg(name);
+    let mut cmd = spec_command(spec);
+    cmd.args(&spec.argv[1..]).arg("--exact").arg(name);
     if !spec.argv[1..].iter().any(|a| a == "--nocapture") {
         cmd.arg("--nocapture");
     }
-    cmd.current_dir(&spec.cwd)
-        .envs(&spec.env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
 
     unsafe {
         cmd.pre_exec(|| {
@@ -561,10 +467,7 @@ fn run_single_attempt(spec: &ActionSpec, name: &str, cfg: &RunConfig) -> TestRes
         Err(err) => {
             return TestResult {
                 name: name.to_string(),
-                status: CaseStatus::Failed {
-                    code: Some(1),
-                    signal: None,
-                },
+                status: CaseStatus::Failed { code: Some(1), signal: None },
                 elapsed: started.elapsed(),
                 attempts: 1,
                 stdout: Vec::new(),
@@ -573,121 +476,37 @@ fn run_single_attempt(spec: &ActionSpec, name: &str, cfg: &RunConfig) -> TestRes
         }
     };
     let pid_u32 = child.id();
-    let pid = pid_u32 as i32;
+    let (out_rx, out_handle) = spawn_pipe_reader(child.stdout.take());
+    let (err_rx, err_handle) = spawn_pipe_reader(child.stderr.take());
 
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-
-    let (out_tx, out_rx) = mpsc::channel();
-    let (err_tx, err_rx) = mpsc::channel();
-
-    let out_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut r) = stdout_pipe {
-            let _ = r.read_to_end(&mut buf);
-        }
-        let _ = out_tx.send(buf);
-    });
-    let err_handle = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut r) = stderr_pipe {
-            let _ = r.read_to_end(&mut buf);
-        }
-        let _ = err_tx.send(buf);
-    });
-
-    let deadline = if cfg.timeout_secs > 0 {
-        Some(started + Duration::from_secs(cfg.timeout_secs))
-    } else {
-        None
-    };
-
-    // Wait for the child to exit (or time out) WITHOUT reaping `pid` yet.
-    // Keeping `pid` unreaped guarantees the kernel cannot reuse it while we
-    // drain pipes and (if needed) SIGKILL process group `-pid`.
-    let (timed_out, waited_unreaped): (bool, bool) = match deadline {
-        None => match wait_for_exit_unreaped(pid_u32, false) {
-            Ok(_) => (false, true),
-            Err(_) => (false, false),
-        },
-        Some(dl) => {
-            let mut sleep_ms: u64 = 1;
-            loop {
-                match wait_for_exit_unreaped(pid_u32, true) {
-                    Ok(true) => break (false, true),
-                    Ok(false) => {
-                        if Instant::now() >= dl {
-                            kill_pgid(pid);
-                            break (true, true);
-                        }
-                        thread::sleep(Duration::from_millis(sleep_ms));
-                        sleep_ms = (sleep_ms * 2).min(5);
-                    }
-                    Err(_) => break (false, false),
-                }
-            }
-        }
-    };
-
-    let (exit_status, stdout, stderr) = if waited_unreaped {
-        // Wait briefly for stdout/stderr pipes to reach EOF. If a leaked
-        // grandchild inherited a pipe and is still alive after the test exited,
-        // kill the process group while `child` is still unreaped (no PID reuse).
-        let drain_deadline = Instant::now() + PIPE_DRAIN_GRACE;
-        let mut pgid_killed = timed_out;
-        let mut drain_pipe = |rx: mpsc::Receiver<Vec<u8>>| -> Vec<u8> {
-            let rem = drain_deadline.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(rem) {
-                Ok(buf) => buf,
-                Err(_) => {
-                    if !pgid_killed {
-                        kill_pgid(pid);
-                        pgid_killed = true;
-                    }
-                    rx.recv().unwrap_or_default()
-                }
-            }
-        };
-        let stdout = drain_pipe(out_rx);
-        let stderr = drain_pipe(err_rx);
-        let exit_status = child.wait().ok();
-        (exit_status, stdout, stderr)
-    } else {
-        // Fallback if waitid is unavailable: reap directly and never kill(-pid) post-reap.
-        let exit_status = child.wait().ok();
-        let stdout = out_rx.recv().unwrap_or_default();
-        let stderr = err_rx.recv().unwrap_or_default();
-        (exit_status, stdout, stderr)
-    };
+    let deadline = (cfg.timeout_secs > 0).then(|| started + Duration::from_secs(cfg.timeout_secs));
+    let (timed_out, waited_unreaped) = wait_child_unreaped(pid_u32, deadline);
+    let (exit_status, stdout, stderr) =
+        drain_and_reap(&mut child, pid_u32 as i32, timed_out, waited_unreaped, out_rx, err_rx);
     let _ = out_handle.join();
     let _ = err_handle.join();
 
-    let elapsed = started.elapsed();
     let status = if timed_out {
         CaseStatus::TimedOut
     } else if let Some(st) = exit_status {
         if st.success() {
             CaseStatus::Passed
         } else {
-            CaseStatus::Failed {
-                code: st.code(),
-                signal: st.signal(),
-            }
+            CaseStatus::Failed { code: st.code(), signal: st.signal() }
         }
     } else {
-        CaseStatus::Failed {
-            code: Some(1),
-            signal: None,
-        }
+        CaseStatus::Failed { code: Some(1), signal: None }
     };
 
-    TestResult {
-        name: name.to_string(),
-        status,
-        elapsed,
-        attempts: 1,
-        stdout,
-        stderr,
+    TestResult { name: name.to_string(), status, elapsed: started.elapsed(), attempts: 1, stdout, stderr }
+}
+
+fn write_output_block(out: &mut impl Write, bytes: &[u8]) {
+    if !bytes.is_empty() {
+        let _ = out.write_all(bytes);
+        if !bytes.ends_with(b"\n") {
+            let _ = writeln!(out);
+        }
     }
 }
 
@@ -701,12 +520,8 @@ fn print_case_line(res: &TestResult, cfg: &RunConfig, show_output: bool) {
     let mut out = io::stdout().lock();
     match &res.status {
         CaseStatus::Passed if res.attempts > 1 => {
-            let max_attempts = cfg.retries.saturating_add(1);
-            let _ = writeln!(
-                out,
-                "   FLAKY [{ms:>6}ms] {} (passed on attempt {}/{max_attempts}){slow_tag}",
-                res.name, res.attempts
-            );
+            let max = cfg.retries.saturating_add(1);
+            let _ = writeln!(out, "   FLAKY [{ms:>6}ms] {} (passed on attempt {}/{max}){slow_tag}", res.name, res.attempts);
         }
         CaseStatus::Passed => {
             let _ = writeln!(out, "    PASS [{ms:>6}ms] {}{slow_tag}", res.name);
@@ -720,39 +535,77 @@ fn print_case_line(res: &TestResult, cfg: &RunConfig, show_output: bool) {
             let _ = writeln!(out, "    FAIL [{ms:>6}ms] {}{detail}{slow_tag}", res.name);
         }
         CaseStatus::TimedOut => {
-            let _ = writeln!(
-                out,
-                " TIMEOUT [{ms:>6}ms] {} (exceeded {}s)",
-                res.name, cfg.timeout_secs
-            );
+            let _ = writeln!(out, " TIMEOUT [{ms:>6}ms] {} (exceeded {}s)", res.name, cfg.timeout_secs);
         }
     }
-
     if show_output && matches!(res.status, CaseStatus::Passed) {
-        if !res.stdout.is_empty() {
-            let _ = out.write_all(&res.stdout);
-            if !res.stdout.ends_with(b"\n") {
-                let _ = writeln!(out);
-            }
-        }
-        if !res.stderr.is_empty() {
-            let _ = out.write_all(&res.stderr);
-            if !res.stderr.ends_with(b"\n") {
-                let _ = writeln!(out);
-            }
-        }
+        write_output_block(&mut out, &res.stdout);
+        write_output_block(&mut out, &res.stderr);
     }
     let _ = out.flush();
 }
 
-fn status_to_code(st: ExitStatus) -> i32 {
-    if let Some(code) = st.code() {
-        code
-    } else if let Some(sig) = st.signal() {
-        128 + sig
-    } else {
-        1
+struct Summary {
+    passed: usize,
+    flaky: usize,
+    ignored: usize,
+    filtered_out: usize,
+    skipped_fail_fast: usize,
+    elapsed: Duration,
+}
+
+impl Summary {
+    fn print(&self, failed_cases: &[TestResult], cfg: &RunConfig) {
+        let mut out = io::stdout().lock();
+        if !failed_cases.is_empty() {
+            let _ = writeln!(out, "\nfailures:\n");
+            for case in failed_cases {
+                let _ = writeln!(out, "---- {} ----", case.name);
+                match &case.status {
+                    CaseStatus::TimedOut => {
+                        let _ = writeln!(out, "timed out after {}s (killed process group)", cfg.timeout_secs);
+                    }
+                    CaseStatus::Failed { code, signal } => {
+                        if let Some(sig) = signal {
+                            let _ = writeln!(out, "terminated by signal {sig} ({})", signal_name(*sig));
+                        } else if let Some(c) = code {
+                            let _ = writeln!(out, "exited with status {c}");
+                        }
+                    }
+                    CaseStatus::Passed => {}
+                }
+                write_output_block(&mut out, &case.stdout);
+                write_output_block(&mut out, &case.stderr);
+                let _ = writeln!(out);
+            }
+            let _ = writeln!(out, "failures:");
+            for case in failed_cases {
+                let _ = writeln!(out, "    {}", case.name);
+            }
+        }
+
+        let verdict = if failed_cases.is_empty() { "ok" } else { "FAILED" };
+        let flaky_note = if self.flaky > 0 { format!(" ({} flaky)", self.flaky) } else { String::new() };
+        let skipped_note = if self.skipped_fail_fast > 0 {
+            format!("; {} skipped (fail-fast)", self.skipped_fail_fast)
+        } else {
+            String::new()
+        };
+        let _ = writeln!(
+            out,
+            "\ntest result: {verdict}. {} passed{flaky_note}; {} failed; {} ignored; 0 measured; {} filtered out{skipped_note}; finished in {:.2}s",
+            self.passed,
+            failed_cases.len(),
+            self.ignored,
+            self.filtered_out,
+            self.elapsed.as_secs_f64()
+        );
+        let _ = out.flush();
     }
+}
+
+fn status_to_code(st: ExitStatus) -> i32 {
+    st.code().or_else(|| st.signal().map(|s| 128 + s)).unwrap_or(1)
 }
 
 fn signal_name(sig: i32) -> &'static str {
@@ -773,37 +626,44 @@ fn signal_name(sig: i32) -> &'static str {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use std::fs;
-    use std::path::PathBuf;
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = env::temp_dir().join(format!("unit-runner-test-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = env::temp_dir().join(format!("unit-runner-test-{tag}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     fn compile_test_bin(dir: &Path, name: &str, src: &str, libtest: bool) -> PathBuf {
-        let rs = dir.join(format!("{name}.rs"));
-        let bin = dir.join(name);
+        let (rs, bin) = (dir.join(format!("{name}.rs")), dir.join(name));
         fs::write(&rs, src).unwrap();
         let mut cmd = Command::new("rustc");
         cmd.arg("--edition=2021");
         if libtest {
             cmd.arg("--test");
         }
-        let st = cmd.arg(&rs).arg("-o").arg(&bin).status().unwrap();
-        assert!(st.success(), "rustc failed for {name}");
+        assert!(cmd.arg(&rs).arg("-o").arg(&bin).status().unwrap().success(), "rustc failed for {name}");
         bin
     }
 
-    fn make_spec(bin: &Path, kind: &str, extra_args: &[&str], env: BTreeMap<String, String>) -> ActionSpec {
-        let mut argv = vec![bin.to_string_lossy().into_owned()];
-        argv.extend(extra_args.iter().map(|s| s.to_string()));
+    fn make_spec(bin: &Path, kind: &str, env_pairs: &[(&str, &Path)]) -> ActionSpec {
         ActionSpec {
-            argv,
+            argv: vec![bin.to_string_lossy().into_owned()],
             cwd: bin.parent().unwrap().to_string_lossy().into_owned(),
-            env,
+            env: env_pairs.iter().map(|(k, p)| ((*k).to_string(), p.to_string_lossy().into_owned())).collect::<BTreeMap<_, _>>(),
             kind: kind.to_string(),
         }
     }
@@ -812,15 +672,10 @@ mod tests {
         if unsafe { kill(pid, 0) } != 0 {
             return false;
         }
-        // Under a non-reaping PID 1 (e.g. python in a container without init),
-        // a SIGKILLed orphan becomes a zombie ('Z') whose entry remains in the
-        // PID table until PID 1 exits, so `kill(pid, 0)` still returns 0.
-        if let Ok(status) = fs::read_to_string(format!("/proc/{pid}/status")) {
-            if status.lines().any(|l| l.starts_with("State:\tZ")) {
-                return false;
-            }
-        }
-        true
+        // Under a non-reaping PID 1, a SIGKILLed orphan stays a zombie ('Z')
+        // in the PID table so `kill(pid, 0)` still returns 0.
+        !fs::read_to_string(format!("/proc/{pid}/status"))
+            .is_ok_and(|s| s.lines().any(|l| l.starts_with("State:\tZ")))
     }
 
     fn default_cfg() -> RunConfig {
@@ -840,7 +695,6 @@ mod tests {
     fn wait_for_exit_unreaped_leaves_child_reapable() {
         let mut child = Command::new("true").spawn().unwrap();
         assert!(wait_for_exit_unreaped(child.id(), false).unwrap());
-        // Child must still be unreaped so `child.wait()` collects its exit status.
         assert!(child.wait().unwrap().success());
     }
 
@@ -857,116 +711,80 @@ mod tests {
 
     #[test]
     fn isolates_env_and_cwd_across_tests() {
-        let dir = temp_dir("isolation");
-        let sub = dir.join("sub");
-        fs::create_dir_all(&sub).unwrap();
+        let dir = TempDir::new("isolation");
+        fs::create_dir_all(dir.path().join("sub")).unwrap();
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "iso",
             r#"
-            #[test]
-            fn mutator_env_and_cwd() {
+            #[test] fn mutator_env_and_cwd() {
                 std::env::set_var("LEAKED_VAR", "poison");
                 std::env::set_current_dir("sub").unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            #[test]
-            fn reader_sees_clean_state() {
+            #[test] fn reader_sees_clean_state() {
                 std::thread::sleep(std::time::Duration::from_millis(10));
                 assert!(std::env::var("LEAKED_VAR").is_err(), "env leaked across tests");
-                let cwd = std::env::current_dir().unwrap();
-                assert!(!cwd.ends_with("sub"), "cwd leaked across tests: {}", cwd.display());
+                assert!(!std::env::current_dir().unwrap().ends_with("sub"), "cwd leaked across tests");
             }
             "#,
             true,
         );
-        let spec = make_spec(&bin, "run", &[], BTreeMap::new());
-        let code = run_test_spec(&spec, &default_cfg());
-        assert_eq!(code, 0);
-        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(run_test_spec(&make_spec(&bin, "run", &[]), &default_cfg()), 0);
     }
 
     #[test]
     fn abort_in_one_test_does_not_kill_siblings() {
-        let dir = temp_dir("abort");
-        let marker = dir.join("sibling_ran");
+        let dir = TempDir::new("abort");
+        let marker = dir.path().join("sibling_ran");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "ab",
             r#"
-            #[test]
-            fn crashes_with_abort() {
-                std::process::abort();
-            }
-            #[test]
-            fn sibling_still_runs() {
-                let p = std::env::var("SIBLING_MARKER").unwrap();
-                std::fs::write(p, "ok").unwrap();
+            #[test] fn crashes_with_abort() { std::process::abort(); }
+            #[test] fn sibling_still_runs() {
+                std::fs::write(std::env::var("SIBLING_MARKER").unwrap(), "ok").unwrap();
             }
             "#,
             true,
         );
-        let mut env_map = BTreeMap::new();
-        env_map.insert("SIBLING_MARKER".into(), marker.to_string_lossy().into_owned());
-        let spec = make_spec(&bin, "run", &[], env_map);
-        let mut cfg = default_cfg();
-        cfg.threads = 1; // Even sequentially after abort, sibling must run!
-        let code = run_test_spec(&spec, &cfg);
-        assert_eq!(code, 101);
+        let cfg = RunConfig { threads: 1, ..default_cfg() };
+        assert_eq!(run_test_spec(&make_spec(&bin, "run", &[("SIBLING_MARKER", &marker)]), &cfg), 101);
         assert_eq!(fs::read_to_string(&marker).unwrap(), "ok");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn timeout_kills_process_group_and_reaps_orphan_child() {
-        let dir = temp_dir("timeout");
-        let pidfile = dir.join("orphan.pid");
+        let dir = TempDir::new("timeout");
+        let pidfile = dir.path().join("orphan.pid");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "hang",
             r#"
-            #[test]
-            fn hangs_with_orphan() {
-                let child = std::process::Command::new("sleep")
-                    .arg("300")
-                    .spawn()
-                    .unwrap();
-                let p = std::env::var("ORPHAN_PIDFILE").unwrap();
-                std::fs::write(p, child.id().to_string()).unwrap();
-                loop {
-                    std::thread::sleep(std::time::Duration::from_secs(60));
-                }
+            #[test] fn hangs_with_orphan() {
+                let child = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+                std::fs::write(std::env::var("ORPHAN_PIDFILE").unwrap(), child.id().to_string()).unwrap();
+                loop { std::thread::sleep(std::time::Duration::from_secs(60)); }
             }
             "#,
             true,
         );
-        let mut env_map = BTreeMap::new();
-        env_map.insert("ORPHAN_PIDFILE".into(), pidfile.to_string_lossy().into_owned());
-        let spec = make_spec(&bin, "run", &[], env_map);
-        let mut cfg = default_cfg();
-        cfg.timeout_secs = 1;
+        let cfg = RunConfig { timeout_secs: 1, ..default_cfg() };
         let t0 = Instant::now();
-        let code = run_test_spec(&spec, &cfg);
-        assert_eq!(code, 101);
+        assert_eq!(run_test_spec(&make_spec(&bin, "run", &[("ORPHAN_PIDFILE", &pidfile)]), &cfg), 101);
         assert!(t0.elapsed() < Duration::from_secs(5), "timeout took too long: {:?}", t0.elapsed());
 
         let orphan_pid: i32 = fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
-        // Wait briefly for kernel process teardown, then verify orphan is dead (reaped or zombie).
         thread::sleep(Duration::from_millis(100));
-        assert!(
-            !is_process_alive(orphan_pid),
-            "orphan child {orphan_pid} survived process-group kill"
-        );
-        let _ = fs::remove_dir_all(&dir);
+        assert!(!is_process_alive(orphan_pid), "orphan child {orphan_pid} survived process-group kill");
     }
 
     #[test]
     fn retries_only_failing_test_without_rerunning_passing_sibling() {
-        let dir = temp_dir("flaky");
-        let flaky_file = dir.join("flaky_count");
-        let stable_file = dir.join("stable_count");
+        let dir = TempDir::new("flaky");
+        let (flaky_file, stable_file) = (dir.path().join("flaky_count"), dir.path().join("stable_count"));
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "flk",
             r#"
             fn bump(var: &str) -> usize {
@@ -975,37 +793,26 @@ mod tests {
                 std::fs::write(&p, n.to_string()).unwrap();
                 n
             }
-            #[test]
-            fn flaky_passes_on_second_try() {
+            #[test] fn flaky_passes_on_second_try() {
                 let n = bump("FLAKY_FILE");
                 assert!(n >= 2, "intentional flake on attempt {n}");
             }
-            #[test]
-            fn stable_runs_once() {
-                bump("STABLE_FILE");
-            }
+            #[test] fn stable_runs_once() { bump("STABLE_FILE"); }
             "#,
             true,
         );
-        let mut env_map = BTreeMap::new();
-        env_map.insert("FLAKY_FILE".into(), flaky_file.to_string_lossy().into_owned());
-        env_map.insert("STABLE_FILE".into(), stable_file.to_string_lossy().into_owned());
-        let spec = make_spec(&bin, "run", &[], env_map);
-        let mut cfg = default_cfg();
-        cfg.retries = 2;
-        let code = run_test_spec(&spec, &cfg);
-        assert_eq!(code, 0);
+        let spec = make_spec(&bin, "run", &[("FLAKY_FILE", &flaky_file), ("STABLE_FILE", &stable_file)]);
+        assert_eq!(run_test_spec(&spec, &RunConfig { retries: 2, ..default_cfg() }), 0);
         assert_eq!(fs::read_to_string(&flaky_file).unwrap().trim(), "2");
         assert_eq!(fs::read_to_string(&stable_file).unwrap().trim(), "1");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn custom_harness_kind_runs_directly_once() {
-        let dir = temp_dir("custom");
-        let count_file = dir.join("count");
+        let dir = TempDir::new("custom");
+        let count_file = dir.path().join("count");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "cust",
             r#"
             fn main() {
@@ -1017,100 +824,67 @@ mod tests {
             "#,
             false,
         );
-        let mut env_map = BTreeMap::new();
-        env_map.insert("COUNT_FILE".into(), count_file.to_string_lossy().into_owned());
-        let spec = make_spec(&bin, "run-custom", &[], env_map);
-        let code = run_test_spec(&spec, &default_cfg());
-        assert_eq!(code, 0);
+        assert_eq!(run_test_spec(&make_spec(&bin, "run-custom", &[("COUNT_FILE", &count_file)]), &default_cfg()), 0);
         assert_eq!(fs::read_to_string(&count_file).unwrap().trim(), "1");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn ignored_tests_are_skipped_by_default_and_filter_works() {
-        let dir = temp_dir("ignored");
+        let dir = TempDir::new("ignored");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "ign",
             r#"
-            #[test]
-            fn alpha_ok() {}
-            #[test]
-            fn beta_fails() { panic!("boom"); }
-            #[test]
-            #[ignore]
-            fn gamma_ignored() { panic!("must not run"); }
+            #[test] fn alpha_ok() {}
+            #[test] fn beta_fails() { panic!("boom"); }
+            #[test] #[ignore] fn gamma_ignored() { panic!("must not run"); }
             "#,
             true,
         );
-        let spec = make_spec(&bin, "run", &[], BTreeMap::new());
-        let mut cfg = default_cfg();
-        cfg.filter = "alpha".to_string();
-        assert_eq!(run_test_spec(&spec, &cfg), 0);
-
-        cfg.filter = "gamma".to_string();
-        assert_eq!(run_test_spec(&spec, &cfg), 0); // ignored, so not executed!
-        let _ = fs::remove_dir_all(&dir);
+        let spec = make_spec(&bin, "run", &[]);
+        assert_eq!(run_test_spec(&spec, &RunConfig { filter: "alpha".into(), ..default_cfg() }), 0);
+        assert_eq!(run_test_spec(&spec, &RunConfig { filter: "gamma".into(), ..default_cfg() }), 0);
     }
 
     #[test]
     fn large_output_does_not_deadlock_pipes() {
-        let dir = temp_dir("bigout");
+        let dir = TempDir::new("bigout");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "big",
             r#"
-            #[test]
-            fn emits_512k_stdout_and_stderr() {
+            #[test] fn emits_512k_stdout_and_stderr() {
                 let chunk = "x".repeat(4096);
-                for _ in 0..64 {
-                    println!("{chunk}");
-                    eprintln!("{chunk}");
-                }
+                for _ in 0..64 { println!("{chunk}"); eprintln!("{chunk}"); }
             }
             "#,
             true,
         );
-        let spec = make_spec(&bin, "run", &[], BTreeMap::new());
-        let code = run_test_spec(&spec, &default_cfg());
-        assert_eq!(code, 0);
-        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(run_test_spec(&make_spec(&bin, "run", &[]), &default_cfg()), 0);
     }
 
     #[test]
     fn leaked_background_child_holding_stdout_does_not_hang() {
-        let dir = temp_dir("leakfd");
-        let pidfile = dir.join("leaked.pid");
+        let dir = TempDir::new("leakfd");
+        let pidfile = dir.path().join("leaked.pid");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "leak",
             r#"
-            #[test]
-            fn spawns_sleep_and_returns_ok() {
-                let child = std::process::Command::new("sleep")
-                    .arg("300")
-                    .spawn()
-                    .unwrap();
-                let p = std::env::var("LEAK_PIDFILE").unwrap();
-                std::fs::write(p, child.id().to_string()).unwrap();
+            #[test] fn spawns_sleep_and_returns_ok() {
+                let child = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+                std::fs::write(std::env::var("LEAK_PIDFILE").unwrap(), child.id().to_string()).unwrap();
             }
             "#,
             true,
         );
-        let mut env_map = BTreeMap::new();
-        env_map.insert("LEAK_PIDFILE".into(), pidfile.to_string_lossy().into_owned());
-        let spec = make_spec(&bin, "run", &[], env_map);
         let t0 = Instant::now();
-        let code = run_test_spec(&spec, &default_cfg());
-        assert_eq!(code, 0);
+        assert_eq!(run_test_spec(&make_spec(&bin, "run", &[("LEAK_PIDFILE", &pidfile)]), &default_cfg()), 0);
         assert!(t0.elapsed() < Duration::from_secs(3), "hung waiting on leaked child: {:?}", t0.elapsed());
+
         let leaked_pid: i32 = fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
         thread::sleep(Duration::from_millis(100));
-        assert!(
-            !is_process_alive(leaked_pid),
-            "leaked child {leaked_pid} still alive"
-        );
-        let _ = fs::remove_dir_all(&dir);
+        assert!(!is_process_alive(leaked_pid), "leaked child {leaked_pid} still alive");
     }
 
     #[test]
@@ -1127,47 +901,39 @@ mod tests {
 
     #[test]
     fn failed_case_recording_and_exact_case_rerun_skips_passing_tests() {
-        let dir = temp_dir("failed-cases");
-        let counts_file = dir.join("counts.log");
-        let failed_file = dir.join("failed.cases");
-        let fixture_file = dir.join("workspace.fixture");
+        let dir = TempDir::new("failed-cases");
+        let (counts_file, failed_file, fixture_file) = (
+            dir.path().join("counts.log"),
+            dir.path().join("failed.cases"),
+            dir.path().join("workspace.fixture"),
+        );
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "partial",
             r#"
             fn record(name: &str) {
                 use std::io::Write;
-                let p = std::env::var("COUNTS_FILE").unwrap();
-                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap();
+                let mut f = std::fs::OpenOptions::new().create(true).append(true)
+                    .open(std::env::var("COUNTS_FILE").unwrap()).unwrap();
                 f.write_all(format!("{name}\n").as_bytes()).unwrap();
             }
-            #[test]
-            fn passing_one() { record("passing_one"); }
-            #[test]
-            fn passing_two() { record("passing_two"); }
-            #[test]
-            fn needs_workspace_fixture() {
+            #[test] fn passing_one() { record("passing_one"); }
+            #[test] fn passing_two() { record("passing_two"); }
+            #[test] fn needs_workspace_fixture() {
                 record("needs_workspace_fixture");
-                let p = std::env::var("FIXTURE_FILE").unwrap();
-                let body = std::fs::read_to_string(p).expect("missing workspace fixture");
+                let body = std::fs::read_to_string(std::env::var("FIXTURE_FILE").unwrap())
+                    .expect("missing workspace fixture");
                 assert_eq!(body.trim(), "present");
             }
             "#,
             true,
         );
-        let mut env_map = BTreeMap::new();
-        env_map.insert("COUNTS_FILE".into(), counts_file.to_string_lossy().into_owned());
-        env_map.insert("FIXTURE_FILE".into(), fixture_file.to_string_lossy().into_owned());
-        let spec = make_spec(&bin, "run", &[], env_map);
+        let spec = make_spec(&bin, "run", &[("COUNTS_FILE", &counts_file), ("FIXTURE_FILE", &fixture_file)]);
 
-        // Pass 1: fixture missing -> 2 pass, 1 fails and is recorded to failed_file.
-        let mut pass1_cfg = default_cfg();
-        pass1_cfg.failed_out = Some(failed_file.clone());
-        assert_eq!(run_test_spec(&spec, &pass1_cfg), 101);
+        assert_eq!(run_test_spec(&spec, &RunConfig { failed_out: Some(failed_file.clone()), ..default_cfg() }), 101);
         let recorded = fs::read_to_string(&failed_file).unwrap();
         assert_eq!(recorded, "needs_workspace_fixture\n");
 
-        // Pass 2: mount fixture and re-run ONLY the recorded failing case.
         fs::write(&fixture_file, "present\n").unwrap();
         let mut pass2_cfg = default_cfg();
         parse_case_lines(&recorded, &mut pass2_cfg.exact_cases);
@@ -1178,33 +944,28 @@ mod tests {
         assert_eq!(count_of("passing_one"), 1, "passing_one must not re-run on pass 2");
         assert_eq!(count_of("passing_two"), 1, "passing_two must not re-run on pass 2");
         assert_eq!(count_of("needs_workspace_fixture"), 2, "failed case must re-run on pass 2");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn fail_fast_and_custom_harness_clear_failed_cases_file() {
-        let dir = temp_dir("clear-failed");
-        let failed_file = dir.join("failed.cases");
+        let dir = TempDir::new("clear-failed");
+        let failed_file = dir.path().join("failed.cases");
         let bin = compile_test_bin(
-            &dir,
+            dir.path(),
             "ff",
             r#"
-            #[test]
-            fn aaa_fails() { panic!("boom"); }
-            #[test]
-            fn zzz_skipped() {}
+            #[test] fn aaa_fails() { panic!("boom"); }
+            #[test] fn zzz_skipped() {}
             "#,
             true,
         );
-        let spec = make_spec(&bin, "run", &[], BTreeMap::new());
-        let mut cfg = default_cfg();
-        cfg.threads = 1;
-        cfg.fail_fast = true;
-        cfg.failed_out = Some(failed_file.clone());
-        assert_eq!(run_test_spec(&spec, &cfg), 101);
-        // Because zzz_skipped was skipped by fail-fast, failed_out must be empty
-        // so pass-2 runs the entire binary rather than dropping skipped tests.
+        let cfg = RunConfig {
+            threads: 1,
+            fail_fast: true,
+            failed_out: Some(failed_file.clone()),
+            ..default_cfg()
+        };
+        assert_eq!(run_test_spec(&make_spec(&bin, "run", &[]), &cfg), 101);
         assert_eq!(fs::read_to_string(&failed_file).unwrap(), "");
-        let _ = fs::remove_dir_all(&dir);
     }
 }
