@@ -17,7 +17,7 @@ import (
 
 type Replay struct{}
 
-type ReplayBuild struct {
+type WorkspaceBuild struct {
 	Marks          *dagger.Directory
 	Logs           *dagger.Directory
 	Finals         *dagger.Directory
@@ -26,7 +26,7 @@ type ReplayBuild struct {
 	RunnerCommands []string
 }
 
-type ReplayDetached struct {
+type CompiledDependencies struct {
 	Outputs     []string
 	Directories []*dagger.Directory
 	Paths       []string
@@ -35,17 +35,19 @@ type ReplayDetached struct {
 	Outside     bool
 }
 
-type ReplayWaves struct {
+type ResolvedBuildScripts struct {
 	Pass     *dagger.Container
 	Archives *dagger.Directory
 	Answers  *dagger.Directory
 	More     bool
-	Built    *ReplayDetached
+	Built    *CompiledDependencies
 }
 
-type ReplaySources struct {
-	Directories []*dagger.Directory
-	Prebuilt    []*dagger.Directory
+type UnpackedSources struct {
+	CrateDirs    []string
+	Directories  []*dagger.Directory
+	PrebuiltDirs []string
+	Prebuilt     []*dagger.Directory
 }
 
 type artifact struct {
@@ -131,7 +133,7 @@ type script struct {
 	View     string   `json:"view"`
 }
 
-type wavePlan struct {
+type buildScriptPlan struct {
 	Supported bool `json:"supported"`
 	More      bool `json:"more"`
 	planBase
@@ -139,7 +141,7 @@ type wavePlan struct {
 	Scripts []script   `json:"scripts"`
 }
 
-type waveWorkspace struct {
+type buildScriptWorkspace struct {
 	Members       []string `json:"members"`
 	Inheriting    []string `json:"inheriting"`
 	ExtraInputs   []string `json:"extraInputs"`
@@ -150,22 +152,22 @@ type waveWorkspace struct {
 	RustDirs      []string `json:"rustDirs"`
 }
 
-type detachedPlan struct {
+type dependencyPlan struct {
 	planBase
 	Reads []artifact `json:"reads"`
 }
 
-type scheduledJob struct {
+type compileJob struct {
 	Script string `json:"script"`
 	Listed bool   `json:"listed"`
 }
 
-type scheduleRequest struct {
-	Jobs        []scheduledJob `json:"jobs"`
-	Tests       []string       `json:"tests"`
-	Tolerate    bool           `json:"tolerate"`
-	Incremental bool           `json:"incremental"`
-	Toolchain   string         `json:"toolchain"`
+type compileRequest struct {
+	Jobs        []compileJob `json:"jobs"`
+	Tests       []string     `json:"tests"`
+	Tolerate    bool         `json:"tolerate"`
+	Incremental bool         `json:"incremental"`
+	Toolchain   string       `json:"toolchain"`
 }
 
 var (
@@ -184,7 +186,7 @@ const (
 	stateDir = "/inc/state"
 )
 
-func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
+func (m *Replay) FetchCrates(crates string) (*dagger.Directory, error) {
 	var list []crate
 	if err := json.Unmarshal([]byte(crates), &list); err != nil {
 		return nil, fmt.Errorf("crates: %w", err)
@@ -199,7 +201,7 @@ func (m *Replay) Archives(crates string) (*dagger.Directory, error) {
 	return dag.Directory().WithFiles(".", files), nil
 }
 
-func (m *Replay) Sources(
+func (m *Replay) UnpackSources(
 	ctx context.Context,
 	toolchain *dagger.Container,
 	crates string,
@@ -207,7 +209,7 @@ func (m *Replay) Sources(
 	archives *dagger.Directory,
 	// +optional
 	prebuilt string,
-) (*ReplaySources, error) {
+) (*UnpackedSources, error) {
 	var list []crate
 	if err := json.Unmarshal([]byte(crates), &list); err != nil {
 		return nil, fmt.Errorf("crates: %w", err)
@@ -222,7 +224,20 @@ func (m *Replay) Sources(
 	if err != nil {
 		return nil, err
 	}
-	return &ReplaySources{Directories: unpackCrates(toolchain, list), Prebuilt: outs}, nil
+	crateDirs := make([]string, len(list))
+	for i, c := range list {
+		crateDirs[i] = c.Path
+	}
+	prebuiltDirs := make([]string, len(built))
+	for i, p := range built {
+		prebuiltDirs[i] = p.Path
+	}
+	return &UnpackedSources{
+		CrateDirs:    crateDirs,
+		Directories:  unpackCrates(toolchain, list),
+		PrebuiltDirs: prebuiltDirs,
+		Prebuilt:     outs,
+	}, nil
 }
 
 func readPlan(ctx context.Context, planner *dagger.Container) (*planFile, error) {
@@ -261,6 +276,9 @@ func unpackOutput(toolchain *dagger.Container, file *dagger.File, at string) *da
 }
 
 func unpackOutputs(ctx context.Context, toolchain *dagger.Container, archives *dagger.Directory, built []prebuiltOutput) ([]*dagger.Directory, error) {
+	if len(built) > 0 && archives == nil {
+		return nil, errors.New("prebuilt outputs require an archives directory")
+	}
 	outs, errs := make([]*dagger.Directory, len(built)), make([]error, len(built))
 	var wg sync.WaitGroup
 	for i, p := range built {
@@ -305,19 +323,22 @@ func unpackAll(ctx context.Context, toolchain *dagger.Container, archives *dagge
 	return nil
 }
 
-func mapSources(crates []crate, prebuilt []prebuiltOutput, sources *ReplaySources) (map[string]*dagger.Directory, error) {
-	if len(crates) != len(sources.Directories) {
-		return nil, fmt.Errorf("%d crates for %d sources", len(crates), len(sources.Directories))
+func mapSources(sources *UnpackedSources) (map[string]*dagger.Directory, error) {
+	if sources == nil {
+		return map[string]*dagger.Directory{}, nil
 	}
-	if len(prebuilt) != len(sources.Prebuilt) {
-		return nil, fmt.Errorf("%d prebuilt outputs for %d sources", len(prebuilt), len(sources.Prebuilt))
+	if len(sources.CrateDirs) != len(sources.Directories) {
+		return nil, fmt.Errorf("%d crate paths for %d directories", len(sources.CrateDirs), len(sources.Directories))
 	}
-	unpacked := make(map[string]*dagger.Directory, len(crates)+len(prebuilt))
-	for i, c := range crates {
-		unpacked[c.Path] = sources.Directories[i]
+	if len(sources.PrebuiltDirs) != len(sources.Prebuilt) {
+		return nil, fmt.Errorf("%d prebuilt paths for %d directories", len(sources.PrebuiltDirs), len(sources.Prebuilt))
 	}
-	for i, p := range prebuilt {
-		unpacked[p.Path] = sources.Prebuilt[i]
+	unpacked := make(map[string]*dagger.Directory, len(sources.CrateDirs)+len(sources.PrebuiltDirs))
+	for i, dir := range sources.CrateDirs {
+		unpacked[dir] = sources.Directories[i]
+	}
+	for i, dir := range sources.PrebuiltDirs {
+		unpacked[dir] = sources.Prebuilt[i]
 	}
 	return unpacked, nil
 }
@@ -341,7 +362,7 @@ func mountPlanInputs(ctr *dagger.Container, sources, prebuilt []string, unpacked
 func reads(u unit) []artifact { return append(append([]artifact{}, u.Inputs...), u.Helpers...) }
 
 func isOptimizedBuild(u unit) bool {
-	return u.OptLevel == "2" || u.OptLevel == "3" || u.OptLevel == "s" || u.OptLevel == "z"
+	return u.OptLevel == "1" || u.OptLevel == "2" || u.OptLevel == "3" || u.OptLevel == "s" || u.OptLevel == "z"
 }
 
 func unitIncrementalKey(u unit, toolchain string) string {
@@ -353,7 +374,7 @@ func unitIncrementalKey(u unit, toolchain string) string {
 	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:16])
 }
 
-func loadDetached(d *ReplayDetached) map[string]*result {
+func loadCompiledDependencies(d *CompiledDependencies) map[string]*result {
 	built := map[string]*result{}
 	if d == nil {
 		return built

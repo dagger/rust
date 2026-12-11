@@ -71,10 +71,10 @@ ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
     incremental: false,
     toolchain: "",
   }}) :: String!
-  replay.schedule(
+  replay.compileWorkspace(
     planner: built,
     bases: names.map { _ => toolchain },
-    sources: replay.sources(toolchain: toolchain, crates: "[]"),
+    sources: replay.unpackSources(toolchain: toolchain, crates: "[]"),
     request: req,
   ).marks.sync
   null

@@ -145,7 +145,7 @@ type Rust {
   form (for example, `["proto:protobuf-compiler", "zstd-sys:cmake,pkg-config"]`).
   Derives one cached `apt-get install` layer per unique sorted apt-package set
   on top of `toolchain` and applies it only to matching workspace or third-party
-  packages, leaving sibling crates and unrelated `Detached` crates untouched.
+  packages, leaving sibling crates and unrelated third-party crates untouched.
   """
   pub packageApt: [String!]! = []
 
@@ -409,7 +409,7 @@ type Rust {
   let preloadCrates(stubbed: Container!, crates: [LockedCrate!]!): Container! {
     let sample = crates[0]!
     let cache = exec(stubbed, ["/w/planner", "registry-cache", sample.name, sample.version]).stdout.trimSuffix("\n")
-    stubbed.withDirectory(cache, replay.archives(JSON.encode(crates) :: String!)).sync
+    stubbed.withDirectory(cache, replay.fetchCrates(JSON.encode(crates) :: String!)).sync
   }
 
   let planning(
@@ -439,9 +439,9 @@ type Rust {
     let extAns = if (build == null) { null } else { build!.extAnswers }
     let extArc = if (build == null) { gitArchives } else { build!.extArchives }
     let ext = if (extScopedPkgs.isEmpty) {
-      replay.waves(toolchain: rust, planner: planner, command: extCommand, answers: extAns, archives: extArc)
+      replay.resolveBuildScripts(toolchain: rust, planner: planner, command: extCommand, answers: extAns, archives: extArc)
     } else {
-      replay.waves(toolchain: rust, planner: planner, command: extCommand, answers: extAns, archives: extArc,
+      replay.resolveBuildScripts(toolchain: rust, planner: planner, command: extCommand, answers: extAns, archives: extArc,
         scopedPackages: extScopedPkgs, scopedContainers: extScopedPkgs.map { p => scopedContainers.get(p)! })
     }
     if (!ext.more) {
@@ -451,16 +451,16 @@ type Rust {
       let ans = if (build == null) { ext.answers } else { ext.answers.withDirectory("/", build!.answers) }
       let arc = if (build == null) { ext.archives } else { ext.archives.withDirectory("/", build!.archives) }
       let ws = if (allScopedPkgs.isEmpty) {
-        replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+        replay.resolveBuildScripts(toolchain: rust, planner: ext.pass, command: wsCommand,
           answers: ans, archives: arc, prebuilt: ext.built,
           clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace)
       } else if (lint == null) {
-        replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+        replay.resolveBuildScripts(toolchain: rust, planner: ext.pass, command: wsCommand,
           answers: ans, archives: arc, prebuilt: ext.built,
           clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace,
           scopedPackages: allScopedPkgs, scopedContainers: allScopedPkgs.map { p => scopedContainers.get(p)! })
       } else {
-        replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+        replay.resolveBuildScripts(toolchain: rust, planner: ext.pass, command: wsCommand,
           answers: ans, archives: arc, prebuilt: ext.built,
           clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace,
           scopedPackages: allScopedPkgs, scopedContainers: allScopedPkgs.map { p => scopedContainers.get(p)! },

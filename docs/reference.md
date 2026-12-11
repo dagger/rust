@@ -145,4 +145,4 @@ rust.withPackageTool(
 ).check(ws)
 ```
 
-`tool` is mounted read-only at `/tools/<name>` only on the named packages' build scripts, compiles, tests, and `run` containers, prepending `/tools/<name>/<bin>` to `PATH`. Unrelated sibling crates and unrelated `Detached` third-party crates keep the untouched `toolchain` and incur zero cache invalidation.
+`tool` is mounted read-only at `/tools/<name>` only on the named packages' build scripts, compiles, tests, and `run` containers, prepending `/tools/<name>/<bin>` to `PATH`. Unrelated sibling crates and unrelated third-party crates keep the untouched `toolchain` and incur zero cache invalidation.

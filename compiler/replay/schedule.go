@@ -64,7 +64,7 @@ func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
 	return f, nil
 }
 
-func (m *Replay) Detached(
+func (m *Replay) CompileDependencies(
 	ctx context.Context,
 	toolchain *dagger.Container,
 	archives *dagger.Directory,
@@ -73,22 +73,22 @@ func (m *Replay) Detached(
 	scopedPackages []string,
 	// +optional
 	scopedContainers []*dagger.Container,
-) (*ReplayDetached, error) {
+) (*CompiledDependencies, error) {
 	scoped, err := mapScopedBases(scopedPackages, scopedContainers)
 	if err != nil {
 		return nil, err
 	}
 	body, err := plan.Contents(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("detached plan: %w", err)
+		return nil, fmt.Errorf("dependency plan: %w", err)
 	}
-	var p detachedPlan
+	var p dependencyPlan
 	if err := json.Unmarshal([]byte(body), &p); err != nil {
-		return nil, fmt.Errorf("detached plan: %w", err)
+		return nil, fmt.Errorf("dependency plan: %w", err)
 	}
 	for _, u := range p.Units {
 		if u.View != "" {
-			return nil, fmt.Errorf("%s: a detached unit has inputs the plan generated", u.name())
+			return nil, fmt.Errorf("%s: a dependency unit has inputs the plan generated", u.name())
 		}
 	}
 	unpacked := map[string]*dagger.Directory{}
@@ -106,12 +106,12 @@ func (m *Replay) Detached(
 	if err != nil {
 		return nil, err
 	}
-	out := &ReplayDetached{}
+	out := &CompiledDependencies{}
 	statuses := make([]*dagger.File, len(p.Units))
 	for i, u := range p.Units {
 		r := results[u.Out]
 		if r.outside {
-			return &ReplayDetached{Outside: true}, nil
+			return &CompiledDependencies{Outside: true}, nil
 		}
 		out.Outputs = append(out.Outputs, u.Out)
 		out.Directories = append(out.Directories, r.dir)
@@ -125,18 +125,18 @@ func (m *Replay) Detached(
 	return out, nil
 }
 
-func (m *Replay) Schedule(
+func (m *Replay) CompileWorkspace(
 	ctx context.Context,
 	planner *dagger.Container,
 	bases []*dagger.Container,
-	sources *ReplaySources,
+	sources *UnpackedSources,
 	// +optional
-	detached *ReplayDetached,
+	dependencies *CompiledDependencies,
 	// +optional
 	runners []*dagger.Container,
 	request string,
-) (*ReplayBuild, error) {
-	var req scheduleRequest
+) (*WorkspaceBuild, error) {
+	var req compileRequest
 	if err := json.Unmarshal([]byte(request), &req); err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
@@ -176,13 +176,13 @@ func (m *Replay) Schedule(
 		}
 		runnerCmds[i] = string(raw)
 	}
-	unpacked, err := mapSources(p.Crates, p.Prebuilt, sources)
+	unpacked, err := mapSources(sources)
 	if err != nil {
 		return nil, err
 	}
-	built, marks := loadDetached(detached), dag.Directory()
-	if detached != nil {
-		marks = detached.Marks
+	built, marks := loadCompiledDependencies(dependencies), dag.Directory()
+	if dependencies != nil {
+		marks = dependencies.Marks
 	}
 	w := &walk{
 		units: units, base: func(i int) *dagger.Container { return bases[i] },
@@ -205,7 +205,7 @@ func (m *Replay) Schedule(
 		return nil, err
 	}
 	finals, hasFinals := assembleFinals(p.Units, results)
-	out := &ReplayBuild{Logs: dag.Directory(), Finals: finals, HasFinals: hasFinals, Runners: prepared, RunnerCommands: runnerCmds}
+	out := &WorkspaceBuild{Logs: dag.Directory(), Finals: finals, HasFinals: hasFinals, Runners: prepared, RunnerCommands: runnerCmds}
 	statuses := make([]*dagger.File, len(units))
 	for i, u := range units {
 		r := results[u.Out]
@@ -468,9 +468,8 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 		}
 	}
 
-	// Pipeline quit-on-rmeta only for non-incremental optimized workspace libs emitting link artifacts.
-	pipeline := incKey == "" && !u.External && !skipped && u.Kind == "lib" &&
-		isOptimizedBuild(u) && len(metaNames) > 0 && (len(linkNames) > 0 || len(u.Finals) > 0)
+	// Pipeline quit-on-rmeta for non-incremental optimized libraries emitting link artifacts.
+	pipeline := shouldPipeline(u, incKey, skipped, len(metaNames), len(linkNames))
 	mode, priority, stepState := "compile", height, state
 	if pipeline {
 		mode, priority, stepState = "meta", height+1000, "-"
@@ -501,7 +500,12 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 		asyncLink = true
 		go func() {
 			defer close(r.linkDone)
-			full, st, _, err := execStep(ctx, ctr, "compile", dest, id, u, tolerate, listed, state, height, slots, nil)
+			// Keep tolerate so pipelined and non-pipelined compiles share the same cache key;
+			// if post-metadata codegen/link triggers .outside, re-run with tolerate="0" to surface the real error.
+			full, st, fullContents, err := execStep(ctx, ctr, "compile", dest, id, u, tolerate, listed, state, height, slots, nil)
+			if err == nil && tolerate != "0" && strings.Contains(fullContents, "\t") {
+				full, st, _, err = execStep(ctx, ctr, "compile", dest, id, u, "0", listed, state, height, slots, nil)
+			}
 			if err != nil {
 				r.linkErr, r.rootErr = err, true
 				return
@@ -548,19 +552,32 @@ func syncDirFiles(ctx context.Context, r *result, id string, dir *dagger.Directo
 	return nil
 }
 
+func shouldPipeline(u unit, incKey string, skipped bool, metaCount, linkCount int) bool {
+	return incKey == "" && !skipped && u.Kind == "lib" && isOptimizedBuild(u) &&
+		metaCount > 0 && (linkCount > 0 || len(u.Finals) > 0)
+}
+
 func heightsOf(units []unit, consumers map[string][]string) map[string]int64 {
-	heights := map[string]int64{}
+	weights := make(map[string]int64, len(units))
+	for _, u := range units {
+		weights[u.Out] = 1 + int64(len(u.Deps))
+	}
+	heights := make(map[string]int64, len(units))
 	var of func(string) int64
 	of = func(out string) int64 {
 		if v, ok := heights[out]; ok {
 			return v
 		}
-		heights[out] = 1
+		w := weights[out]
+		if w == 0 {
+			w = 1
+		}
+		heights[out] = w
 		var above int64
 		for _, up := range consumers[out] {
 			above = max(above, of(up))
 		}
-		heights[out] = 1 + above
+		heights[out] = w + above
 		return heights[out]
 	}
 	for _, u := range units {

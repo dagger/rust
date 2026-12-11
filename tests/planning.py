@@ -103,10 +103,10 @@ class CacheTrace(unittest.TestCase):
         self.assertEqual(result["plan_ran"], {"workspace:d"})
 
     def test_cached_replay_noop_satisfies_require_steps(self):
-        result = self._trace('''1 : Replay.waves(command: ["/w/planner", "plan", "build", "wave"])
-1 : Replay.waves CACHED [0.0s]
-2 : Replay.schedule(request: "{}")
-2 : Replay.schedule CACHED [0.0s]
+        result = self._trace('''1 : Replay.resolveBuildScripts(command: ["/w/planner", "plan", "build", "wave"])
+1 : Replay.resolveBuildScripts CACHED [0.0s]
+2 : Replay.compileWorkspace(request: "{}")
+2 : Replay.compileWorkspace CACHED [0.0s]
 ''')
         self.assertFalse(result["layers"])
         self.assertFalse(result["compiled"])

@@ -216,7 +216,7 @@ func TestGatePreAcquiredRelease(t *testing.T) {
 	}
 }
 
-func TestWaveHelpers(t *testing.T) {
+func TestBuildScriptHelpers(t *testing.T) {
 	body := `
 mod schema {
     include!("src/schema.rs");
@@ -246,8 +246,8 @@ fn main() { println!("ignored string"); }
 		t.Fatalf("expected nested exclude to drop when explicitly included, got %v", exc2)
 	}
 
-	// Detached/prebuilt results have done == nil and must not deadlock in finished().
-	loaded := loadDetached(&ReplayDetached{
+	// Prebuilt dependency results have done == nil and must not deadlock in finished().
+	loaded := loadCompiledDependencies(&CompiledDependencies{
 		Outputs:     []string{"/t/a/out"},
 		Directories: []*dagger.Directory{nil},
 		Paths:       []string{"/t/a/out/liba.rlib", "/t/missing/out/libx.rlib"},
@@ -425,5 +425,126 @@ func TestPackageIncludePatterns(t *testing.T) {
 	subWant := []string{"crates/app/data/**", "crates/app/schema.json", "crates/app/schema.json/**"}
 	if !slices.Equal(subGot, subWant) {
 		t.Fatalf("packageIncludePatterns(sub) = %#v, want %#v", subGot, subWant)
+	}
+}
+
+func TestHeightsOfDependencyWeighted(t *testing.T) {
+	heavyDeps := make([]string, 10)
+	for i := range heavyDeps {
+		heavyDeps[i] = "/t/ext-" + string(rune('a'+i))
+	}
+	units := []unit{
+		{Out: "/t/heavy-dep"},
+		{Out: "/t/heavy", Deps: append([]string{"/t/heavy-dep"}, heavyDeps...)},
+		{Out: "/t/tiny"},
+		{Out: "/t/chain-1"},
+		{Out: "/t/chain-2", Deps: []string{"/t/chain-1"}},
+		{Out: "/t/chain-3", Deps: []string{"/t/chain-2"}},
+		{Out: "/t/chain-4", Deps: []string{"/t/chain-3"}},
+	}
+	consumers := map[string][]string{}
+	for _, u := range units {
+		for _, d := range u.Deps {
+			consumers[d] = append(consumers[d], u.Out)
+		}
+	}
+
+	heights := heightsOf(units, consumers)
+
+	// Strict monotonicity along every in-walk dependency edge.
+	for _, u := range units {
+		for _, d := range u.Deps {
+			if dh, ok := heights[d]; ok && dh <= heights[u.Out] {
+				t.Errorf("monotonicity violated: dep %s (%d) <= consumer %s (%d)", d, dh, u.Out, heights[u.Out])
+			}
+		}
+	}
+
+	// Heavy fan-in leaf (11 deps -> weight 12) and its direct dep (weight 1 + 12 = 13)
+	// beat both a tiny leaf (1) and a 4-crate micro-chain (1 + 2 + 2 + 2 = 7).
+	if heights["/t/heavy"] <= heights["/t/tiny"] {
+		t.Errorf("heavy leaf (%d) should beat tiny leaf (%d)", heights["/t/heavy"], heights["/t/tiny"])
+	}
+	if heights["/t/heavy"] <= heights["/t/chain-1"] {
+		t.Errorf("heavy leaf (%d) should beat short micro-crate chain root (%d)", heights["/t/heavy"], heights["/t/chain-1"])
+	}
+	if heights["/t/heavy-dep"] <= heights["/t/chain-1"] {
+		t.Errorf("heavy leaf's direct dep (%d) should beat short micro-crate chain root (%d)", heights["/t/heavy-dep"], heights["/t/chain-1"])
+	}
+}
+
+func TestMapSources(t *testing.T) {
+	if got, err := mapSources(nil); err != nil || len(got) != 0 {
+		t.Fatalf("mapSources(nil) = (%v, %v), want empty map, nil", got, err)
+	}
+	if _, err := mapSources(&UnpackedSources{CrateDirs: []string{"/c/a"}}); err == nil {
+		t.Fatalf("expected error on mismatched crate paths and directories")
+	}
+	if _, err := mapSources(&UnpackedSources{PrebuiltDirs: []string{"/t/b"}}); err == nil {
+		t.Fatalf("expected error on mismatched prebuilt paths and directories")
+	}
+	crateDir := &dagger.Directory{}
+	prebuiltDir := &dagger.Directory{}
+	got, err := mapSources(&UnpackedSources{
+		CrateDirs:    []string{"/cargo/serde-1.0.0"},
+		Directories:  []*dagger.Directory{crateDir},
+		PrebuiltDirs: []string{"/t/debug/build/foo/out"},
+		Prebuilt:     []*dagger.Directory{prebuiltDir},
+	})
+	if err != nil {
+		t.Fatalf("mapSources: %v", err)
+	}
+	if got["/cargo/serde-1.0.0"] != crateDir {
+		t.Fatalf("crate path mapped to wrong directory")
+	}
+	if got["/t/debug/build/foo/out"] != prebuiltDir {
+		t.Fatalf("prebuilt path mapped to wrong directory")
+	}
+	if len(got) != 2 {
+		t.Fatalf("len(mapSources) = %d, want 2", len(got))
+	}
+}
+
+func TestIsOptimizedBuildAndShouldPipeline(t *testing.T) {
+	for _, lvl := range []string{"1", "2", "3", "s", "z"} {
+		if !isOptimizedBuild(unit{OptLevel: lvl}) {
+			t.Errorf("isOptimizedBuild(opt-level=%q) = false, want true", lvl)
+		}
+	}
+	for _, lvl := range []string{"", "0"} {
+		if isOptimizedBuild(unit{OptLevel: lvl}) {
+			t.Errorf("isOptimizedBuild(opt-level=%q) = true, want false", lvl)
+		}
+	}
+
+	optExt := unit{Kind: "lib", External: true, OptLevel: "1"}
+	optWs := unit{Kind: "lib", External: false, OptLevel: "2"}
+	optFinals := unit{Kind: "lib", External: false, OptLevel: "3", Finals: []finalFile{{Path: "/t/release/liba.so", Name: "liba.so"}}}
+	devLib := unit{Kind: "lib", External: false, OptLevel: "0"}
+	optTest := unit{Kind: "test", External: false, OptLevel: "2"}
+
+	cases := []struct {
+		name      string
+		u         unit
+		incKey    string
+		skipped   bool
+		metaCount int
+		linkCount int
+		want      bool
+	}{
+		{"opt-1 external lib with rmeta+rlib", optExt, "", false, 1, 1, true},
+		{"opt-2 workspace lib with rmeta+rlib", optWs, "", false, 1, 1, true},
+		{"opt-3 workspace lib with rmeta+finals", optFinals, "", false, 1, 0, true},
+		{"dev opt-0 lib never pipelines", devLib, "", false, 1, 1, false},
+		{"incremental lib skips pipelining", optWs, "rust-inc:app:abc", false, 1, 1, false},
+		{"skipped unit skips pipelining", optWs, "", true, 1, 1, false},
+		{"test binary skips pipelining", optTest, "", false, 1, 1, false},
+		{"no rmeta skips pipelining", optExt, "", false, 0, 1, false},
+		{"no link or finals skips pipelining", optExt, "", false, 1, 0, false},
+	}
+	for _, tc := range cases {
+		if got := shouldPipeline(tc.u, tc.incKey, tc.skipped, tc.metaCount, tc.linkCount); got != tc.want {
+			t.Errorf("%s: shouldPipeline = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

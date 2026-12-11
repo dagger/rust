@@ -1,6 +1,6 @@
 # Architecture
 
-`dagger/rust` turns an unmodified Cargo workspace into a per-crate Dagger DAG. Third-party dependencies (`detachedUnits`), build scripts, test runs, and release/LTO builds stay 100% pure with zero `cacheVolume` usage; workspace debug/test compiles optionally mount a `CacheSharingMode.SHARED` `CacheVolume` for `rustc -C incremental` (enabled by default via `incremental = true`).
+`dagger/rust` turns an unmodified Cargo workspace into a per-crate Dagger DAG. Third-party dependencies (`Replay.CompileDependencies`), build scripts, test runs, and release/LTO builds stay 100% pure with zero `cacheVolume` usage; workspace debug/test compiles optionally mount a `CacheSharingMode.SHARED` `CacheVolume` for `rustc -C incremental` (enabled by default via `incremental = true`).
 
 The central design split is simple:
 - **Cargo** still decides *what* to build (dependency resolution, feature unification, target triples, `build.rs` outputs, and exact `rustc` flags).
@@ -36,9 +36,9 @@ compiler/main.dang
   package, and retries with widened mounts if any unit probes outside (`settledUnits`).
     │
     ▼
-compiler/replay/main.go  (private Go Dagger module, like dagger/go's gobuild)
-  • `Detached`: builds all third-party crates once, keyed by `detached.json`.
-  • `Schedule`: goroutine critical-path scheduler for workspace crates; syncs
+compiler/replay/  (private Go Dagger module, like dagger/go's gobuild)
+  • `CompileDependencies`: builds all third-party crates once, keyed by `detached.json`.
+  • `CompileWorkspace`: goroutine critical-path scheduler for workspace crates; syncs
     `.rmeta` with `KeyByContent: true` to unblock downstream libraries early and
     hashes `.rlib` archives asynchronously off the critical path.
     │
@@ -93,10 +93,10 @@ In packages with both a library and binaries (e.g. `src/lib.rs` + `src/main.rs`)
 `plan.rs` records each target's `crate_root`, and `compiler/main.dang` (`targetExcludedRs`) walks `mod`, `#[path]`, and `include!` via in-engine `Directory.search` (no container spawn) to exclude sibling targets' `.rs` files while keeping all non-Rust files mounted. If a macro-generated read fails because a file was excluded, `/w/unit` records `.outside` (`tolerate=1`) and `settledUnits` widens that unit's mounts and retries automatically.
 
 ### 6. `.rmeta` early cutoff, incremental workspace compiles, and `.rlib` normalization
-`compiler/replay/main.go` schedules library compiles so downstream library units mount only upstream `.rmeta` files (synced with `KeyByContent: true`), while `.rlib` archives hash asynchronously off the critical path (`r.linkDone`).
+`compiler/replay/` schedules library compiles so downstream library units mount only upstream `.rmeta` files (synced with `KeyByContent: true`), while `.rlib` archives hash asynchronously off the critical path (`r.linkDone`).
 
-- **Intra-crate incremental builds (`incremental = true`, default):** On workspace dev/test compiles (excluding external crates, doctests, build scripts, LTO, and `opt-level=3|s|z`), `compiler/replay/main.go` mounts a `CacheSharingMode.SHARED` `CacheVolume` at `/inc/state` keyed by SHA-256 of `(toolchain, dir, out, argv, env)`. `rustc` isolates each compile in a private `s-*-working/` dir (`FLOCK WRITE`), holds `FLOCK READ` on the prior finalized session (working across concurrent Dagger containers), atomically renames on exit 0, and auto-GCs stale `-working/` dirs after 10 s. `/w/unit` normalizes random incremental session tokens in `.rlib` archive headers (`normalize_rlib`) so `KeyByContent` and `audit` remain byte-reproducible.
-- **Optimized pipelining (`opt-level=3|s|z` or `incremental = false`):** A dedicated `meta` unit terminates `rustc` as soon as `.rmeta` is emitted (`quit-on-rmeta`) so downstream libraries start before LLVM finishes codegen.
+- **Intra-crate incremental builds (`incremental = true`, default):** On workspace dev/test compiles (excluding external crates, doctests, build scripts, LTO, and `opt-level=3|s|z`), `compiler/replay/` mounts a `CacheSharingMode.SHARED` `CacheVolume` at `/inc/state` keyed by SHA-256 of `(toolchain, dir, out, argv, env)`. `rustc` isolates each compile in a private `s-*-working/` dir (`FLOCK WRITE`), holds `FLOCK READ` on the prior finalized session (working across concurrent Dagger containers), atomically renames on exit 0, and auto-GCs stale `-working/` dirs after 10 s. `/w/unit` normalizes random incremental session tokens in `.rlib` archive headers (`normalize_rlib`) so `KeyByContent` and `audit` remain byte-reproducible.
+- **Optimized pipelining (`opt-level=1|2|3|s|z` on non-incremental builds):** A dedicated `meta` unit terminates `rustc` as soon as `.rmeta` is emitted (`quit-on-rmeta`) so downstream libraries start before LLVM finishes codegen across both third-party and workspace libraries.
 
 ### 7. Nextest-style per-test-case runner (`compiler/unit/runner.rs`)
 For standard `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test cases with `--list --format terse` and `--list --ignored --format terse`, then executes each test in its own child process (`--exact <name> --nocapture`) inside a `setsid()` process group across a bounded worker pool:
@@ -121,8 +121,8 @@ For standard `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test 
 | --- | --- | --- | --- |
 | Toolchain & helpers (`main.dang`) | `base` or pinned `image` digest, `extraPackages`, `linker`, `make.deb`, `rust-toolchain(.toml)`, one helper source directory | All workspace files, `README.md`, `compiler/planner/` (for `/w/unit`) | Workspace edits never recompile helpers; planner edits never bust crate caches |
 | Planner (`/w/planner`) | Toolchain, `/w/planner`, `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, empty `.rs` stubs, traced `build.rs` paths + `extraInputs` | Real `.rs` contents, unrelated non-Rust files (`README.md`, docs, CI), `packageEnv` | Editing `.rs` code, docs, or `packageEnv` skips Cargo planning completely |
-| Third-party crates (`Replay.Detached`) | Toolchain, `/w/unit`, pinned crates.io source (`Cargo.lock`), `detached.json`, upstream content-hashed `.rmeta`/`.rlib` | All workspace files, `packageEnv` | Shared across every branch, PR, and workspace |
-| Workspace crate (`Replay.Schedule`) | Toolchain, `/w/unit`, JSON action spec, crate's package slice (read-only, sibling targets excluded), declared `extraInputs`, matching `packageEnv`, upstream `.rmeta` (`.rlib` for linkers) | Sibling crates, sibling target `.rs` files, non-matching `packageEnv`, `testRetries`/`testTimeoutSeconds`/`testFilter` | Editing crate B or `src/main.rs` keeps crate A and `src/lib.rs` cached |
+| Third-party crates (`Replay.CompileDependencies`) | Toolchain, `/w/unit`, pinned crates.io source (`Cargo.lock`), `detached.json`, upstream content-hashed `.rmeta`/`.rlib` | All workspace files, `packageEnv` | Shared across every branch, PR, and workspace |
+| Workspace crate (`Replay.CompileWorkspace`) | Toolchain, `/w/unit`, JSON action spec, crate's package slice (read-only, sibling targets excluded), declared `extraInputs`, matching `packageEnv`, upstream `.rmeta` (`.rlib` for linkers) | Sibling crates, sibling target `.rs` files, non-matching `packageEnv`, `testRetries`/`testTimeoutSeconds`/`testFilter` | Editing crate B or `src/main.rs` keeps crate A and `src/lib.rs` cached |
 | Test execution (`PreparedTests.run`) | Compiled test binary + helpers/dylibs, crate's package slice (+ `extraInputs`), matching `packageEnv`, non-default `testRetries`/`testTimeoutSeconds`/`testFilter` | Unrelated workspace crates (unless pass 1 fails and retries with full `/src`) | Editing crate B reuses crate A's passing test result |
 
 ---
@@ -138,4 +138,4 @@ For standard `libtest` binaries (`kind == "run"`), `/w/unit run` discovers test 
 | `dagger check tests/impact` | End-to-end trace assertions on exact compiled/tested sets across edits, commits, multi-target isolation, adversarial `build.rs` reads, `unifyFeatures`/`unifyExclude`, and `packageEnv`. |
 | `dagger check tests/smoke` | Public CLI checks across workspace layouts, features, build scripts, profiles, `denyWarnings`, nextest runner settings, `linker = "mold"` ELF verification, `extraInputs` narrow-mount verification, `packageEnv`, and `perCrate = false` fallback. |
 | `dagger check tests/soundness` | Randomized edit/commit/revert differential fuzzer asserting output identity against `perCrate = false`. |
-| `dagger check go-sdk/generate/stale` | Verifies generated Go SDK dispatch files in `compiler/replay/` match `compiler/replay/main.go`. |
+| `dagger check go-sdk/generate/stale` | Verifies generated Go SDK dispatch files in `compiler/replay/` match `compiler/replay/`. |
