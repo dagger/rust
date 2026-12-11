@@ -270,3 +270,31 @@ fn main() { println!("ignored string"); }
 		t.Fatalf("shallowFirst = %v", got)
 	}
 }
+
+func TestScopedBases(t *testing.T) {
+	if m, err := mapScopedBases(nil, nil); err != nil || m != nil {
+		t.Fatalf("empty mapScopedBases = (%v, %v), want nil, nil", m, err)
+	}
+	if _, err := mapScopedBases([]string{"a"}, nil); err == nil {
+		t.Fatalf("expected error on mismatched scoped slices")
+	}
+	base := &dagger.Container{}
+	ctrA := &dagger.Container{}
+	ctrDir := &dagger.Container{}
+	scoped, err := mapScopedBases([]string{"pkg-a", "crates/dir-b"}, []*dagger.Container{ctrA, ctrDir})
+	if err != nil {
+		t.Fatalf("mapScopedBases: %v", err)
+	}
+	if got := scopedBaseFor(scoped, base, "pkg-a", "crates/a", false); got != ctrA {
+		t.Fatalf("expected ctrA for package match")
+	}
+	if got := scopedBaseFor(scoped, base, "pkg-b", "crates/dir-b", false); got != ctrDir {
+		t.Fatalf("expected ctrDir for workspace dir match")
+	}
+	if got := scopedBaseFor(scoped, base, "pkg-b", "crates/dir-b", true); got != base {
+		t.Fatalf("external crate must not match workspace dir key")
+	}
+	if got := scopedBaseFor(scoped, base, "unrelated", "crates/other", false); got != base {
+		t.Fatalf("unrelated crate must receive untouched fallback toolchain")
+	}
+}

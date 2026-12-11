@@ -1,5 +1,5 @@
 use crate::json::ActionSpec;
-use crate::PACKAGE_ENV_KEYS_VAR;
+use crate::{PACKAGE_ENV_KEYS_VAR, TOOL_ENV_KEYS_VAR, TOOL_PATHS_VAR};
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
@@ -98,7 +98,9 @@ fn spec_command(spec: &ActionSpec) -> Command {
     let mut cmd = Command::new(&spec.argv[0]);
     cmd.current_dir(&spec.cwd)
         .envs(&spec.env)
-        .env_remove(PACKAGE_ENV_KEYS_VAR);
+        .env_remove(PACKAGE_ENV_KEYS_VAR)
+        .env_remove(TOOL_ENV_KEYS_VAR)
+        .env_remove(TOOL_PATHS_VAR);
     cmd
 }
 

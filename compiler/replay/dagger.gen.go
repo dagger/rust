@@ -272,7 +272,21 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg plan", err))
 				}
 			}
-			return (*Replay).Detached(&parent, ctx, toolchain, archives, plan)
+			var scopedPackages []string
+			if inputArgs["scopedPackages"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["scopedPackages"]), &scopedPackages)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedPackages", err))
+				}
+			}
+			var scopedContainers []*core.Container
+			if inputArgs["scopedContainers"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["scopedContainers"]), &scopedContainers)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedContainers", err))
+				}
+			}
+			return (*Replay).Detached(&parent, ctx, toolchain, archives, plan, scopedPackages, scopedContainers)
 		case "RunTests":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
@@ -468,7 +482,28 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg workspace", err))
 				}
 			}
-			return (*Replay).Waves(&parent, ctx, toolchain, planner, command, answers, archives, prebuilt, clippyToolchain, source, nonRust, manifests, workspace)
+			var scopedPackages []string
+			if inputArgs["scopedPackages"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["scopedPackages"]), &scopedPackages)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedPackages", err))
+				}
+			}
+			var scopedContainers []*core.Container
+			if inputArgs["scopedContainers"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["scopedContainers"]), &scopedContainers)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedContainers", err))
+				}
+			}
+			var scopedClippyContainers []*core.Container
+			if inputArgs["scopedClippyContainers"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["scopedClippyContainers"]), &scopedClippyContainers)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedClippyContainers", err))
+				}
+			}
+			return (*Replay).Waves(&parent, ctx, toolchain, planner, command, answers, archives, prebuilt, clippyToolchain, source, nonRust, manifests, workspace, scopedPackages, scopedContainers, scopedClippyContainers)
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}

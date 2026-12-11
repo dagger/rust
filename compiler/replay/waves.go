@@ -55,13 +55,14 @@ func newWSState(wsJSON string, source, nonRust, manifests *dagger.Directory, cli
 }
 
 type waveRunner struct {
-	toolchain, planner *dagger.Container
-	ws                 *wsState
-	unpacked           map[string]*dagger.Directory
-	built              map[string]*result
-	plannerHit         sync.Once
-	plannerBin         *dagger.File
-	plannerErr         error
+	toolchain, planner   *dagger.Container
+	scoped, scopedClippy map[string]*dagger.Container
+	ws                   *wsState
+	unpacked             map[string]*dagger.Directory
+	built                map[string]*result
+	plannerHit           sync.Once
+	plannerBin           *dagger.File
+	plannerErr           error
 }
 
 func (wr *waveRunner) getPlannerBin(ctx context.Context) (*dagger.File, error) {
@@ -90,16 +91,36 @@ func (m *Replay) Waves(
 	manifests *dagger.Directory,
 	// +optional
 	workspace string,
+	// +optional
+	scopedPackages []string,
+	// +optional
+	scopedContainers []*dagger.Container,
+	// +optional
+	scopedClippyContainers []*dagger.Container,
 ) (*ReplayWaves, error) {
-	if answers == nil || archives == nil {
-		answers, archives = dag.Directory(), dag.Directory()
+	scoped, err := mapScopedBases(scopedPackages, scopedContainers)
+	if err != nil {
+		return nil, err
+	}
+	var scopedClippy map[string]*dagger.Container
+	if len(scopedClippyContainers) > 0 {
+		scopedClippy, err = mapScopedBases(scopedPackages, scopedClippyContainers)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if answers == nil {
+		answers = dag.Directory()
+	}
+	if archives == nil {
+		archives = dag.Directory()
 	}
 	ws, err := newWSState(workspace, source, nonRust, manifests, clippyToolchain)
 	if err != nil {
 		return nil, err
 	}
 	wr := &waveRunner{
-		toolchain: toolchain, planner: planner, ws: ws,
+		toolchain: toolchain, planner: planner, scoped: scoped, scopedClippy: scopedClippy, ws: ws,
 		unpacked: map[string]*dagger.Directory{}, built: loadDetached(prebuilt),
 	}
 
@@ -206,9 +227,9 @@ func (wr *waveRunner) compileUnits(ctx context.Context, pass *dagger.Container, 
 	for round := range maxCompileRounds {
 		bases, listedFlags := make([]*dagger.Container, len(pending)), make([]bool, len(pending))
 		for i, u := range pending {
-			base := wr.toolchain
+			base := scopedBaseFor(wr.scoped, wr.toolchain, u.Package, pkgDirFrom(u.Dir), u.External)
 			if u.Clippy && wr.ws.clippy != nil {
-				base = wr.ws.clippy
+				base = scopedBaseFor(wr.scopedClippy, wr.ws.clippy, u.Package, pkgDirFrom(u.Dir), u.External)
 			}
 			if !strings.HasPrefix(u.Name, "build_script_") {
 				base = wr.ws.withPackageEnv(base, u)
@@ -390,7 +411,8 @@ func collectScriptResult(ctx context.Context, step *dagger.Container, key string
 }
 
 func (wr *waveRunner) runExternalScript(ctx context.Context, s script, program, view *dagger.File) (scriptRun, bool, error) {
-	ctr, err := mountPlanInputs(wr.toolchain.WithNewFile("/rec/"+s.Name+".json", s.Command), s.Sources, s.Prebuilt, wr.unpacked, view)
+	base := scopedBaseFor(wr.scoped, wr.toolchain, s.Package, "", true)
+	ctr, err := mountPlanInputs(base.WithNewFile("/rec/"+s.Name+".json", s.Command), s.Sources, s.Prebuilt, wr.unpacked, view)
 	if err != nil {
 		return scriptRun{}, false, err
 	}
@@ -425,7 +447,7 @@ func (wr *waveRunner) runTracedScript(ctx context.Context, plannerBin *dagger.Fi
 			excludes := scriptExcludes(includes, members, pkgDir)
 			srcMount, namedBody, mode = filterSource(wr.ws.source, includes, excludes), formatNamedFile(includes, excludes), "traced"
 		}
-		base := wr.toolchain.
+		base := scopedBaseFor(wr.scoped, wr.toolchain, s.Package, pkgDir, s.External).
 			WithMountedFile("/w/planner", plannerBin, roFile).
 			WithMountedDirectory("/src", srcMount, roDir).
 			WithNewFile("/rec/"+s.Name+".json", s.Command).

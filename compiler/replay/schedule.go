@@ -64,7 +64,20 @@ func (r *result) file(ctx context.Context, name string) (*dagger.File, error) {
 	return f, nil
 }
 
-func (m *Replay) Detached(ctx context.Context, toolchain *dagger.Container, archives *dagger.Directory, plan *dagger.File) (*ReplayDetached, error) {
+func (m *Replay) Detached(
+	ctx context.Context,
+	toolchain *dagger.Container,
+	archives *dagger.Directory,
+	plan *dagger.File,
+	// +optional
+	scopedPackages []string,
+	// +optional
+	scopedContainers []*dagger.Container,
+) (*ReplayDetached, error) {
+	scoped, err := mapScopedBases(scopedPackages, scopedContainers)
+	if err != nil {
+		return nil, err
+	}
 	body, err := plan.Contents(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("detached plan: %w", err)
@@ -83,7 +96,10 @@ func (m *Replay) Detached(ctx context.Context, toolchain *dagger.Container, arch
 		return nil, err
 	}
 	w := &walk{
-		units: p.Units, base: func(int) *dagger.Container { return toolchain },
+		units: p.Units,
+		base: func(i int) *dagger.Container {
+			return scopedBaseFor(scoped, toolchain, p.Units[i].Package, "", true)
+		},
 		unpacked: unpacked, tolerate: true, built: map[string]*result{}, reads: p.Reads,
 	}
 	results, err := w.run(ctx)

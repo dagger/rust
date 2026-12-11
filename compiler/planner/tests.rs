@@ -441,6 +441,7 @@ fn test_unified_wave_selects_workspace_build_script() {
         cargo_home,
         boot: boot.clone(),
         answers,
+        git_archives: tmp.path().join("git-archives"),
     };
 
     // External-only wave stops at the workspace boundary and publishes external build-deps.
@@ -858,6 +859,7 @@ fn test_final_plan_emits_command_hash_opt_level_and_lto() {
         cargo_home,
         boot,
         answers: tmp.path().join("answers"),
+        git_archives: tmp.path().join("git-archives"),
     };
     let cmds = plan::load_commands(&records).unwrap();
     plan::final_plan(&records, &cmds, &[], &env_cfg).unwrap();
@@ -887,4 +889,201 @@ fn test_graph_topo_sort_order_and_cycle_detection() {
     cyc.insert("a".to_string(), BTreeSet::from(["b".to_string()]));
     cyc.insert("b".to_string(), BTreeSet::from(["a".to_string()]));
     assert!(graph::topo_sort(&cyc).is_err());
+}
+
+#[test]
+fn test_locked_git_crate_parsing_and_detachment() {
+    let rev = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    let lock = format!(
+        r#"
+version = 4
+
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+
+[[package]]
+name = "git-core"
+version = "0.1.0"
+source = "git+https://github.com/example-org/mono.git?branch=main#{rev}"
+
+[[package]]
+name = "git-extra"
+version = "0.1.0"
+source = "git+https://github.com/example-org/mono.git?branch=main#{rev}"
+
+[[package]]
+name = "bad-rev"
+version = "0.1.0"
+source = "git+https://github.com/example-org/bad.git#not-a-sha"
+"#
+    );
+
+    let tmp = TempDir::new("git-detach");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let cargo_home = tmp.path().join("cargo");
+    let git_archives = tmp.path().join("git-archives");
+
+    write_file(&source.join("Cargo.lock"), &lock);
+    let parsed = registry::locked_sources_in(&source, &cargo_home);
+    assert_eq!(parsed.crates.len(), 1);
+    assert_eq!(parsed.crates[0].name, "num-traits");
+    assert_eq!(parsed.git_crates.len(), 2);
+    assert_eq!(parsed.git_crates[0].name, "git-core");
+    assert_eq!(parsed.git_crates[0].rev, rev);
+    assert_eq!(parsed.git_crates[1].name, "git-extra");
+
+    // Multi-crate git checkout under $CARGO_HOME/git/checkouts/<repo>-<hash>/<short_rev>.
+    let checkout = cargo_home.join("git/checkouts/mono-0123456789abcdef/a1b2c3d");
+    write_file(&checkout.join("crates/core/Cargo.toml"), "[package]\nname = \"git-core\"\n");
+    write_file(&checkout.join("crates/core/src/lib.rs"), "pub fn core() -> u32 { 1 }\n");
+    write_file(&checkout.join("crates/extra/src/lib.rs"), "pub fn extra() -> u32 { 2 }\n");
+    // .git metadata must be excluded so archives stay deterministic across fetches.
+    write_file(&checkout.join(".git/index"), "volatile-index-bytes-v1");
+    write_file(&checkout.join(".git/HEAD"), "ref: refs/heads/main\n");
+
+    // Unlocked checkout in git/checkouts must be ignored.
+    let unlocked = cargo_home.join("git/checkouts/other-abcdef0123456789/deadbee");
+    write_file(&unlocked.join("src/lib.rs"), "");
+
+    let env_cfg = PlanEnv {
+        target: target.clone(),
+        source: source.clone(),
+        cargo_home: cargo_home.clone(),
+        boot: boot.clone(),
+        answers: tmp.path().join("answers"),
+        git_archives: git_archives.clone(),
+    };
+    plan::archive_git_checkouts(&env_cfg).unwrap();
+    let idx1 = fs::read_to_string(boot.join("git-archives")).unwrap();
+    assert_eq!(idx1.lines().count(), 1);
+    let (archived_path, archive_name) = idx1.trim().split_once('\t').unwrap();
+    assert_eq!(archived_path, checkout.to_string_lossy());
+    assert!(archive_name.starts_with("git-") && archive_name.ends_with(".tar"));
+    let tar_bytes = fs::read(git_archives.join(archive_name)).unwrap();
+    assert!(!record::contains(&tar_bytes, b"volatile-index-bytes"));
+
+    // Mutating .git/index must produce the exact same archive digest.
+    write_file(&checkout.join(".git/index"), "volatile-index-bytes-v2-different");
+    plan::archive_git_checkouts(&env_cfg).unwrap();
+    let idx2 = fs::read_to_string(boot.join("git-archives")).unwrap();
+    assert_eq!(idx1, idx2);
+
+    // Wire a third-party crates.io crate depending on `git-core`, and a workspace app
+    // depending on both: both `git-core` and `num-traits` must detach into detached.json.
+    let reg_pkg = cargo_home.join("registry/src/index.crates.io-abc/num-traits-0.2.19");
+    write_file(&reg_pkg.join("src/lib.rs"), "pub fn n() -> u32 { git_core::core() }\n");
+    write_file(&source.join("app/src/lib.rs"), "pub fn app() -> u32 { num_traits::n() }\n");
+    write_file(&boot.join("launcher-readers"), "");
+
+    let git_out = target.join("debug/build/git-core-1/out");
+    let reg_out = target.join("debug/build/num-traits-1/out");
+    let app_out = target.join("debug/build/app-1/out");
+    write_file(&git_out.join("libgit_core.rlib"), "rlib");
+    write_file(&git_out.join("libgit_core.rmeta"), "rmeta");
+    write_file(&reg_out.join("libnum_traits.rlib"), "rlib");
+    write_file(&reg_out.join("libnum_traits.rmeta"), "rmeta");
+    write_file(&app_out.join("libapp.rlib"), "rlib");
+
+    let git_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "git_core",
+            "--emit=dep-info,metadata,link",
+            "--crate-type",
+            "lib",
+            "--out-dir",
+            &git_out.to_string_lossy(),
+            &checkout.join("crates/core/src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &checkout.join("crates/core").to_string_lossy()),
+            ("CARGO_PKG_NAME", "git-core"),
+        ],
+    );
+    let reg_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "num_traits",
+            "--emit=dep-info,metadata,link",
+            "--crate-type",
+            "lib",
+            "--out-dir",
+            &reg_out.to_string_lossy(),
+            "--extern",
+            &format!("git_core={}/libgit_core.rmeta", git_out.display()),
+            &reg_pkg.join("src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &reg_pkg.to_string_lossy()),
+            ("CARGO_PKG_NAME", "num-traits"),
+        ],
+    );
+    let app_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "app",
+            "--emit=dep-info,metadata,link",
+            "--crate-type",
+            "lib",
+            "--out-dir",
+            &app_out.to_string_lossy(),
+            "--extern",
+            &format!("num_traits={}/libnum_traits.rmeta", reg_out.display()),
+            "app/src/lib.rs",
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+        ],
+    );
+    write_file(&records.join("git-core-1.json"), &format!("{}\n", git_spec.to_canonical_json()));
+    write_file(&records.join("num-traits-1.json"), &format!("{}\n", reg_spec.to_canonical_json()));
+    write_file(&records.join("app-1.json"), &format!("{}\n", app_spec.to_canonical_json()));
+    write_file(&records.join("cargo.jsonl"), "");
+
+    let cmds = plan::load_commands(&records).unwrap();
+    plan::final_plan(&records, &cmds, &[], &env_cfg).unwrap();
+
+    let plan_val = json::parse(&fs::read_to_string(records.join("plan.json")).unwrap()).unwrap();
+    let units = plan_val.get("units").and_then(Value::as_array).unwrap();
+    let git_unit = units
+        .iter()
+        .find(|u| u.get("package").and_then(Value::as_str) == Some("git-core"))
+        .unwrap();
+    assert_eq!(git_unit.get("view").and_then(Value::as_str), Some(""));
+    assert_eq!(git_unit.get("detached").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        git_unit.get("prebuilt").and_then(Value::as_array).unwrap().len(),
+        1
+    );
+
+    let det_val = json::parse(&fs::read_to_string(records.join("detached.json")).unwrap()).unwrap();
+    let det_units = det_val.get("units").and_then(Value::as_array).unwrap();
+    let det_pkgs: BTreeSet<&str> = det_units
+        .iter()
+        .filter_map(|u| u.get("package").and_then(Value::as_str))
+        .collect();
+    assert_eq!(det_pkgs, BTreeSet::from(["git-core", "num-traits"]));
+    let det_pre = det_val.get("prebuilt").and_then(Value::as_array).unwrap();
+    assert_eq!(det_pre.len(), 1);
+    assert_eq!(det_pre[0].get("archive").and_then(Value::as_str), Some(archive_name));
+    assert_eq!(
+        det_pre[0].get("path").and_then(Value::as_str),
+        Some(checkout.to_string_lossy().as_ref())
+    );
 }

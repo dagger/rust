@@ -7,6 +7,7 @@ type CargoPackage {
 }
 
 type CargoTarget {
+  name: String!
   kind: [String!]!
   src_path: String!
   doctest: Boolean!
@@ -138,6 +139,58 @@ type Rust {
   cached when values change.
   """
   pub packageEnv: [String!]! = []
+
+  """
+  Per-package scoped Debian packages in `"<pkg1>[,<pkg2>]:<apt1>[,<apt2>]"`
+  form (for example, `["proto:protobuf-compiler", "zstd-sys:cmake,pkg-config"]`).
+  Derives one cached `apt-get install` layer per unique sorted apt-package set
+  on top of `toolchain` and applies it only to matching workspace or third-party
+  packages, leaving sibling crates and unrelated `Detached` crates untouched.
+  """
+  pub packageApt: [String!]! = []
+
+  packageTools: [PackageTool!]! = []
+
+  """
+  Mount a custom tool directory read-only at `/tools/<name>` only on the named
+  packages' build scripts, compiles, tests, and `run`. Prepends
+  `/tools/<name>/<bin>` to `PATH` unless `bin` is empty, and optionally sets
+  `<envVar>=/tools/<name>/<bin>` (or `/tools/<name>` when `bin` is empty).
+  Leaves `toolchain` and all other crates byte-identical.
+  """
+  pub withPackageTool(
+    packages: [String!]!,
+    name: String!,
+    tool: Directory!,
+    bin: String! = "bin",
+    envVar: String = null,
+  ): Rust! {
+    validatePackageTool(packages, name, bin, envVar)
+    Rust(
+      image: image,
+      base: base,
+      locked: locked,
+      extraPackages: extraPackages,
+      perCrate: perCrate,
+      incremental: incremental,
+      cargoProfile: cargoProfile,
+      target: target,
+      features: features,
+      allFeatures: allFeatures,
+      noDefaultFeatures: noDefaultFeatures,
+      denyWarnings: denyWarnings,
+      testRetries: testRetries,
+      testTimeoutSeconds: testTimeoutSeconds,
+      testFilter: testFilter,
+      linker: linker,
+      extraInputs: extraInputs,
+      unifyFeatures: unifyFeatures,
+      unifyExclude: unifyExclude,
+      packageEnv: packageEnv,
+      packageApt: packageApt,
+      packageTools: packageTools + [PackageTool(packages: packages, name: name, tool: tool, bin: bin, envVar: envVar)],
+    )
+  }
 
   let selectedLinker: String {
     if (linker == null or linker! == "") {
@@ -365,16 +418,26 @@ type Rust {
     packages: [String!]!,
     exclude: [String!]!,
     workspace: String!,
+    gitArchives: Directory,
+    extScopedPkgs: [String!]!,
+    allScopedPkgs: [String!]!,
+    scopedContainers: Map[Container!]!,
+    scopedClippyContainers: Map[Container!]!,
   ): {{plan: Container!, archives: Directory!, answers: Directory!, extArchives: Directory!, extAnswers: Directory!}}! {
     let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
+    let emptyMap: Map[Container!]! = [:]
     let build = if (kind == "build") { null } else {
-      planning(source, nonRust, manifestFiles, rust, null, fetched, "build", packages, exclude, workspace)
+      planning(source, nonRust, manifestFiles, rust, null, fetched, "build", packages, exclude, workspace,
+        gitArchives, extScopedPkgs, allScopedPkgs, scopedContainers, emptyMap)
     }
     let extCommand = ["/w/planner", "plan", kind, "wave-ext"] + cargoCommand(kind, packages, exclude)
-    let ext = if (build == null) {
-      replay.waves(toolchain: rust, planner: planner, command: extCommand)
+    let extAns = if (build == null) { null } else { build!.extAnswers }
+    let extArc = if (build == null) { gitArchives } else { build!.extArchives }
+    let ext = if (extScopedPkgs.isEmpty) {
+      replay.waves(toolchain: rust, planner: planner, command: extCommand, answers: extAns, archives: extArc)
     } else {
-      replay.waves(toolchain: rust, planner: planner, command: extCommand, answers: build!.extAnswers, archives: build!.extArchives)
+      replay.waves(toolchain: rust, planner: planner, command: extCommand, answers: extAns, archives: extArc,
+        scopedPackages: extScopedPkgs, scopedContainers: extScopedPkgs.map { p => scopedContainers.get(p)! })
     }
     if (!ext.more) {
       {{plan: ext.pass, archives: ext.archives, answers: ext.answers, extArchives: ext.archives, extAnswers: ext.answers}}
@@ -382,9 +445,22 @@ type Rust {
       let wsCommand = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages, exclude)
       let ans = if (build == null) { ext.answers } else { ext.answers.withDirectory("/", build!.answers) }
       let arc = if (build == null) { ext.archives } else { ext.archives.withDirectory("/", build!.archives) }
-      let ws = replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
-        answers: ans, archives: arc, prebuilt: ext.built,
-        clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace)
+      let ws = if (allScopedPkgs.isEmpty) {
+        replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+          answers: ans, archives: arc, prebuilt: ext.built,
+          clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace)
+      } else if (lint == null) {
+        replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+          answers: ans, archives: arc, prebuilt: ext.built,
+          clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace,
+          scopedPackages: allScopedPkgs, scopedContainers: allScopedPkgs.map { p => scopedContainers.get(p)! })
+      } else {
+        replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+          answers: ans, archives: arc, prebuilt: ext.built,
+          clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace,
+          scopedPackages: allScopedPkgs, scopedContainers: allScopedPkgs.map { p => scopedContainers.get(p)! },
+          scopedClippyContainers: allScopedPkgs.map { p => scopedClippyContainers.get(p)! })
+      }
       {{plan: ws.pass, archives: ws.archives, answers: ws.answers, extArchives: ext.archives, extAnswers: ext.answers}}
     }
   }
@@ -447,11 +523,32 @@ type Rust {
       incremental: incremental,
       toolchain: toolchainKey,
     }}) :: String!
-    let passes = planning(source, nr, manifestFiles, rust, lint, dependencySources(manifestFiles, stubbed),
-      kind, planPackages, planExclude, workspace)
+    let aliases = crates.map { p =>
+      let rel = p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
+      PackageAlias(name: p.name, dir: if (rel == "") { "." } else { rel })
+    }
+    let wsNames = crates.map { p => p.name }
+    let scoped = buildScopedBases(rust, packageApt, packageTools, aliases)
+    let emptyMap: Map[Container!]! = [:]
+    let scopedClippy = if (lint != null and !scoped.pkgs.isEmpty) {
+      buildScopedBases(lint!, packageApt, packageTools, aliases).containers
+    } else {
+      emptyMap
+    }
+    let extScopedPkgs = scoped.pkgs.filter { p => !wsNames.contains(p) }
+    let fetched = dependencySources(manifestFiles, stubbed)
+    let gitArchives = if (manifestFiles.exists("Cargo.lock")) {
+      let dir = fetched.directory("/git-archives")
+      if (dir.entries.isEmpty) { null } else { dir }
+    } else {
+      null
+    }
+    let passes = planning(source, nr, manifestFiles, rust, lint, fetched,
+      kind, planPackages, planExclude, workspace, gitArchives, extScopedPkgs, scoped.pkgs, scoped.containers, scopedClippy)
     Compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
       workspaceMembers: members, inheriting: inherit, extraInputs: extraInputs, packageEnv: packageEnv,
+      packageApt: packageApt, packageTools: packageTools,
       activeProfile: activeProfile, incremental: incremental, toolchainKey: toolchainKey)
   }
 
@@ -460,6 +557,7 @@ type Rust {
   }
 
   let compile(source: Directory!, kind: String!, packages: [String!]! = [], nonRust: Directory = null, allowUnify: Boolean! = true): Compiler {
+    validatePackageApt(packageApt)
     if (!perCrate) {
       null
     } else {
@@ -485,9 +583,11 @@ type Rust {
     }
   }
 
-  let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], packages: [String!]! = []): Container! {
+  let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], packages: [String!]! = [], tailArgs: [String!]! = []): Container! {
+    validatePackageApt(packageApt)
     let kind = if (command.isEmpty) { "build" } else { command[0]! }
-    let ran = exec(withFallbackPackageEnv(projectToolchain(source, components).withDirectory("/src", source).withWorkdir("/src"), kind), ["cargo"] + command + selectedFlags(packages))
+    let base = applyFallbackTools(projectToolchain(source, components), packageApt, packageTools)
+    let ran = exec(withFallbackPackageEnv(base.withDirectory("/src", source).withWorkdir("/src"), kind), ["cargo"] + command + selectedFlags(packages) + tailArgs)
     if (denyWarnings) {
       let output = ran.stderr
       let warned = output.split("\n").any { line => line.hasPrefix("warning: ") and line.contains(" generated ") and line.contains(" warning") }
@@ -538,7 +638,7 @@ type Rust {
     } else {
       let scope: [String!]! = if (packages.isEmpty) { [] } else { everyPackage(packages, workspacePackages(files.source, files.nonRust)) }
       let extra: [String!]! = if (testFilter != null and testFilter! != "") { ["--", testFilter!] } else { [] }
-      oneCommand(files.source, ["test", "--no-fail-fast"] + extra, [], scope).sync
+      oneCommand(files.source, ["test", "--no-fail-fast"], [], scope, extra).sync
     }
     null
   }
@@ -617,10 +717,36 @@ type Rust {
   returning its stdout. Reuses the cached per-crate build from `binary`.
   """
   pub run(ws: Workspace!, name: String!, args: [String!]! = []): String! {
+    validatePackageApt(packageApt)
     let files = projectFiles(ws)
     let bin = binary(ws, name)
+    let base = projectToolchain(files.nonRust)
+    let configured = if (packageApt.isEmpty and packageTools.isEmpty and packageEnv.isEmpty) {
+      base
+    } else {
+      let pkgs = workspacePackages(files.source, files.nonRust)
+      let owners = pkgs.filter { p => p.targets.any { t => t.kind.contains("bin") and t.name == name } }
+      if (owners.isEmpty) {
+        base
+      } else {
+        let owner = owners[0]!
+        let rel = owner.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
+        let dir = if (rel == "") { "." } else { rel }
+        let scoped = buildScopedBases(base, packageApt, packageTools, [PackageAlias(name: owner.name, dir: dir)])
+        let withTools = scoped.containers.get(owner.name) ?? base
+        let activeProfile = cargoProfile ?? "dev"
+        packageEnv.reduce(withTools) { c, entry =>
+          let parsed = parsePackageEnv(entry, activeProfile)
+          if (parsed.matchesProfile and (parsed.pkg == owner.name or parsed.pkg == dir)) {
+            c.withEnvVariable(parsed.key, parsed.value)
+          } else {
+            c
+          }
+        }
+      }
+    }
     exec(
-      projectToolchain(files.nonRust)
+      configured
         .withMountedDirectory("/src", files.source, readOnly: true)
         .withMountedFile("/tmp/rust-bin/" + name, bin)
         .withWorkdir("/src"),
@@ -657,6 +783,7 @@ type Rust {
   listing any non-deterministic files that would break cross-machine caching.
   """
   pub audit(ws: Workspace!): String! {
+    validatePackageApt(packageApt)
     let files = projectFiles(ws)
     let script = [
       "set -eu",
@@ -677,7 +804,8 @@ type Rust {
       "echo \"deterministic: $count artifact(s) identical across two clean builds\"",
       "cat /tmp/audit-1.sha256",
     ].join("\n")
-    let ctr = withFallbackPackageEnv(projectToolchain(files.nonRust).withDirectory("/src", files.source).withWorkdir("/src"), "build")
+    let base = applyFallbackTools(projectToolchain(files.nonRust), packageApt, packageTools)
+    let ctr = withFallbackPackageEnv(base.withDirectory("/src", files.source).withWorkdir("/src"), "build")
     exec(ctr, ["sh", "-c", script, "rust-audit"] + cargoFlags).stdout
   }
 

@@ -93,14 +93,17 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     def changed_paths():
         return [line[3:] for line in ws.git("status", "--porcelain", "--untracked-files=all", capture=True).splitlines()]
 
+    def trace_command(label, command):
+        log = ws.output / f"{ws.calls + 1:03}-{label.replace('/', '-')}.log"
+        _, log = ws.dagger(label, "--progress=plain", "-vvv", *command, log_path=log)
+        return trace_steps(log)
+
     def trace(check, packages=()):
         selectors = [f"--rust-crate={name}" for name in packages]
         command = (["api", "call", "rust", "dev-artifacts", "sync"] if check == "dev-artifacts"
                    else ["check", f"rust/{check}"] if "/" in check
                    else ["check", "--rust", f"--check={check}", *selectors])
-        log = ws.output / f"{ws.calls + 1:03}-{check.replace('/', '-')}.log"
-        _, log = ws.dagger(f"check {check}", "--progress=plain", "-vvv", *command, log_path=log)
-        return trace_steps(log)
+        return trace_command(f"check {check}", command)
 
     ws.init_git()
     ws.write_files({
@@ -391,5 +394,86 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     rel_only = trace("build")
     assert not rel_only["layers"] and not rel_only["compiled"], ("packageEnv @release skips dev", rel_only)
     print("PASS build  packageEnv @release change leaves dev build 100% cached", flush=True)
+
+    # Scoped per-package apt (`packageApt`): tool is installed ONLY for `app`,
+    # absent in sibling `e`, and upgrading `packageApt` on `app` causes 0
+    # recompiles on sibling workspace crates or detached third-party crates.
+    orig_app_build, orig_app_main = ws.read("app/build.rs"), ws.read("app/src/main.rs")
+    write("app/build.rs", (
+        'use std::process::Command;\nfn main() {\n'
+        '    println!("cargo:rerun-if-changed=build.rs");\n'
+        '    assert!(Command::new("jq").arg("--version").status().expect("jq for app").success());\n}\n'
+    ))
+    append("e/src/lib.rs", (
+        '\n#[test]\nfn sibling_has_no_scoped_apt() {\n'
+        '    assert!(std::process::Command::new("jq").arg("--version").status().is_err(),\n'
+        '        "sibling crate e must not receive app\'s scoped packageApt");\n}\n'
+    ))
+    ws.configure('packageApt = ["app:jq"]')
+    trace("test", ("e",))
+    trace("build")
+    ws.configure('packageApt = ["app:jq,bc"]')
+    apt_bump = trace("build")
+    assert "app" in apt_bump["compiled"] and not (apt_bump["compiled"] & {"a", "b", "c", "d", "e", "num_traits"}), (
+        "packageApt bump on app must not recompile siblings or detached deps", apt_bump)
+    print("PASS build  packageApt change on app causes 0 sibling or detached recompiles", flush=True)
+
+    # Programmatic `withPackageTool`: mounts read-only at `/tools/<name>`,
+    # prepends `/tools/<name>/<bin>` to PATH, sets `<envVar>`, and upgrading the
+    # tool on `app` causes 0 recompiles on sibling crates.
+    ws.configure()
+    write("app/build.rs", (
+        'use std::process::Command;\nfn main() {\n'
+        '    println!("cargo:rerun-if-changed=build.rs");\n'
+        '    assert_eq!(std::env::var("EMIT_TAG_BIN").as_deref(), Ok("/tools/emit-tag/bin"));\n'
+        '    let out = Command::new("emit-tag").output().expect("emit-tag on PATH");\n'
+        '    assert!(out.status.success());\n'
+        '    println!("cargo:rustc-env=SCOPED_TOOL_TAG={}", String::from_utf8(out.stdout).unwrap().trim());\n}\n'
+    ))
+    write("app/src/main.rs", f'// run {RUN}\nfn main() {{\n    println!("{{}} {{}}", b::value(), env!("SCOPED_TOOL_TAG"));\n}}\n')
+    for ver in ("v1", "v2"):
+        bin_file = args.output / f"tool-{ver}/bin/emit-tag"
+        bin_file.parent.mkdir(parents=True, exist_ok=True)
+        bin_file.write_text(f"#!/bin/sh\necho {ver}-{RUN}\n")
+        bin_file.chmod(0o755)
+    tool_cmd = lambda ver: [
+        "api", "call", "rust", "with-package-tool",
+        "--packages", "app", "--name", "emit-tag", "--tool", str(args.output / f"tool-{ver}"),
+        "--bin", "bin", "--env-var", "EMIT_TAG_BIN", "build",
+    ]
+    trace_command("with-package-tool-v1", tool_cmd("v1"))
+    tool_bump = trace_command("with-package-tool-v2", tool_cmd("v2"))
+    assert "app" in tool_bump["compiled"] and not (tool_bump["compiled"] & {"a", "b", "c", "d", "e", "num_traits"}), (
+        "withPackageTool bump on app must not recompile siblings or detached deps", tool_bump)
+    print("PASS build  withPackageTool bump on app causes 0 sibling or detached recompiles", flush=True)
+    ws.write_files({"app/build.rs": orig_app_build, "app/src/main.rs": orig_app_main})
+
+    # Detached git dependencies: a locked `git = "file:///src/.cargo/git-dep.git"`
+    # dependency detaches into `detached.json` and stays 100% cached across workspace edits.
+    git_work = args.output / "git-dep-src"
+    (git_work / "src").mkdir(parents=True, exist_ok=True)
+    (git_work / "Cargo.toml").write_text('[package]\nname = "local-git-dep"\nversion = "0.1.0"\nedition = "2021"\n')
+    (git_work / "src/lib.rs").write_text(f"// run {RUN}\npub fn answer() -> u32 {{ 77 }}\n")
+    git_env = {**os.environ, "GIT_AUTHOR_NAME": "impact", "GIT_AUTHOR_EMAIL": "impact@example.com",
+               "GIT_COMMITTER_NAME": "impact", "GIT_COMMITTER_EMAIL": "impact@example.com"}
+    subprocess.run(["git", "-C", str(git_work), "init", "-q"], check=True, env=git_env)
+    subprocess.run(["git", "-C", str(git_work), "add", "."], check=True, env=git_env)
+    subprocess.run(["git", "-C", str(git_work), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"],
+                   check=True, env=git_env)
+    subprocess.run(["git", "clone", "--bare", "-q", str(git_work), str(project / ".cargo/git-dep.git")],
+                   check=True, env=git_env)
+    write("a/Cargo.toml", ws.read("a/Cargo.toml").replace(
+        "[dependencies]\n", '[dependencies]\nlocal-git-dep = { git = "file:///src/.cargo/git-dep.git" }\n'))
+    write("a/src/lib.rs", f'// run {RUN}\npub fn value() -> u32 {{\n    local_git_dep::answer()\n}}\npub fn has_extra() -> bool {{\n    cfg!(feature = "extra")\n}}\n')
+    ws.dagger("lockfile-git", "generate", "--rust", "--generator=lockfile", "-y", timeout=600)
+    assert "git+file:///src/.cargo/git-dep.git#" in ws.read("Cargo.lock")
+
+    warm_git = trace("build")
+    assert "local_git_dep" in warm_git["compiled"], ("expected local_git_dep on cold build", warm_git)
+    append("a/src/lib.rs", "\n// workspace edit must keep git dep detached and cached\n")
+    after_git_edit = trace("build")
+    assert not after_git_edit["layers"] and "local_git_dep" not in after_git_edit["compiled"] and "a" in after_git_edit["compiled"], (
+        "locked git dep must stay detached and cached across workspace .rs edits", after_git_edit)
+    print("PASS build  locked git dependency stays detached and cached across workspace edits", flush=True)
 
 print("All cache impact checks passed", flush=True)

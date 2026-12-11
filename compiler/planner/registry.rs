@@ -1,4 +1,4 @@
-//! Read checksum-keyed crates.io archives from Cargo.lock.
+//! Read locked crates.io and git dependency entries from Cargo.lock.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -13,6 +13,20 @@ pub struct LockedCrate {
     pub name: String,
     pub version: String,
     pub checksum: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockedGitCrate {
+    pub name: String,
+    pub version: String,
+    pub url: String,
+    pub rev: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LockedSources {
+    pub crates: Vec<LockedCrate>,
+    pub git_crates: Vec<LockedGitCrate>,
 }
 
 const DISALLOWED_CONFIG_KEYS: &[&str] = &["include", "source", "registries", "registry", "http"];
@@ -88,38 +102,57 @@ pub fn locked_crates() -> Vec<LockedCrate> {
     )
 }
 
-pub fn locked_crates_in(source: &Path, cargo_home: &Path) -> Vec<LockedCrate> {
-    if !config_and_env_allow_crates_io(source, cargo_home) {
-        return Vec::new();
-    }
+pub fn locked_sources_in(source: &Path, cargo_home: &Path) -> LockedSources {
+    let allow_crates_io = config_and_env_allow_crates_io(source, cargo_home);
     let Ok(lock_text) = fs::read_to_string(source.join("Cargo.lock")) else {
-        return Vec::new();
+        return LockedSources::default();
     };
     let Ok(parsed) = toml::parse(&lock_text) else {
-        return Vec::new();
+        return LockedSources::default();
     };
     let Some(packages) = parsed.get("package").and_then(TomlValue::as_array) else {
-        return Vec::new();
+        return LockedSources::default();
     };
-    let mut crates = Vec::new();
+    let mut out = LockedSources::default();
     for pkg in packages {
-        if pkg.get("source").and_then(TomlValue::as_str)
-            != Some("registry+https://github.com/rust-lang/crates.io-index")
-        {
+        let Some(src) = pkg.get("source").and_then(TomlValue::as_str) else {
             continue;
-        }
+        };
         let name = pkg.get("name").and_then(TomlValue::as_str).unwrap_or("");
         let version = pkg.get("version").and_then(TomlValue::as_str).unwrap_or("");
-        let checksum = pkg.get("checksum").and_then(TomlValue::as_str).unwrap_or("");
-        if is_valid_name(name) && is_valid_version(version) && is_valid_sha256(checksum) {
-            crates.push(LockedCrate {
-                name: name.to_string(),
-                version: version.to_string(),
-                checksum: checksum.to_string(),
-            });
+        if !is_valid_name(name) || !is_valid_version(version) {
+            continue;
+        }
+        if src == "registry+https://github.com/rust-lang/crates.io-index" {
+            if !allow_crates_io {
+                continue;
+            }
+            let checksum = pkg.get("checksum").and_then(TomlValue::as_str).unwrap_or("");
+            if is_valid_sha256(checksum) {
+                out.crates.push(LockedCrate {
+                    name: name.to_string(),
+                    version: version.to_string(),
+                    checksum: checksum.to_string(),
+                });
+            }
+        } else if let Some(rest) = src.strip_prefix("git+") {
+            if let Some((url, rev)) = rest.split_once('#') {
+                if !url.is_empty() && is_valid_git_rev(rev) {
+                    out.git_crates.push(LockedGitCrate {
+                        name: name.to_string(),
+                        version: version.to_string(),
+                        url: url.to_string(),
+                        rev: rev.to_string(),
+                    });
+                }
+            }
         }
     }
-    crates
+    out
+}
+
+pub fn locked_crates_in(source: &Path, cargo_home: &Path) -> Vec<LockedCrate> {
+    locked_sources_in(source, cargo_home).crates
 }
 
 pub fn print_locked_crates_json() {
@@ -147,4 +180,8 @@ fn is_valid_version(s: &str) -> bool {
 
 fn is_valid_sha256(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_valid_git_rev(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }

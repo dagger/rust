@@ -6,18 +6,31 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 pub fn write_archive(dest: &Path, paths: &[String]) -> io::Result<()> {
+    write_archive_excluding(dest, paths, &[])
+}
+
+pub fn write_archive_excluding(
+    dest: &Path,
+    paths: &[String],
+    exclude_names: &[&str],
+) -> io::Result<()> {
     let mut file = BufWriter::new(File::create(dest)?);
     for raw in paths {
         let p = Path::new(raw);
         let arcname = raw.trim_start_matches('/');
-        add_recursive(&mut file, p, arcname)?;
+        add_recursive(&mut file, p, arcname, exclude_names)?;
     }
     // End-of-archive: two 512-byte zero blocks.
     file.write_all(&[0u8; 1024])?;
     file.flush()
 }
 
-fn add_recursive<W: Write>(w: &mut W, path: &Path, arcname: &str) -> io::Result<()> {
+fn add_recursive<W: Write>(
+    w: &mut W,
+    path: &Path,
+    arcname: &str,
+    exclude_names: &[&str],
+) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     let ft = meta.file_type();
     if ft.is_symlink() {
@@ -36,12 +49,18 @@ fn add_recursive<W: Write>(w: &mut W, path: &Path, arcname: &str) -> io::Result<
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
             let name = entry.file_name();
+            if name
+                .to_str()
+                .is_some_and(|n| exclude_names.contains(&n))
+            {
+                continue;
+            }
             let child_arc = format!(
                 "{}/{}",
                 arcname.trim_end_matches('/'),
                 name.to_string_lossy()
             );
-            add_recursive(w, &entry.path(), &child_arc)?;
+            add_recursive(w, &entry.path(), &child_arc, exclude_names)?;
         }
     } else if ft.is_file() {
         let size = meta.len();

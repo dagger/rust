@@ -24,6 +24,19 @@ type PrebuiltOutput {
   archive: String!
 }
 
+type PackageTool {
+  packages: [String!]!
+  name: String!
+  tool: Directory!
+  bin: String! = "bin"
+  envVar: String
+}
+
+type PackageAlias {
+  name: String!
+  dir: String!
+}
+
 type RustPlan {
   supported: Boolean!
   units: [RustUnit!]!
@@ -67,6 +80,151 @@ let parsePackageEnv(entry: String!, activeProfile: String!): {{pkg: String!, key
   {{pkg: tparts[0]!, key: kv[0]!, value: assign.trimPrefix(kv[0]! + "="), matchesProfile: matchesProfile}}
 }
 
+let parsePackageApt(entry: String!): {{pkgs: [String!]!, apts: [String!]!}}! {
+  let parts = entry.split(":")
+  assert("invalid packageApt entry \"" + entry + "\" (expected \"<pkg1>[,<pkg2>]:<apt1>[,<apt2>]\")") {
+    parts.length == 2
+  }
+  let pkgs = parts[0]!.split(",")
+  let apts = parts[1]!.split(",")
+  assert("invalid packageApt entry \"" + entry + "\": package list must be non-empty") {
+    !pkgs.isEmpty and !pkgs.any { p => p == "" or p.contains(" ") or p.contains("\t") or p.contains("\n") or p.contains("\r") }
+  }
+  assert("invalid packageApt entry \"" + entry + "\": apt package list must be non-empty") {
+    !apts.isEmpty and !apts.any { a =>
+      a == "" or a.hasPrefix("-") or a.contains(" ") or a.contains("\t") or a.contains("\n") or a.contains("\r") or a.contains(";") or a.contains("&") or a.contains("|") or a.contains("$") or a.contains("`")
+    }
+  }
+  {{pkgs: pkgs, apts: apts}}
+}
+
+let validatePackageApt(entries: [String!]!): Void {
+  entries.each { entry => parsePackageApt(entry) }
+  null
+}
+
+let validatePackageTool(packages: [String!]!, name: String!, bin: String!, envVar: String): Void {
+  assert("withPackageTool requires at least one non-empty package name") {
+    !packages.isEmpty and !packages.any { p => p == "" or p.contains(" ") or p.contains("\t") }
+  }
+  assert("invalid withPackageTool name \"" + name + "\"") {
+    name != "" and name != "." and name != ".." and !name.contains("/") and !name.contains(" ") and !name.contains("\t")
+  }
+  assert("invalid withPackageTool bin \"" + bin + "\"") {
+    !bin.contains("..") and !bin.contains(":")
+  }
+  if (envVar != null and envVar! != "") {
+    assert("invalid withPackageTool envVar \"" + envVar! + "\"") {
+      !envVar!.contains("=") and !envVar!.contains(",") and !envVar!.contains(" ") and !envVar!.contains("\t")
+    }
+  }
+  null
+}
+
+let sortStrings(items: [String!]!): [String!]! {
+  items.reduce([] :: [String!]!) { sorted, item =>
+    let before = sorted.filter { s => s < item }
+    let after = sorted.filter { s => !(s < item) }
+    before + [item] + after
+  }
+}
+
+let installAptLayer(base: Container!, apts: [String!]!): Container! {
+  if (apts.isEmpty) {
+    base
+  } else {
+    exec(base, ["sh", "-c", "apt-get update -qq && apt-get install -y --no-install-recommends -- \"$@\"", "apt-install"] + apts)
+  }
+}
+
+let applyToolsToContainer(base: Container!, tools: [PackageTool!]!): Container! {
+  if (tools.isEmpty) {
+    base
+  } else {
+    let toolPaths: [String!]! = []
+    let toolEnvKeys: [String!]! = []
+    let c = tools.reduce(base) { cur, t =>
+      let mountPath = "/tools/" + t.name
+      let cleanBin = t.bin.trimPrefix("/").trimSuffix("/")
+      let toolPath = if (cleanBin == "" or cleanBin == ".") { mountPath } else { mountPath + "/" + cleanBin }
+      let next = cur.withMountedDirectory(mountPath, t.tool, readOnly: true)
+      if (t.bin != "") {
+        toolPaths += [toolPath]
+      }
+      if (t.envVar != null and t.envVar! != "") {
+        toolEnvKeys += [t.envVar!]
+        next.withEnvVariable(t.envVar!, toolPath)
+      } else {
+        next
+      }
+    }
+    let withPath = if (toolPaths.isEmpty) {
+      c
+    } else {
+      let joined = toolPaths.uniq.join(":")
+      c.withEnvVariable("PATH", joined + ":$PATH", expand: true)
+        .withEnvVariable("DAGGER_RUST_TOOL_PATHS", joined)
+    }
+    if (toolEnvKeys.isEmpty) {
+      withPath
+    } else {
+      withPath.withEnvVariable("DAGGER_RUST_TOOL_ENV_KEYS", toolEnvKeys.uniq.join(","))
+    }
+  }
+}
+
+# Build one derived apt layer per unique sorted apt-package set on top of `base`
+# and mount matching `withPackageTool` directories, leaving untouched crates on bare `base`.
+let buildScopedBases(
+  base: Container!,
+  packageApt: [String!]!,
+  packageTools: [PackageTool!]!,
+  aliases: [PackageAlias!]! = [],
+): {{pkgs: [String!]!, containers: Map[Container!]!}}! {
+  let emptyMap: Map[Container!]! = [:]
+  if (packageApt.isEmpty and packageTools.isEmpty) {
+    {{pkgs: [] :: [String!]!, containers: emptyMap}}
+  } else {
+    let parsedApts = packageApt.map { entry => parsePackageApt(entry) }
+    let rawPkgs: [String!]! = parsedApts.reduce([] :: [String!]!) { acc, p => acc + p.pkgs }
+      + packageTools.reduce([] :: [String!]!) { acc, t => acc + t.packages }
+    let matchedAliases = aliases.filter { a => rawPkgs.contains(a.name) or rawPkgs.contains(a.dir) }
+    let aliasDirs = matchedAliases.map { a => a.dir }
+    let targetPkgs = (matchedAliases.map { a => a.name } + rawPkgs.filter { p => !aliasDirs.contains(p) }).uniq
+    let aptLayers: Map[Container!]! = emptyMap
+    let containers: Map[Container!]! = emptyMap
+    targetPkgs.each { pkg =>
+      let keys = [pkg] + matchedAliases.filter { a => a.name == pkg }.map { a => a.dir }
+      let apts = sortStrings(parsedApts.reduce([] :: [String!]!) { acc, p =>
+        if (keys.any { k => p.pkgs.contains(k) }) { acc + p.apts } else { acc }
+      }.uniq)
+      let layer = if (apts.isEmpty) {
+        base
+      } else {
+        let aptKey = apts.join(",")
+        let existing = aptLayers.get(aptKey)
+        if (existing != null) {
+          existing!
+        } else {
+          let built = installAptLayer(base, apts)
+          aptLayers = aptLayers.with(aptKey, built)
+          built
+        }
+      }
+      let tools = packageTools.filter { t => keys.any { k => t.packages.contains(k) } }
+      containers = containers.with(pkg, applyToolsToContainer(layer, tools))
+    }
+    {{pkgs: targetPkgs, containers: containers}}
+  }
+}
+
+let applyFallbackTools(base: Container!, packageApt: [String!]!, packageTools: [PackageTool!]!): Container! {
+  let apts = sortStrings(packageApt.reduce([] :: [String!]!) { acc, entry =>
+    acc + parsePackageApt(entry).apts
+  }.uniq)
+  applyToolsToContainer(installAptLayer(base, apts), packageTools)
+}
+
 let replayContainer(id: ID!): Container! {
   case (node(id: id)) {
     ctr: Container! => ctr
@@ -87,6 +245,8 @@ type Compiler {
   inheriting: [String!]! = []
   extraInputs: [String!]! = []
   packageEnv: [String!]! = []
+  packageApt: [String!]! = []
+  packageTools: [PackageTool!]! = []
   activeProfile: String! = "dev"
   incremental: Boolean! = true
   toolchainKey: String! = ""
@@ -321,13 +481,33 @@ type Compiler {
       archives: archives, prebuilt: JSON.encode(plan.prebuilt) :: String!)
   }
 
-  let detachedUnits(plan: RustPlan!): ReplayDetached {
+  let detachedUnits(plan: RustPlan!, scoped: Map[Container!]!): ReplayDetached {
     if (plan.units.any { u => u.detached }) {
-      let units = replay.detached(toolchain: toolchain, archives: archives,
-        plan: built.file("/rec/actions/detached.json").sync(keyByContent: true))
+      let detPkgs = plan.units.filter { u => u.detached }.map { u => u.package }.uniq
+        .filter { pkg => scoped.get(pkg) != null }
+      let units = if (detPkgs.isEmpty) {
+        replay.detached(toolchain: toolchain, archives: archives,
+          plan: built.file("/rec/actions/detached.json").sync(keyByContent: true))
+      } else {
+        replay.detached(toolchain: toolchain, archives: archives,
+          plan: built.file("/rec/actions/detached.json").sync(keyByContent: true),
+          scopedPackages: detPkgs,
+          scopedContainers: detPkgs.map { pkg => scoped.get(pkg)! })
+      }
       if (units.outside) { null } else { units }
     } else {
       null
+    }
+  }
+
+  let scopedForUnit(fallback: Container!, scoped: Map[Container!]!, u: RustUnit!): Container! {
+    let byName = scoped.get(u.package)
+    if (byName != null) {
+      byName!
+    } else if (!u.external) {
+      scoped.get(ownPackage(u)) ?? fallback
+    } else {
+      fallback
     }
   }
 
@@ -369,16 +549,32 @@ type Compiler {
   ): ReplayBuild! {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
+    let aliases: [PackageAlias!]! = if (packageApt.isEmpty and packageTools.isEmpty) {
+      []
+    } else {
+      plan.units.filter { u => !u.external }.map { u => PackageAlias(name: u.package, dir: ownPackage(u)) }
+    }
+    let scopedToolchain = buildScopedBases(toolchain, packageApt, packageTools, aliases).containers
+    let emptyMap: Map[Container!]! = [:]
+    let scopedClippy = if (clippyToolchain != null) {
+      buildScopedBases(clippyToolchain!, packageApt, packageTools, aliases).containers
+    } else {
+      emptyMap
+    }
     let compiles = requiredUnits(plan, only).filter { u => u.kind != "doctest" }
     let detachedAffected = !packageEnv.isEmpty and compiles.any { u => u.detached and !matchingPackageEnv(u).isEmpty }
-    let detached = if (detachedAffected) { null } else { detachedUnits(plan) }
+    let detached = if (detachedAffected) { null } else { detachedUnits(plan, scopedToolchain) }
     let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
     let inherit = inheriting
     let rootManifest = manifests.filter(include: ["Cargo.toml"])
     let lintConfig = if (clippyToolchain != null) { nonRust.filter(include: ["**/clippy.toml", "**/.clippy.toml"]) } else { null }
     let excludedByTarget = targetExcludedRs(plan)
     let prepared = scheduled.map { u =>
-      let base = if (u.clippy) { clippyToolchain! } else { toolchain }
+      let base = if (u.clippy) {
+        scopedForUnit(clippyToolchain!, scopedClippy, u)
+      } else {
+        scopedForUnit(toolchain, scopedToolchain, u)
+      }
       let pkgExtras = extras.get(packageDir(u)) ?? noExtras
       let drop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(packageDir(u) + "\t" + u.root) ?? noExtras }
       {{
@@ -387,7 +583,8 @@ type Compiler {
       }}
     }
     let runners = targets.map { u =>
-      withPackageEnv(withSources(toolchain, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true), u)
+      let base = scopedForUnit(toolchain, scopedToolchain, u)
+      withPackageEnv(withSources(base, u, source, members, extras.get(packageDir(u)) ?? noExtras, inherit, rootManifest, lintConfig, true), u)
     }
     let request = JSON.encode({{
       jobs: prepared.map { p => p.job },
