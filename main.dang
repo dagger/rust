@@ -361,9 +361,14 @@ type Rust {
     }
   }
 
+  let parentDir(file: String!): String! {
+    let parts = file.split("/")
+    if (parts.length <= 1) { "." } else { parts.dropLast(1).join("/") }
+  }
+
   let plannerBinary(rust: Container!): File! {
     exec(rust.withMountedDirectory("/planner", helpersIn("compiler/planner")),
-      ["rustc", "--edition=2021", "-C", "opt-level=0", "-o", "/tmp/planner", "/planner/main.rs"]).file("/tmp/planner")
+      ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "/tmp/planner", "/planner/main.rs"]).file("/tmp/planner")
   }
 
   let stubbedManifests(manifestFiles: Directory!, rust: Container!, names: [String!]!): Container! {
@@ -514,6 +519,7 @@ type Rust {
     let inherit = manifestFiles.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
       hit.filePath.split("/").dropLast(1).join("/")
     }.uniq
+    let rustDirs = sources.map { f => parentDir(f) }.uniq
     let workspace = JSON.encode({{
       members: members,
       inheriting: inherit,
@@ -522,6 +528,7 @@ type Rust {
       activeProfile: activeProfile,
       incremental: incremental,
       toolchain: toolchainKey,
+      rustDirs: rustDirs,
     }}) :: String!
     let aliases = crates.map { p =>
       let rel = p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")

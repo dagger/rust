@@ -61,6 +61,7 @@ type waveRunner struct {
 	ws                   *wsState
 	unpacked             map[string]*dagger.Directory
 	built                map[string]*result
+	unitFiles            map[string][]string
 	plannerHit           sync.Once
 	plannerBin           *dagger.File
 	plannerErr           error
@@ -122,7 +123,7 @@ func (m *Replay) Waves(
 	}
 	wr := &waveRunner{
 		toolchain: toolchain, planner: planner, scoped: scoped, scopedClippy: scopedClippy, ws: ws,
-		unpacked: map[string]*dagger.Directory{}, built: loadDetached(prebuilt),
+		unpacked: map[string]*dagger.Directory{}, built: loadDetached(prebuilt), unitFiles: map[string][]string{},
 	}
 
 	pass := planner
@@ -145,6 +146,9 @@ func (m *Replay) Waves(
 		members := ws.allMembers(p.Units, p.Scripts)
 		var units []unit
 		for _, u := range p.Units {
+			if len(u.Files) > 0 {
+				wr.unitFiles[u.Out] = u.Files
+			}
 			if wr.built[u.Out] == nil {
 				units = append(units, u)
 			}
@@ -440,6 +444,9 @@ func (wr *waveRunner) runTracedScript(ctx context.Context, plannerBin *dagger.Fi
 	if !s.External {
 		pkgDir = pkgDirFrom(s.Dir)
 		includes = wr.ws.scriptBasePatterns(s.Package, pkgDir, s.Root)
+		for _, pat := range packageIncludePatterns(pkgDir, wr.unitFiles[s.Program.Output], members, wr.ws.cfg.RustDirs) {
+			appendUnique(&includes, pat)
+		}
 	}
 	full := false
 	for round := range maxScriptRounds {
@@ -876,4 +883,94 @@ func cleanRel(base, rel string) string {
 		return strings.TrimPrefix(cleaned, "/")
 	}
 	return ""
+}
+
+var (
+	rustSourceDirs = map[string]bool{
+		"src": true, "tests": true, "benches": true, "examples": true, "target": true,
+	}
+	docOrManifestFiles = map[string]bool{
+		"cargo.toml": true, "cargo.lock": true,
+		"readme": true, "license": true, "copying": true,
+		"notice": true, "authors": true, "changelog": true,
+		"contributing": true, "security": true,
+	}
+	docFilePrefixes = []string{
+		"readme.", "license.", "license-", "changelog.", "copying.", "notice.", "contributing.", "security.",
+	}
+)
+
+func isDocOrRustFile(base string) bool {
+	low := strings.ToLower(base)
+	if docOrManifestFiles[low] || strings.HasSuffix(low, ".md") || strings.HasSuffix(low, ".rs") {
+		return true
+	}
+	for _, pref := range docFilePrefixes {
+		if strings.HasPrefix(low, pref) {
+			return true
+		}
+	}
+	return false
+}
+
+func overlapsOtherMember(rel, pkgDir string, members []string) bool {
+	for _, m := range members {
+		if m == "" || m == pkgDir {
+			continue
+		}
+		if rel == m || strings.HasPrefix(rel, m+"/") || strings.HasPrefix(m, rel+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func dirContainsRust(rel string, rustDirs []string) bool {
+	for _, dir := range rustDirs {
+		if dir == rel || strings.HasPrefix(dir, rel+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Pre-seed traced build scripts with non-Rust package.include globs so asset-heavy
+// scripts settle in one pass while keeping .rs files, docs, and sibling members out.
+func packageIncludePatterns(pkgDir string, files, members, rustDirs []string) []string {
+	var pats []string
+	for _, raw := range files {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		p = strings.TrimPrefix(p, "**/")
+		isDirGlob := false
+		for _, suffix := range []string{"/**/*", "/**", "/*"} {
+			if trimmed, ok := strings.CutSuffix(p, suffix); ok {
+				p = trimmed
+				isDirGlob = true
+				break
+			}
+		}
+		p = strings.Trim(p, "/")
+		if p == "" || p == "." || strings.HasPrefix(p, "..") || strings.Contains(p, "/../") ||
+			strings.ContainsAny(p, "*?[]{}\\ \t\r\n") {
+			continue
+		}
+		top, _, _ := strings.Cut(p, "/")
+		if rustSourceDirs[top] || isDocOrRustFile(path.Base(p)) {
+			continue
+		}
+		rel := cleanRel(pkgDir, p)
+		if rel == "" || overlapsOtherMember(rel, pkgDir, members) || dirContainsRust(rel, rustDirs) {
+			continue
+		}
+		if isDirGlob {
+			appendUnique(&pats, rel+"/**")
+		} else {
+			appendUnique(&pats, rel)
+			appendUnique(&pats, rel+"/**")
+		}
+	}
+	return pats
 }

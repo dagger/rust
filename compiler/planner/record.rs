@@ -373,9 +373,24 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-pub(crate) fn contains(text: &[u8], part: &[u8]) -> bool {
-    if part.is_empty() {
+pub(crate) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    let Some((&first, rest)) = needle.split_first() else {
         return true;
+    };
+    if needle.len() > haystack.len() {
+        return false;
     }
-    text.windows(part.len()).any(|window| window == part)
+    let last = haystack.len() - needle.len();
+    let mut pos = 0;
+    while pos <= last {
+        let Some(offset) = haystack[pos..=last].iter().position(|&b| b == first) else {
+            return false;
+        };
+        let start = pos + offset;
+        if &haystack[start + 1..start + needle.len()] == rest {
+            return true;
+        }
+        pos = start + 1;
+    }
+    false
 }
