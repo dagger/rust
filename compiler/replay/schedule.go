@@ -164,15 +164,9 @@ func (m *Replay) Schedule(
 	if err != nil {
 		return nil, err
 	}
-	built, marks := map[string]*result{}, dag.Directory()
+	built, marks := loadDetached(detached), dag.Directory()
 	if detached != nil {
 		marks = detached.Marks
-		for i, out := range detached.Outputs {
-			built[out] = &result{dir: detached.Directories[i], files: map[string]*dagger.File{}}
-		}
-		for i, at := range detached.Paths {
-			built[path.Dir(at)].files[path.Base(at)] = detached.Files[i]
-		}
 	}
 	w := &walk{
 		units: units, base: func(i int) *dagger.Container { return bases[i] },

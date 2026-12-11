@@ -4,15 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use crate::graph::{self, PathRole, WaveSelection};
 use crate::json::{self, ActionSpec, Value};
-use crate::package_files::{self, dedup_preserve_order, norm_path};
-use crate::plan_inputs::{self, CompiledUnit, Paths};
+use crate::package_files::{self, norm_path};
 use crate::registry::{self, LockedCrate};
 use crate::schema::{
-    ArtifactFile, ArtifactInput, CrateRef, Plan, PrebuiltOutput, ScriptJob, ServedUnit, Unit,
+    ArtifactFile, ArtifactInput, CrateRef, DetachedRead, Plan, PrebuiltOutput, ScriptJob, Unit,
     UnitKind, WavePlan,
 };
 use crate::sha256::{self, Sha256};
@@ -23,7 +21,6 @@ pub const DEFAULT_TARGET: &str = "/t";
 pub const DEFAULT_SOURCE: &str = "/src";
 pub const DEFAULT_BOOTSTRAP: &str = "/boot";
 pub const DEFAULT_ANSWERS: &str = "/answers";
-pub const DEFAULT_BUILT: &str = "/built";
 
 const LAUNCHER: &[&str] = &[
     "CLIPPY_ARGS",
@@ -38,11 +35,9 @@ const RESERVED_JSON_FILES: &[&str] = &["plan.json", "wave.json", "detached.json"
 pub struct PlanEnv {
     pub target: PathBuf,
     pub source: PathBuf,
-    pub view: PathBuf,
     pub cargo_home: PathBuf,
     pub boot: PathBuf,
     pub answers: PathBuf,
-    pub built: PathBuf,
 }
 
 impl Default for PlanEnv {
@@ -50,22 +45,11 @@ impl Default for PlanEnv {
         PlanEnv {
             target: PathBuf::from(DEFAULT_TARGET),
             source: PathBuf::from(DEFAULT_SOURCE),
-            view: PathBuf::from(plan_inputs::DEFAULT_VIEW),
             cargo_home: PathBuf::from(
                 env::var("CARGO_HOME").unwrap_or_else(|_| "/usr/local/cargo".to_string()),
             ),
             boot: PathBuf::from(DEFAULT_BOOTSTRAP),
             answers: PathBuf::from(DEFAULT_ANSWERS),
-            built: PathBuf::from(DEFAULT_BUILT),
-        }
-    }
-}
-
-impl PlanEnv {
-    pub fn paths(&self) -> Paths<'_> {
-        Paths {
-            source: &self.source,
-            view: &self.view,
         }
     }
 }
@@ -233,29 +217,6 @@ impl CommandRecord {
         self.package_dir()
             .map(|p| !p.starts_with(source))
             .unwrap_or(true)
-    }
-
-    pub fn compiled_from(&self) -> Option<Vec<PathBuf>> {
-        let name = self.values("--crate-name").first().map_or("", String::as_str);
-        let extra = self
-            .values("-C")
-            .iter()
-            .find_map(|v| v.strip_prefix("extra-filename="))
-            .unwrap_or("");
-        let depfile = Path::new(self.out()).join(format!("{name}{extra}.d"));
-        if !depfile.is_file() {
-            return None;
-        }
-        let inputs = plan_inputs::dep_inputs(&depfile)?;
-        Some(
-            inputs
-                .into_iter()
-                .map(|p| {
-                    let joined = self.cwd().join(p);
-                    fs::canonicalize(&joined).unwrap_or_else(|_| norm_path(&joined))
-                })
-                .collect(),
-        )
     }
 
     pub fn searches(&self) -> &[String] {
@@ -492,22 +453,6 @@ pub fn begin(records: &Path, env_cfg: &PlanEnv) -> Result<(), String> {
         if run.answered(&env_cfg.answers) && !run.served() {
             if let Some(parent) = Path::new(run.out()?).parent() {
                 let _ = fs::remove_dir_all(parent);
-            }
-        }
-    }
-    let sums = env_cfg.built.join("sums");
-    if let Ok(text) = fs::read_to_string(&sums) {
-        for given in text.lines() {
-            let Some(stem) = given.split_whitespace().next() else {
-                continue;
-            };
-            let spec_path = records.join(format!("{stem}.json"));
-            let served_path = records.join(format!("{stem}.json.served"));
-            if !served_path.exists() {
-                let cmd = CommandRecord::read(&spec_path)?;
-                if let Some(parent) = Path::new(cmd.out()).parent() {
-                    let _ = fs::remove_dir_all(parent);
-                }
             }
         }
     }
@@ -1254,63 +1199,19 @@ fn describe(
     })
 }
 
-fn note_required(
-    required: &BTreeSet<String>,
-    outputs: &BTreeMap<String, &CommandRecord>,
-    runs: &[ScriptRun],
-    env_cfg: &PlanEnv,
-) -> Result<(), String> {
-    fs::create_dir_all(&env_cfg.boot).map_err(|e| format!("mkdir boot: {e}"))?;
-    let req_body: String = required.iter().map(|out| format!("{out}\n")).collect();
-    fs::write(env_cfg.boot.join("required"), req_body)
-        .map_err(|e| format!("write required: {e}"))?;
-
-    let mut run_outs: Vec<String> = Vec::with_capacity(runs.len());
-    for r in runs {
-        run_outs.push(r.out()?.to_string());
-    }
-    run_outs.sort();
-    let runs_body: String = run_outs.iter().map(|out| format!("{out}\n")).collect();
-    fs::write(env_cfg.boot.join("script-runs"), runs_body)
-        .map_err(|e| format!("write script-runs: {e}"))?;
-
-    let scripts: BTreeSet<String> = runs.iter().map(ScriptRun::compiled).collect();
-    if scripts
-        .intersection(required)
-        .any(|out| outputs.get(out).is_some_and(|c| !c.external(&env_cfg.source)))
-    {
-        fs::write(env_cfg.boot.join("workspace-scripts"), b"")
-            .map_err(|e| format!("write workspace-scripts: {e}"))?;
-    }
-
-    let mut linked = BTreeSet::new();
-    for out in required {
-        if !scripts.contains(out) {
-            if let Some(cmd) = outputs.get(out) {
-                if !cmd.external(&env_cfg.source) {
-                    linked.insert(cmd.package_dir()?.to_string_lossy().into_owned());
-                }
-            }
-        }
-    }
-    if !linked.is_empty() {
-        let body: String = linked.iter().map(|p| format!("{p}\n")).collect();
-        fs::write(env_cfg.boot.join("needs-source"), body)
-            .map_err(|e| format!("write needs-source: {e}"))?;
-    }
-    Ok(())
-}
-
 fn script_reads(
     records: &Path,
     run: &ScriptRun,
     outputs: &BTreeMap<String, &CommandRecord>,
+    prebuilt: &BTreeMap<String, String>,
     locked: &BTreeMap<String, LockedCrate>,
     crates: &mut BTreeMap<String, CrateRef>,
     env_cfg: &PlanEnv,
 ) -> Result<(Vec<String>, Vec<String>, String), String> {
     let mut roots = BTreeSet::new();
-    roots.insert(registry_root(&run.command.package_dir()?, &env_cfg.cargo_home)?);
+    if run.command.external(&env_cfg.source) {
+        roots.insert(registry_root(&run.command.package_dir()?, &env_cfg.cargo_home)?);
+    }
     let mut reads = BTreeSet::new();
     let run_out = run.out()?;
     for cmd in outputs.values() {
@@ -1320,13 +1221,29 @@ fn script_reads(
         for dep in graph::ancestors(cmd, outputs)? {
             if let Some(dep_cmd) = outputs.get(&dep) {
                 if let Some(fed) = dep_cmd.spec.env.get("OUT_DIR") {
-                    if !fed.is_empty() {
+                    if !fed.is_empty() && fed != run_out {
                         reads.insert(fed.clone());
-                        roots.insert(registry_root(
-                            &dep_cmd.package_dir()?,
-                            &env_cfg.cargo_home,
-                        )?);
+                        if dep_cmd.external(&env_cfg.source) {
+                            roots.insert(registry_root(
+                                &dep_cmd.package_dir()?,
+                                &env_cfg.cargo_home,
+                            )?);
+                        }
                     }
+                }
+            }
+        }
+    }
+    for (k, v) in &run.command.spec.env {
+        if k.starts_with("DEP_") {
+            let p = Path::new(v);
+            if p.starts_with(&env_cfg.target) {
+                if let Some(out) = p
+                    .ancestors()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .find(|s| prebuilt.contains_key(s))
+                {
+                    reads.insert(out);
                 }
             }
         }
@@ -1367,32 +1284,22 @@ pub fn final_plan(
     messages: &[Value],
     env_cfg: &PlanEnv,
 ) -> Result<(), String> {
-    let outputs = graph::command_outputs(commands, &env_cfg.target)?;
     let runs = script_runs(records)?;
     for run in &runs {
         if !run.answered(&env_cfg.answers) {
-            let compiled_out = run.compiled();
-            let compiled_cmd = outputs
-                .get(&compiled_out)
-                .ok_or_else(|| format!("unrecognized build script {}", run.command.program()))?;
-            let real_marker = PathBuf::from(format!("{}.real", compiled_cmd.script.display()));
-            if !real_marker.exists() {
-                let pkg = run
-                    .command
-                    .spec
-                    .env
-                    .get("CARGO_PKG_NAME")
-                    .map_or("?", String::as_str);
-                return Err(format!("the build script of {pkg} did not run"));
-            }
+            let pkg = run
+                .command
+                .spec
+                .env
+                .get("CARGO_PKG_NAME")
+                .map_or("?", String::as_str);
+            return Err(format!("the build script of {pkg} did not run"));
         }
     }
 
     let mut prebuilt = BTreeMap::new();
     for run in &runs {
-        if run.answered(&env_cfg.answers) {
-            prebuilt.insert(run.out()?.to_string(), format!("{}.tar", run.key));
-        }
+        prebuilt.insert(run.out()?.to_string(), format!("{}.tar", run.key));
     }
 
     let locked = locked_archives(env_cfg);
@@ -1420,6 +1327,7 @@ pub fn wave(
     records: &Path,
     commands: &[CommandRecord],
     messages: &[Value],
+    external_only: bool,
     env_cfg: &PlanEnv,
 ) -> Result<(), String> {
     let outputs = graph::command_outputs(commands, &env_cfg.target)?;
@@ -1428,32 +1336,16 @@ pub fn wave(
     let Some(WaveSelection {
         waiting,
         ready,
-        required,
-        served,
-        asked,
         selected,
-    }) = graph::select_wave(&outputs, &runs, env_cfg)?
+        more,
+        pending_closure,
+    }) = graph::select_wave(&outputs, &runs, external_only, env_cfg)?
     else {
         final_plan(records, commands, messages, env_cfg)?;
         fs::write(records.join("wave.json"), WavePlan::empty(true).to_json_string())
             .map_err(|e| format!("write wave.json: {e}"))?;
         return Ok(());
     };
-
-    if ready.is_empty() && asked.is_empty() {
-        let diff: BTreeSet<String> = required.difference(&served).cloned().collect();
-        note_required(&diff, &outputs, &runs, env_cfg)?;
-        for out in &diff {
-            if let Some(parent) = Path::new(out).parent() {
-                let _ = fs::remove_dir_all(parent);
-            }
-        }
-        for run in waiting.values() {
-            if let Some(parent) = Path::new(run.out()?).parent() {
-                let _ = fs::remove_dir_all(parent);
-            }
-        }
-    }
 
     let mut prebuilt = BTreeMap::new();
     for run in &runs {
@@ -1479,49 +1371,71 @@ pub fn wave(
     )?;
     let ordered = graph::order_units(units)?;
 
+    let mut reads = Vec::new();
+    if more && !selected.is_empty() {
+        let files = scan_output_files(&outputs);
+        let mut reads_set = BTreeSet::new();
+        for out in &pending_closure {
+            if selected.contains(out) {
+                continue;
+            }
+            if let Some(cmd) = outputs.get(out) {
+                let ci = compiler_inputs(cmd, &outputs, &files, &prebuilt, &env_cfg.target)?;
+                for (dep, names) in ci.edges {
+                    if selected.contains(&dep) {
+                        for name in names {
+                            reads_set.insert((dep.clone(), name));
+                        }
+                    }
+                }
+            }
+        }
+        reads = reads_set
+            .into_iter()
+            .map(|(output, name)| DetachedRead { name, output })
+            .collect();
+    }
+
     let mut scripts = Vec::with_capacity(ready.len());
     for run in &ready {
-        let (sources, reads, view) =
-            script_reads(records, run, &outputs, &locked, &mut crates, env_cfg)?;
-        mounted.extend(reads.iter().cloned());
+        let (sources, script_pre, view) =
+            script_reads(records, run, &outputs, &prebuilt, &locked, &mut crates, env_cfg)?;
+        mounted.extend(script_pre.iter().cloned());
         let prog_name = Path::new(run.command.program())
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let compiled_cmd = outputs[&run.compiled()];
+        let package = run
+            .command
+            .spec
+            .env
+            .get("CARGO_PKG_NAME")
+            .or_else(|| compiled_cmd.spec.env.get("CARGO_PKG_NAME"))
+            .cloned()
+            .unwrap_or_default();
         scripts.push(ScriptJob {
             command: run.command.raw_text.clone(),
             dir: run.command.package_dir()?.to_string_lossy().into_owned(),
+            external: run.command.external(&env_cfg.source),
             key: run.key.clone(),
             name: run.name(),
             out: run.out()?.to_string(),
-            prebuilt: reads,
+            package,
+            prebuilt: script_pre,
             program: ArtifactInput::new(&run.compiled(), &prog_name, Some(run.command.program())),
+            root: crate_root(compiled_cmd, &env_cfg.source),
             sources,
             view,
         });
     }
 
-    let serve: Vec<ServedUnit> = asked
-        .iter()
-        .map(|out| {
-            let cmd = outputs[out];
-            ServedUnit {
-                name: cmd
-                    .script
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                out: out.clone(),
-                recorded: sha256::hex(cmd.raw_text.as_bytes()),
-            }
-        })
-        .collect();
-
     let wave_plan = WavePlan {
         crates: crates.into_values().collect(),
+        more,
         prebuilt: collect_prebuilt_outputs(mounted, &prebuilt),
+        reads,
         scripts,
-        serve,
         supported: true,
         units: ordered,
     };
@@ -1529,228 +1443,8 @@ pub fn wave(
         .map_err(|e| format!("write wave.json: {e}"))
 }
 
-fn mtime_ge(path: &Path, since: SystemTime) -> bool {
-    fs::metadata(path)
-        .and_then(|m| m.modified())
-        .map(|t| t >= since)
-        .unwrap_or(false)
-}
-
-fn compiled(records: &Path, stamp: &Path) -> Result<Vec<CompiledUnit>, String> {
-    let since = fs::metadata(stamp)
-        .and_then(|m| m.modified())
-        .map_err(|e| format!("stat {}: {e}", stamp.display()))?;
-    let mut out = Vec::new();
-    for marker in sorted_dir_files(records, |n| n.ends_with(".json.real"))? {
-        if !mtime_ge(&marker, since) {
-            continue;
-        }
-        let spec_path = PathBuf::from(marker.to_string_lossy().trim_end_matches(".real"));
-        let cmd = CommandRecord::read(&spec_path)?;
-        let failed = PathBuf::from(format!("{}.failed", spec_path.display())).exists();
-        out.push(CompiledUnit {
-            package_dir: cmd.package_dir()?,
-            inputs: cmd.compiled_from(),
-            failed,
-        });
-    }
-    Ok(out)
-}
-
-pub fn work(records: &Path, stamp: &Path, env_cfg: &PlanEnv) -> Result<(), String> {
-    let since = fs::metadata(stamp)
-        .and_then(|m| m.modified())
-        .map_err(|e| format!("stat {}: {e}", stamp.display()))?;
-    let mut compiled_items = BTreeSet::new();
-    if let Ok(rd) = fs::read_dir(records) {
-        for entry in rd.flatten() {
-            let p = entry.path();
-            if p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with(".json.real"))
-                && mtime_ge(&p, since)
-            {
-                let spec_path = PathBuf::from(p.to_string_lossy().trim_end_matches(".real"));
-                let cmd = CommandRecord::read(&spec_path)?;
-                let origin = if cmd.package_dir()?.starts_with(&env_cfg.source) {
-                    "workspace"
-                } else {
-                    "registry"
-                };
-                let script = if cmd
-                    .values("--crate-name")
-                    .first()
-                    .is_some_and(|n| n.starts_with("build_script_"))
-                {
-                    ":script"
-                } else {
-                    ""
-                };
-                let pkg = cmd
-                    .spec
-                    .env
-                    .get("CARGO_PKG_NAME")
-                    .map_or("?", String::as_str);
-                compiled_items.insert(format!("{origin}:{pkg}{script}"));
-            }
-        }
-    }
-
-    let messages = load_messages(records)?;
-    let answered: BTreeSet<String> = script_runs(records)?
-        .into_iter()
-        .filter(|r| r.served())
-        .filter_map(|r| r.out().ok().map(str::to_string))
-        .collect();
-    let mut ran_items = BTreeSet::new();
-    for msg in &messages {
-        if msg.get("reason").and_then(Value::as_str) != Some("build-script-executed") {
-            continue;
-        }
-        let Some(out_dir) = msg.get("out_dir").and_then(Value::as_str) else {
-            continue;
-        };
-        if answered.contains(out_dir) {
-            continue;
-        }
-        let Some(out_parent) = Path::new(out_dir).parent() else {
-            continue;
-        };
-        let stdout = [out_parent.join("run/stdout"), out_parent.join("output")]
-            .into_iter()
-            .find(|p| p.is_file());
-        if !stdout.as_ref().is_some_and(|p| mtime_ge(p, since)) {
-            continue;
-        }
-        let identity = msg.get("package_id").and_then(Value::as_str).unwrap_or("");
-        let (head, tail) = identity.rsplit_once('#').unwrap_or((identity, identity));
-        let name = if let Some((n, _)) = tail.split_once('@') {
-            n
-        } else {
-            head.trim_end_matches('/')
-                .rsplit_once('/')
-                .map_or(head, |(_, n)| n)
-        };
-        let origin = if identity.starts_with("path+") {
-            "workspace"
-        } else {
-            "registry"
-        };
-        ran_items.insert(format!("{origin}:{name}"));
-    }
-
-    let c_list: Vec<String> = compiled_items.into_iter().collect();
-    let r_list: Vec<String> = ran_items.into_iter().collect();
-    eprintln!(
-        "rust planner work: compiled=[{}] ran=[{}]",
-        c_list.join(","),
-        r_list.join(",")
-    );
-    Ok(())
-}
-
-pub fn run_required(records: &Path, list_path: &Path, env_cfg: &PlanEnv) -> Result<(), String> {
-    let text = fs::read_to_string(list_path)
-        .map_err(|e| format!("read {}: {e}", list_path.display()))?;
-    let pkgs: Vec<PathBuf> = text
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(PathBuf::from)
-        .collect();
-    match env_cfg.paths().required_sources(&pkgs) {
-        None => fs::write(records.join("needs-source"), b"")
-            .map_err(|e| format!("write needs-source: {e}"))?,
-        Some(patterns) if !patterns.is_empty() => {
-            let body: String = patterns.iter().map(|g| format!("{g}\n")).collect();
-            fs::write(records.join("needs-source"), body)
-                .map_err(|e| format!("write needs-source: {e}"))?;
-        }
-        Some(_) => {}
-    }
-    Ok(())
-}
-
-pub fn run_failed(records: &Path, stamp: &Path, env_cfg: &PlanEnv) -> Result<(), String> {
-    let units = compiled(records, stamp)?;
-    let mut named = env_cfg.paths().stubs_read(&units);
-    let named_file = Path::new("/view/named");
-    if named_file.is_file() {
-        let trace_file = records.join("script-reads");
-        match env_cfg
-            .paths()
-            .narrow_needed(&[], Some(&trace_file), named_file, true)
-        {
-            None => named.clear(),
-            Some(traced) => {
-                named.extend(traced);
-                named = dedup_preserve_order(named);
-            }
-        }
-    }
-    let body: String = named.iter().map(|g| format!("{g}\n")).collect();
-    fs::write(records.join("needs-source"), body).map_err(|e| format!("write needs-source: {e}"))
-}
-
-/// Returns 0 on success, 2 when partial planning needs a wider source view.
-pub fn run_project(
-    records: &Path,
-    coverage: &str,
-    stamp: &Path,
-    env_cfg: &PlanEnv,
-) -> Result<i32, String> {
+pub fn run_wave(records: &Path, external_only: bool, env_cfg: &PlanEnv) -> Result<(), String> {
     let commands = load_commands(records)?;
     let messages = load_messages(records)?;
-    let stubs = if coverage == "partial" {
-        env_cfg.paths().stubs_read(&compiled(records, stamp)?)
-    } else {
-        Vec::new()
-    };
-    let named_file = Path::new("/view/named");
-    let wider = if coverage == "partial" && named_file.is_file() {
-        let trace_file = records.join("script-reads");
-        match env_cfg
-            .paths()
-            .narrow_needed(&messages, Some(&trace_file), named_file, false)
-        {
-            None => Some(("build script requires full source view".to_string(), None)),
-            Some(traced) if !stubs.is_empty() || !traced.is_empty() => {
-                let mut combined = stubs;
-                combined.extend(traced);
-                Some((
-                    "build script requires a wider view".to_string(),
-                    Some(dedup_preserve_order(combined)),
-                ))
-            }
-            Some(_) => None,
-        }
-    } else if coverage == "partial" {
-        if !stubs.is_empty() {
-            Some(("a unit compiled over a stub".to_string(), Some(stubs)))
-        } else {
-            env_cfg.paths().needs_source(&messages)
-        }
-    } else {
-        None
-    };
-
-    if let Some((reason, named)) = wider {
-        eprintln!("Build script requires a wider view: {reason}");
-        let body: String = named
-            .unwrap_or_default()
-            .iter()
-            .map(|g| format!("{g}\n"))
-            .collect();
-        fs::write(records.join("needs-source"), body)
-            .map_err(|e| format!("write needs-source: {e}"))?;
-        return Ok(2);
-    }
-
-    final_plan(records, &commands, &messages, env_cfg)?;
-    Ok(0)
-}
-
-pub fn run_wave(records: &Path, env_cfg: &PlanEnv) -> Result<(), String> {
-    let commands = load_commands(records)?;
-    let messages = load_messages(records)?;
-    wave(records, &commands, &messages, env_cfg)
+    wave(records, &commands, &messages, external_only, env_cfg)
 }

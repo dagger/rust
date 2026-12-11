@@ -199,6 +199,18 @@ type ReplayWavesOpts struct {
 	Answers *Directory
 
 	Archives *Directory
+
+	Prebuilt *ReplayDetached
+
+	ClippyToolchain *Container
+
+	Source *Directory
+
+	NonRust *Directory
+
+	Manifests *Directory
+
+	Workspace string
 }
 
 func (r *Replay) Waves(toolchain *Container, planner *Container, command []string, opts ...ReplayWavesOpts) *ReplayWaves {
@@ -213,6 +225,30 @@ func (r *Replay) Waves(toolchain *Container, planner *Container, command []strin
 		// `archives` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Archives) {
 			q = q.Arg("archives", opts[i].Archives)
+		}
+		// `prebuilt` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Prebuilt) {
+			q = q.Arg("prebuilt", opts[i].Prebuilt)
+		}
+		// `clippyToolchain` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ClippyToolchain) {
+			q = q.Arg("clippyToolchain", opts[i].ClippyToolchain)
+		}
+		// `source` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Source) {
+			q = q.Arg("source", opts[i].Source)
+		}
+		// `nonRust` optional argument
+		if !querybuilder.IsZeroValue(opts[i].NonRust) {
+			q = q.Arg("nonRust", opts[i].NonRust)
+		}
+		// `manifests` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Manifests) {
+			q = q.Arg("manifests", opts[i].Manifests)
+		}
+		// `workspace` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Workspace) {
+			q = q.Arg("workspace", opts[i].Workspace)
 		}
 	}
 	q = q.Arg("toolchain", toolchain)
@@ -686,7 +722,8 @@ type ReplayWaves struct { // replay (../../:0:0)
 	// field again.
 	refetchID bool
 
-	id *ID
+	id   *ID
+	more *bool
 }
 
 func (r *ReplayWaves) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWaves {
@@ -708,6 +745,15 @@ func (r *ReplayWaves) Archives() *Directory {
 	q := r.query.Select("archives")
 
 	return new(Directory).WithGraphQLQuery(q)
+}
+
+func (r *ReplayWaves) Built() *ReplayDetached {
+	q := r.query.Select("built")
+
+	return &ReplayDetached{
+		query:     q,
+		refetchID: r.refetchID,
+	}
 }
 
 // A unique identifier for this ReplayWaves.
@@ -763,6 +809,18 @@ func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
 	}
 	*r = ReplayWaves{query: selectNode(Connect().QueryBuilder(), id, "ReplayWaves")}
 	return nil
+}
+
+func (r *ReplayWaves) More(ctx context.Context) (bool, error) {
+	if r.more != nil {
+		return *r.more, nil
+	}
+	q := r.query.Select("more")
+
+	var response bool
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
 }
 
 func (r *ReplayWaves) Pass() *Container {

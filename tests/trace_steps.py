@@ -30,9 +30,12 @@ def trace_steps(log, *, require_steps=True):
         named = re.search(r"/w/(plan|unit|run|script-run)\.sh\s+(\S+)?", plain)
         if not named:
             plan_cmd = re.search(r"/w/planner\s+plan\s+(\S+)?", plain)
+            planner_script = re.search(r"/w/planner\s+script-run\s+(\S+)?", plain)
             unit_cmd = re.search(r"/w/unit\s+(compile|meta|run|script-run)\s+(\S+)?", plain)
             if plan_cmd:
                 named = ("plan", plan_cmd.group(1))
+            elif planner_script:
+                named = ("workspace-script", planner_script.group(1))
             elif unit_cmd:
                 sub, arg = unit_cmd.groups()
                 script_name = "unit" if sub in ("compile", "meta") else sub
@@ -51,12 +54,17 @@ def trace_steps(log, *, require_steps=True):
             # The passes over stubs, which see the manifests alone, are the
             # dependency layer; the plan layer is the passes that see the
             # workspace.
-            if script == "plan" and re.search(r"/w/(?:plan\.sh|planner\s+plan)\s+\S+\s+wave\b", plain):
+            if script == "plan" and re.search(r"/w/(?:plan\.sh|planner\s+plan)\s+\S+\s+wave(?:-ext)?\b", plain):
                 script = "deps"
             step[span] = (script, first, unit)
     # A trace without a single step of the module's would make every
-    # expectation of "nothing ran" pass for the wrong reason.
-    if require_steps and not step:
+    # expectation of "nothing ran" pass for the wrong reason. A fully cached
+    # no-op run may return directly from cached Replay.waves / Replay.schedule.
+    saw_replay = any(
+        ("Replay.waves(" in call or "Replay.schedule(" in call) and status.get(span) in {"DONE", "CACHED"}
+        for span, call in text.items()
+    )
+    if require_steps and not step and not saw_replay:
         print(f"{len(lines)} lines, {len(text)} spans", flush=True)
         print("\n".join(line[:200] for line in lines if "xec" in line or "/w/" in line)[:6000], flush=True)
         raise AssertionError(f"no step of the module in the trace; see {log}")
@@ -85,11 +93,23 @@ def trace_steps(log, *, require_steps=True):
             ran["plan_ran"].update(filter(None, scripts.split(",")))
         if script in ("deps", "plan", "fmt"):
             ran["layers"].add(script)
+        elif script == "workspace-script":
+            ran["layers"].add("plan")
+            ran["plan_ran"].add("workspace:" + name)
         elif script == "script-run":
             # A third-party build script, in a step of its own.
             ran["plan_ran"].add("registry:" + name)
         elif script == "unit":
-            ran["compiled"].add(name)
+            if name.startswith("build_script_"):
+                plain = re.sub(r'[\[\]",┆]', " ", text[span])
+                pkg_match = re.search(r"/build/([^/\s]+)(?:/|-)[0-9a-f]{16}/out\b", plain)
+                pkg = pkg_match.group(1) if pkg_match else name
+                origin = "workspace" if re.search(r"\s/src(?:/|\s)", plain) else "registry"
+                ran["plan_compiled"].add(f"{origin}:{pkg}:script")
+                if origin == "workspace":
+                    ran["layers"].add("plan")
+            else:
+                ran["compiled"].add(name)
             runs[unit] += 1
         elif script == "run":
             ran["tested"].add(first)

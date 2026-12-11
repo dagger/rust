@@ -354,152 +354,38 @@ type Rust {
     stubbed.withDirectory(cache, replay.archives(JSON.encode(crates) :: String!)).sync
   }
 
-  let planFiles(source: Directory!, manifestFiles: Directory!, crates: [CargoPackage!]!, named: [String!]! = []): Directory! {
-    let scriptPatterns = crates.reduce([] :: [String!]!) { view, package =>
-      package.targets.filter { t => t.kind.contains("custom-build") }.reduce(view) { acc, t =>
-        let path = t.src_path.trimPrefix("/src/")
-        let parent = path.split("/").dropLast(1).join("/")
-        if (parent == "" or package.manifest_path == "/src/" + parent + "/Cargo.toml") {
-          acc + [path]
-        } else {
-          acc + [parent + "/**"]
-        }
-      }
-    }
-    let withScripts = if (scriptPatterns.isEmpty) {
-      manifestFiles
-    } else {
-      manifestFiles.withDirectory(".", source.filter(include: scriptPatterns))
-    }
-    let includes = named.filter { pattern => pattern.hasPrefix("!") }.map { pattern => pattern.trimPrefix("!") }
-    let excludes = named.filter { pattern => !pattern.hasPrefix("!") }
-    if (includes.isEmpty) {
-      withScripts
-    } else {
-      let extra = if (excludes.isEmpty) {
-        source.filter(include: includes)
-      } else {
-        source.filter(include: includes, exclude: excludes)
-      }
-      withScripts.withDirectory(".", extra)
-    }
-  }
-
-  let namedFile(named: [String!]!): File! {
-    let body = if (named.isEmpty) { "" } else { named.join("\n") + "\n" }
-    directory.withNewFile("named", body).file("named")
-  }
-
-  let withScriptUnits(base: Container!, plan: Container!): Container! {
-    let indexed = exec(plan, ["/w/planner", "script-cache", "index", "/rec/actions", "/script-cache"])
-    let inputs = base.withMountedDirectory("/view/script-target", plan.directory("/t"))
-      .withMountedDirectory("/view/script-cache", indexed.directory("/script-cache"))
-    exec(inputs, ["/w/planner", "script-cache", "restore", "/rec/actions", "/view/script-cache"])
-      .withoutMount("/view/script-target").withoutMount("/view/script-cache")
-  }
-
-  let lackedSources(pass: Container!): [String!]! {
-    pass.file("/rec/actions/needs-source").contents.split("\n").filter { glob => glob != "" }
-  }
-
-  let widened(
-    again: Container!,
-    source: Directory!,
-    manifestFiles: Directory!,
-    crates: [CargoPackage!]!,
-    kind: String!,
-    packages: [String!]!,
-    exclude: [String!]!,
-    named: [String!]!,
-    rounds: Int! = 6,
-  ): {{pass: Container!, named: [String!]!}}! {
-    if (named.isEmpty or rounds == 0) {
-      {{pass: exec(again.withMountedDirectory("/view/files", source, readOnly: true), ["/w/planner", "plan", kind, "full"] + cargoCommand(kind, packages, exclude)), named: [] :: [String!]!}}
-    } else {
-      let pass = exec(
-        again
-          .withMountedDirectory("/view/files", planFiles(source, manifestFiles, crates, named), readOnly: true)
-          .withMountedFile("/view/named", namedFile(named), readOnly: true),
-        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages, exclude),
-      )
-      if (pass.directory("/rec/actions").exists("needs-source")) {
-        let more = lackedSources(pass).filter { glob => !named.contains(glob) }
-        widened(again, source, manifestFiles, crates, kind, packages, exclude, if (more.isEmpty) { [] } else { named + more }, rounds - 1)
-      } else {
-        {{pass: pass, named: named}}
-      }
-    }
-  }
-
-  let extraPlanGlobs(crates: [CargoPackage!]!): [String!]! {
-    extraInputs.reduce([] :: [String!]!) { acc, entry =>
-      let parsed = parseExtraInput(entry)
-      let baseSegs: [String!]! = if (parsed.path.hasPrefix("/") or parsed.pkg == "." or parsed.pkg == "") {
-        []
-      } else {
-        let matched = crates.filter { c => c.name == parsed.pkg }
-        let dir = if (!matched.isEmpty) {
-          matched[0]!.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
-        } else {
-          parsed.pkg.trimPrefix("./").trimPrefix("/")
-        }
-        if (dir == "") { [] } else { dir.split("/") }
-      }
-      let rel = normalizePath(baseSegs + parsed.path.split("/")).join("/")
-      let inc = "!" + rel
-      if (rel == "" or acc.contains(inc)) { acc } else { acc + [inc, inc + "/**"] }
-    }
-  }
-
   let planning(
     source: Directory!,
+    nonRust: Directory!,
     manifestFiles: Directory!,
     rust: Container!,
+    lint: Container,
     fetched: Container!,
-    crates: [CargoPackage!]!,
     kind: String!,
     packages: [String!]!,
     exclude: [String!]!,
-    sources: [String!]!,
-  ): {{partial: Container!, plan: Container!, named: [String!]!, archives: Directory!, answers: Directory!}}! {
+    workspace: String!,
+  ): {{plan: Container!, archives: Directory!, answers: Directory!, extArchives: Directory!, extAnswers: Directory!}}! {
     let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
-    let build = if (kind == "build") { null } else { planning(source, manifestFiles, rust, fetched, crates, "build", packages, exclude, sources) }
-    let command = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages, exclude)
-    let waves = if (build == null) {
-      replay.waves(toolchain: rust, planner: planner, command: command)
-    } else {
-      replay.waves(toolchain: rust, planner: planner, command: command, answers: build!.answers, archives: build!.archives)
+    let build = if (kind == "build") { null } else {
+      planning(source, nonRust, manifestFiles, rust, null, fetched, "build", packages, exclude, workspace)
     }
-    if (waves.pass.directory("/boot").exists("required") rescue false) {
-      let deps = waves.pass.withMountedFile("/view/rust-files", directory.withNewFile("names", sources.join("\n") + "\n").file("names"), readOnly: true)
-      let workspaceScripts = deps.directory("/boot").exists("workspace-scripts") rescue false
-      let declaredGlobs = extraPlanGlobs(crates)
-      let files = if (workspaceScripts) { planFiles(source, manifestFiles, crates, declaredGlobs) } else { directory }
-      let base = if (build == null) { deps } else { withScriptUnits(deps, build!.partial) }
-      let partial = exec(
-        base
-          .withMountedDirectory("/view/files", files, readOnly: true)
-          .withMountedFile("/view/named", namedFile(declaredGlobs), readOnly: true),
-        ["/w/planner", "plan", kind, "partial"] + cargoCommand(kind, packages, exclude),
-      )
-      if (partial.directory("/rec/actions").exists("needs-source")) {
-        let prepared = if (kind == "build") { partial } else { build!.plan }
-        let own = if (kind == "build") { deps } else { withScriptUnits(deps, partial) }
-        let again = withScriptUnits(own, prepared)
-        let lacked = lackedSources(partial)
-        let seed = if (lacked.isEmpty) {
-          [] :: [String!]!
-        } else {
-          let fromBuild = if (build == null) { [] :: [String!]! } else { build!.named }
-          (declaredGlobs + fromBuild + lacked).uniq
-        }
-        let settled = widened(again, source, manifestFiles, crates, kind, packages, exclude, seed)
-        {{partial: partial, plan: settled.pass, named: settled.named, archives: waves.archives, answers: waves.answers}}
-      } else {
-        {{partial: partial, plan: partial, named: declaredGlobs, archives: waves.archives, answers: waves.answers}}
-      }
+    let extCommand = ["/w/planner", "plan", kind, "wave-ext"] + cargoCommand(kind, packages, exclude)
+    let ext = if (build == null) {
+      replay.waves(toolchain: rust, planner: planner, command: extCommand)
     } else {
-      {{partial: waves.pass, plan: waves.pass, named: [] :: [String!]!, archives: waves.archives, answers: waves.answers}}
+      replay.waves(toolchain: rust, planner: planner, command: extCommand, answers: build!.extAnswers, archives: build!.extArchives)
+    }
+    if (!ext.more) {
+      {{plan: ext.pass, archives: ext.archives, answers: ext.answers, extArchives: ext.archives, extAnswers: ext.answers}}
+    } else {
+      let wsCommand = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages, exclude)
+      let ans = if (build == null) { ext.answers } else { ext.answers.withDirectory("/", build!.answers) }
+      let arc = if (build == null) { ext.archives } else { ext.archives.withDirectory("/", build!.archives) }
+      let ws = replay.waves(toolchain: rust, planner: ext.pass, command: wsCommand,
+        answers: ans, archives: arc, prebuilt: ext.built,
+        clippyToolchain: lint, source: source, nonRust: nonRust, manifests: manifestFiles, workspace: workspace)
+      {{plan: ws.pass, archives: ws.archives, answers: ws.answers, extArchives: ext.archives, extAnswers: ext.answers}}
     }
   }
 
@@ -541,7 +427,6 @@ type Rust {
     let unified = allowUnify and unifyFeatures and !requested.isEmpty and !requested.any { p => excluded.contains(p) }
     let planPackages: [String!]! = if (unified) { [] } else { requested }
     let planExclude: [String!]! = if (unified) { excluded } else { [] }
-    let passes = planning(source, manifestFiles, rust, dependencySources(manifestFiles, stubbed), crates, kind, planPackages, planExclude, sources)
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
@@ -550,9 +435,23 @@ type Rust {
     let tcConfig = nr.filter(include: ["rust-toolchain", "rust-toolchain.toml"])
     let tcSpec = tcConfig.entries.map { name => name + ":" + tcConfig.file(name).contents }.join("\n")
     let toolchainKey = (if (base != null) { "custom" } else { image }) + "\n" + tcSpec
+    let inherit = manifestFiles.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"]).{{filePath}}.map { hit =>
+      hit.filePath.split("/").dropLast(1).join("/")
+    }.uniq
+    let workspace = JSON.encode({{
+      members: members,
+      inheriting: inherit,
+      extraInputs: extraInputs,
+      packageEnv: packageEnv,
+      activeProfile: activeProfile,
+      incremental: incremental,
+      toolchain: toolchainKey,
+    }}) :: String!
+    let passes = planning(source, nr, manifestFiles, rust, lint, dependencySources(manifestFiles, stubbed),
+      kind, planPackages, planExclude, workspace)
     Compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
-      workspaceMembers: members, extraInputs: extraInputs, packageEnv: packageEnv,
+      workspaceMembers: members, inheriting: inherit, extraInputs: extraInputs, packageEnv: packageEnv,
       activeProfile: activeProfile, incremental: incremental, toolchainKey: toolchainKey)
   }
 

@@ -170,10 +170,14 @@ func (r ReplayWaves) MarshalJSON() ([]byte, error) {
 		Pass     *dagger.Container
 		Archives *dagger.Directory
 		Answers  *dagger.Directory
+		More     bool
+		Built    *ReplayDetached
 	}
 	concrete.Pass = r.Pass
 	concrete.Archives = r.Archives
 	concrete.Answers = r.Answers
+	concrete.More = r.More
+	concrete.Built = r.Built
 	return json.Marshal(&concrete)
 }
 
@@ -182,6 +186,8 @@ func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
 		Pass     *dagger.Container
 		Archives *dagger.Directory
 		Answers  *dagger.Directory
+		More     bool
+		Built    *ReplayDetached
 	}
 	err := json.Unmarshal(bs, &concrete)
 	if err != nil {
@@ -190,6 +196,8 @@ func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
 	r.Pass = concrete.Pass
 	r.Archives = concrete.Archives
 	r.Answers = concrete.Answers
+	r.More = concrete.More
+	r.Built = concrete.Built
 	return nil
 }
 
@@ -418,7 +426,49 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg archives", err))
 				}
 			}
-			return (*Replay).Waves(&parent, ctx, toolchain, planner, command, answers, archives)
+			var prebuilt *ReplayDetached
+			if inputArgs["prebuilt"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["prebuilt"]), &prebuilt)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg prebuilt", err))
+				}
+			}
+			var clippyToolchain *core.Container
+			if inputArgs["clippyToolchain"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["clippyToolchain"]), &clippyToolchain)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg clippyToolchain", err))
+				}
+			}
+			var source *core.Directory
+			if inputArgs["source"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["source"]), &source)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg source", err))
+				}
+			}
+			var nonRust *core.Directory
+			if inputArgs["nonRust"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["nonRust"]), &nonRust)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg nonRust", err))
+				}
+			}
+			var manifests *core.Directory
+			if inputArgs["manifests"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["manifests"]), &manifests)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg manifests", err))
+				}
+			}
+			var workspace string
+			if inputArgs["workspace"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["workspace"]), &workspace)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg workspace", err))
+				}
+			}
+			return (*Replay).Waves(&parent, ctx, toolchain, planner, command, answers, archives, prebuilt, clippyToolchain, source, nonRust, manifests, workspace)
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}
