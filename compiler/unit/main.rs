@@ -12,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{exit, Command, Stdio};
 
 pub(crate) const PACKAGE_ENV_KEYS_VAR: &str = "DAGGER_RUST_PACKAGE_ENV_KEYS";
+pub(crate) const TOOL_ENV_KEYS_VAR: &str = "DAGGER_RUST_TOOL_ENV_KEYS";
+pub(crate) const TOOL_PATHS_VAR: &str = "DAGGER_RUST_TOOL_PATHS";
 const NORMALIZE_CHUNK_SIZE: usize = 4 * 1024 * 1024;
 const NORMALIZE_OVERLAP: usize = 256;
 const SIGKILL: i32 = 9;
@@ -57,10 +59,16 @@ fn any_dep_outside(deps: &[String]) -> bool {
 fn load_action_spec(script: &str, apply_pkg_env: bool) -> Result<json::ActionSpec, String> {
     let mut spec = json::ActionSpec::read(Path::new(script))?;
     if apply_pkg_env {
-        let keys = env::var(PACKAGE_ENV_KEYS_VAR).ok();
-        apply_package_env_overrides(&mut spec.env, keys.as_deref(), |k| env::var(k).ok());
-        spec.env.remove(PACKAGE_ENV_KEYS_VAR);
+        for var in [PACKAGE_ENV_KEYS_VAR, TOOL_ENV_KEYS_VAR] {
+            let keys = env::var(var).ok();
+            apply_package_env_overrides(&mut spec.env, keys.as_deref(), |k| env::var(k).ok());
+            spec.env.remove(var);
+        }
     }
+    let tool_paths = env::var(TOOL_PATHS_VAR).ok();
+    let fallback_path = env::var("PATH").ok();
+    prepend_tool_paths(&mut spec.env, tool_paths.as_deref(), fallback_path.as_deref());
+    spec.env.remove(TOOL_PATHS_VAR);
     Ok(spec)
 }
 
@@ -97,7 +105,9 @@ fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
     cmd.args(&spec.argv[1..])
         .current_dir(&spec.cwd)
         .envs(&spec.env)
-        .env_remove(PACKAGE_ENV_KEYS_VAR);
+        .env_remove(PACKAGE_ENV_KEYS_VAR)
+        .env_remove(TOOL_ENV_KEYS_VAR)
+        .env_remove(TOOL_PATHS_VAR);
     if !meta_only && state != "-" {
         cmd.arg("-C").arg(format!("incremental={state}"));
     }
@@ -279,6 +289,27 @@ fn apply_package_env_overrides<F>(
             spec_env.insert(key.to_string(), val);
         }
     }
+}
+
+fn prepend_tool_paths(
+    spec_env: &mut BTreeMap<String, String>,
+    tool_paths: Option<&str>,
+    fallback_path: Option<&str>,
+) {
+    let Some(prefix) = tool_paths.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let existing = spec_env
+        .get("PATH")
+        .map(String::as_str)
+        .filter(|p| !p.is_empty())
+        .or_else(|| fallback_path.filter(|p| !p.is_empty()));
+    let next = match existing {
+        Some(base) if base == prefix || base.starts_with(&format!("{prefix}:")) => base.to_string(),
+        Some(base) => format!("{prefix}:{base}"),
+        None => prefix.to_string(),
+    };
+    spec_env.insert("PATH".to_string(), next);
 }
 
 fn normalize_rlibs_in(out_dir: &Path) -> Result<(), String> {
@@ -577,11 +608,14 @@ fn cmd_script_run(args: &[String]) -> Result<i32, String> {
         .map(|n| n.get())
         .unwrap_or(1)
         .to_string();
-    let spec = load_action_spec(script, false)?;
+    let spec = load_action_spec(script, true)?;
     let output = Command::new(&spec.argv[0])
         .args(&spec.argv[1..])
         .current_dir(&spec.cwd)
         .envs(&spec.env)
+        .env_remove(PACKAGE_ENV_KEYS_VAR)
+        .env_remove(TOOL_ENV_KEYS_VAR)
+        .env_remove(TOOL_PATHS_VAR)
         .env("NUM_JOBS", &jobs)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -786,5 +820,17 @@ mod tests {
         assert_eq!(spec_env.get("NEW_VAR").map(String::as_str), Some("added-val"));
         assert_eq!(spec_env.get("PATH").map(String::as_str), Some("/usr/bin:/t/deps"));
         assert_eq!(spec_env.get("KEEP_ME").map(String::as_str), Some("from-cargo"));
+        prepend_tool_paths(&mut spec_env, Some("/tools/protoc/bin"), Some("/usr/bin"));
+        assert_eq!(
+            spec_env.get("PATH").map(String::as_str),
+            Some("/tools/protoc/bin:/usr/bin:/t/deps")
+        );
+        // When spec.env lacks PATH, fall back to container PATH so /usr/bin is preserved.
+        let mut no_path = BTreeMap::new();
+        prepend_tool_paths(&mut no_path, Some("/tools/protoc/bin"), Some("/usr/bin:/bin"));
+        assert_eq!(
+            no_path.get("PATH").map(String::as_str),
+            Some("/tools/protoc/bin:/usr/bin:/bin")
+        );
     }
 }

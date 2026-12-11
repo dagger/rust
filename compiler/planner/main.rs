@@ -96,6 +96,7 @@ fn cmd_stub(names_file: Option<PathBuf>) -> Result<(), String> {
 }
 
 fn cmd_fetch(args: &[OsString]) {
+    let _ = fs::create_dir_all(plan::DEFAULT_GIT_ARCHIVES);
     let ok = Command::new("cargo")
         .arg("fetch")
         .arg("--locked")
@@ -107,6 +108,9 @@ fn cmd_fetch(args: &[OsString]) {
     }
     let env_cfg = PlanEnv::default();
     if let Err(err) = plan::survey(&env_cfg) {
+        eprintln!("Cargo replay: {err}");
+    }
+    if let Err(err) = plan::archive_git_checkouts(&env_cfg) {
         eprintln!("Cargo replay: {err}");
     }
 }
@@ -241,6 +245,43 @@ fn unpack_view_tar() -> Result<(), String> {
     Ok(())
 }
 
+const PACKAGE_ENV_KEYS_VAR: &str = "DAGGER_RUST_PACKAGE_ENV_KEYS";
+const TOOL_ENV_KEYS_VAR: &str = "DAGGER_RUST_TOOL_ENV_KEYS";
+const TOOL_PATHS_VAR: &str = "DAGGER_RUST_TOOL_PATHS";
+
+fn apply_scoped_tool_env(spec: &mut ActionSpec) {
+    for var in [PACKAGE_ENV_KEYS_VAR, TOOL_ENV_KEYS_VAR] {
+        if let Ok(keys) = env::var(var) {
+            for key in keys.split(',').filter(|k| !k.is_empty()) {
+                if let Ok(val) = env::var(key) {
+                    spec.env.insert(key.to_string(), val);
+                }
+            }
+        }
+        spec.env.remove(var);
+    }
+    if let Ok(prefix) = env::var(TOOL_PATHS_VAR) {
+        if !prefix.is_empty() {
+            let fallback = env::var("PATH").ok();
+            let existing = spec
+                .env
+                .get("PATH")
+                .map(String::as_str)
+                .filter(|p| !p.is_empty())
+                .or_else(|| fallback.as_deref().filter(|p| !p.is_empty()));
+            let next = match existing {
+                Some(base) if base == prefix || base.starts_with(&format!("{prefix}:")) => {
+                    base.to_string()
+                }
+                Some(base) => format!("{prefix}:{base}"),
+                None => prefix,
+            };
+            spec.env.insert("PATH".to_string(), next);
+        }
+    }
+    spec.env.remove(TOOL_PATHS_VAR);
+}
+
 fn cmd_script_run(args: &[OsString]) -> Result<(), String> {
     if args.len() < 5 {
         eprintln!("usage: planner script-run <spec> <out> <package-dir> <named> <traced|full>");
@@ -258,8 +299,9 @@ fn cmd_script_run(args: &[OsString]) -> Result<(), String> {
 
     let raw = fs::read_to_string(spec_path)
         .map_err(|e| format!("read {}: {e}", spec_path.display()))?;
-    let spec = ActionSpec::from_json_str(&raw)
+    let mut spec = ActionSpec::from_json_str(&raw)
         .map_err(|e| format!("parse {}: {e}", spec_path.display()))?;
+    apply_scoped_tool_env(&mut spec);
     let jobs = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
@@ -281,6 +323,9 @@ fn cmd_script_run(args: &[OsString]) -> Result<(), String> {
     let output = cmd
         .current_dir(&spec.cwd)
         .envs(&spec.env)
+        .env_remove(PACKAGE_ENV_KEYS_VAR)
+        .env_remove(TOOL_ENV_KEYS_VAR)
+        .env_remove(TOOL_PATHS_VAR)
         .env("NUM_JOBS", &jobs)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

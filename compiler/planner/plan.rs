@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::graph::{self, PathRole, WaveSelection};
@@ -21,6 +22,7 @@ pub const DEFAULT_TARGET: &str = "/t";
 pub const DEFAULT_SOURCE: &str = "/src";
 pub const DEFAULT_BOOTSTRAP: &str = "/boot";
 pub const DEFAULT_ANSWERS: &str = "/answers";
+pub const DEFAULT_GIT_ARCHIVES: &str = "/git-archives";
 
 const LAUNCHER: &[&str] = &[
     "CLIPPY_ARGS",
@@ -38,6 +40,7 @@ pub struct PlanEnv {
     pub cargo_home: PathBuf,
     pub boot: PathBuf,
     pub answers: PathBuf,
+    pub git_archives: PathBuf,
 }
 
 impl Default for PlanEnv {
@@ -50,6 +53,7 @@ impl Default for PlanEnv {
             ),
             boot: PathBuf::from(DEFAULT_BOOTSTRAP),
             answers: PathBuf::from(DEFAULT_ANSWERS),
+            git_archives: PathBuf::from(DEFAULT_GIT_ARCHIVES),
         }
     }
 }
@@ -436,6 +440,120 @@ pub fn find_launcher_readers(env_cfg: &PlanEnv) -> Result<(), String> {
     };
     fs::write(env_cfg.boot.join("launcher-readers"), body)
         .map_err(|e| format!("write launcher-readers: {e}"))
+}
+
+fn file_sha256(path: &Path) -> Result<String, String> {
+    let mut f = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| format!("read {}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finish_hex())
+}
+
+/// Deterministically tar each Cargo.lock-pinned git checkout under
+/// `$CARGO_HOME/git/checkouts/<repo>-<hash>/<short_rev>` into `env_cfg.git_archives`,
+/// excluding `.git` metadata so identical checkouts produce identical content hashes.
+pub fn archive_git_checkouts(env_cfg: &PlanEnv) -> Result<(), String> {
+    fs::create_dir_all(&env_cfg.git_archives)
+        .map_err(|e| format!("mkdir {}: {e}", env_cfg.git_archives.display()))?;
+    fs::create_dir_all(&env_cfg.boot).map_err(|e| format!("mkdir boot: {e}"))?;
+
+    let locked_revs: BTreeSet<String> =
+        registry::locked_sources_in(&env_cfg.source, &env_cfg.cargo_home)
+            .git_crates
+            .into_iter()
+            .map(|c| c.rev)
+            .collect();
+    let mut indexed: BTreeMap<String, String> = BTreeMap::new();
+    let checkouts = env_cfg.cargo_home.join("git/checkouts");
+    if !locked_revs.is_empty() && checkouts.is_dir() {
+        let mut repos: Vec<PathBuf> = fs::read_dir(&checkouts)
+            .map_err(|e| format!("read_dir {}: {e}", checkouts.display()))?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        repos.sort();
+        let mut seq = 0usize;
+        for repo in repos {
+            let Ok(rd) = fs::read_dir(&repo) else {
+                continue;
+            };
+            let mut revs: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            revs.sort();
+            for checkout in revs {
+                let Some(short_rev) = checkout.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if short_rev.len() < 7
+                    || !short_rev
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                    || !locked_revs.iter().any(|r| r.starts_with(short_rev))
+                {
+                    continue;
+                }
+                let root_str = checkout.to_string_lossy().into_owned();
+                let tmp = env_cfg.git_archives.join(format!(".tmp-{seq}.tar"));
+                seq += 1;
+                if let Err(err) =
+                    tar::write_archive_excluding(&tmp, std::slice::from_ref(&root_str), &[".git"])
+                {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("archive git checkout {root_str}: {err}"));
+                }
+                let digest = match file_sha256(&tmp) {
+                    Ok(d) => d,
+                    Err(err) => {
+                        let _ = fs::remove_file(&tmp);
+                        return Err(err);
+                    }
+                };
+                let archive_name = format!("git-{digest}.tar");
+                let dest = env_cfg.git_archives.join(&archive_name);
+                fs::rename(&tmp, &dest)
+                    .map_err(|e| format!("rename {}: {e}", dest.display()))?;
+                indexed.insert(root_str, archive_name);
+            }
+        }
+    }
+
+    let mut body = String::new();
+    for (path, arc) in &indexed {
+        body.push_str(path);
+        body.push('\t');
+        body.push_str(arc);
+        body.push('\n');
+    }
+    fs::write(env_cfg.boot.join("git-archives"), body)
+        .map_err(|e| format!("write git-archives: {e}"))
+}
+
+fn load_git_archives(boot: &Path) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let Ok(text) = fs::read_to_string(boot.join("git-archives")) else {
+        return map;
+    };
+    for line in text.lines() {
+        if let Some((path, arc)) = line.split_once('\t') {
+            if !path.is_empty() && !arc.is_empty() {
+                map.insert(path.to_string(), arc.to_string());
+            }
+        }
+    }
+    map
 }
 
 pub fn survey(env_cfg: &PlanEnv) -> Result<(), String> {
@@ -910,14 +1028,19 @@ struct TestRuntime {
     runtime_tmp: String,
 }
 
+struct PinnedSources<'a> {
+    prebuilt: &'a BTreeMap<String, String>,
+    git_archives: &'a BTreeMap<String, String>,
+    locked: &'a BTreeMap<String, LockedCrate>,
+}
+
 struct DescribeCtx<'a> {
     records: &'a Path,
     outputs: BTreeMap<String, &'a CommandRecord>,
     files: BTreeMap<String, BTreeSet<String>>,
     tests: BTreeMap<String, PathBuf>,
     runners: BTreeMap<String, &'a CommandRecord>,
-    prebuilt: &'a BTreeMap<String, String>,
-    locked: &'a BTreeMap<String, LockedCrate>,
+    pinned: &'a PinnedSources<'a>,
     env_cfg: &'a PlanEnv,
     crates: BTreeMap<String, CrateRef>,
     mounted: BTreeSet<String>,
@@ -970,7 +1093,7 @@ impl<'a> DescribeCtx<'a> {
         let mut loaded = BTreeSet::new();
         if let Some(out_dir) = cmd.spec.env.get("OUT_DIR") {
             if !out_dir.is_empty() {
-                if self.prebuilt.contains_key(out_dir) {
+                if self.pinned.prebuilt.contains_key(out_dir) {
                     loaded.insert(out_dir.clone());
                 } else {
                     runtime_paths.insert(PathBuf::from(out_dir));
@@ -978,10 +1101,13 @@ impl<'a> DescribeCtx<'a> {
             }
         }
         if is_external {
-            runtime_paths.insert(registry_root(
-                &cmd.package_dir()?,
-                &self.env_cfg.cargo_home,
-            )?);
+            let root = registry_root(&cmd.package_dir()?, &self.env_cfg.cargo_home)?;
+            let root_str = root.to_string_lossy().into_owned();
+            if self.pinned.git_archives.contains_key(&root_str) {
+                loaded.insert(root_str);
+            } else {
+                runtime_paths.insert(root);
+            }
         }
 
         let mut runtime_dyn = Vec::new();
@@ -999,7 +1125,7 @@ impl<'a> DescribeCtx<'a> {
                 } else if let Some(pre) = path
                     .ancestors()
                     .map(|p| p.to_string_lossy().into_owned())
-                    .find(|s| self.prebuilt.contains_key(s))
+                    .find(|s| self.pinned.prebuilt.contains_key(s))
                 {
                     loaded.insert(pre);
                 } else if path.starts_with(&self.env_cfg.target) && path.is_dir() {
@@ -1055,8 +1181,7 @@ fn describe(
     records: &Path,
     commands: &[CommandRecord],
     messages: &[Value],
-    prebuilt: &BTreeMap<String, String>,
-    locked: &BTreeMap<String, LockedCrate>,
+    pinned: &PinnedSources<'_>,
     selected: Option<&BTreeSet<String>>,
     env_cfg: &PlanEnv,
 ) -> Result<DescribedPlan, String> {
@@ -1089,8 +1214,7 @@ fn describe(
         files,
         tests,
         runners: collect_runners(commands),
-        prebuilt,
-        locked,
+        pinned,
         env_cfg,
         crates: BTreeMap::new(),
         mounted: BTreeSet::new(),
@@ -1119,12 +1243,12 @@ fn describe(
         let CompilerInputs {
             edges,
             mut generated,
-            prebuilt_reads,
+            mut prebuilt_reads,
         } = compiler_inputs(
             cmd,
             &ctx.outputs,
             &ctx.files,
-            ctx.prebuilt,
+            ctx.pinned.prebuilt,
             &ctx.env_cfg.target,
         )?;
         if let Some(missing) = edges.keys().find(|k| !unit_keys.contains(*k)) {
@@ -1139,13 +1263,15 @@ fn describe(
         let mut sources = Vec::new();
         if is_external {
             let root = registry_root(&cmd.package_dir()?, &ctx.env_cfg.cargo_home)?;
+            let root_str = root.to_string_lossy().into_owned();
             let archived = (cmd.kind() == "rustc")
-                .then(|| crate_archive(&root, ctx.locked, &ctx.env_cfg.cargo_home))
+                .then(|| crate_archive(&root, ctx.pinned.locked, &ctx.env_cfg.cargo_home))
                 .flatten();
             if let Some(arc) = archived {
-                let root_str = root.to_string_lossy().into_owned();
                 ctx.crates.insert(root_str.clone(), arc);
                 sources.push(root_str);
+            } else if cmd.kind() == "rustc" && ctx.pinned.git_archives.contains_key(&root_str) {
+                prebuilt_reads.insert(root_str);
             } else {
                 generated.insert(root);
             }
@@ -1203,8 +1329,7 @@ fn script_reads(
     records: &Path,
     run: &ScriptRun,
     outputs: &BTreeMap<String, &CommandRecord>,
-    prebuilt: &BTreeMap<String, String>,
-    locked: &BTreeMap<String, LockedCrate>,
+    pinned: &PinnedSources<'_>,
     crates: &mut BTreeMap<String, CrateRef>,
     env_cfg: &PlanEnv,
 ) -> Result<(Vec<String>, Vec<String>, String), String> {
@@ -1241,7 +1366,7 @@ fn script_reads(
                 if let Some(out) = p
                     .ancestors()
                     .map(|a| a.to_string_lossy().into_owned())
-                    .find(|s| prebuilt.contains_key(s))
+                    .find(|s| pinned.prebuilt.contains_key(s))
                 {
                     reads.insert(out);
                 }
@@ -1251,10 +1376,12 @@ fn script_reads(
     let mut sources = Vec::new();
     let mut unpinned = BTreeSet::new();
     for root in roots {
-        if let Some(arc) = crate_archive(&root, locked, &env_cfg.cargo_home) {
-            let root_str = root.to_string_lossy().into_owned();
+        let root_str = root.to_string_lossy().into_owned();
+        if let Some(arc) = crate_archive(&root, pinned.locked, &env_cfg.cargo_home) {
             crates.insert(root_str.clone(), arc);
             sources.push(root_str);
+        } else if pinned.git_archives.contains_key(&root_str) {
+            reads.insert(root_str);
         } else {
             unpinned.insert(root);
         }
@@ -1301,21 +1428,29 @@ pub fn final_plan(
     for run in &runs {
         prebuilt.insert(run.out()?.to_string(), format!("{}.tar", run.key));
     }
+    let git_archives = load_git_archives(&env_cfg.boot);
+    let mut all_prebuilt = prebuilt.clone();
+    all_prebuilt.extend(git_archives.iter().map(|(k, v)| (k.clone(), v.clone())));
 
     let locked = locked_archives(env_cfg);
+    let pinned = PinnedSources {
+        prebuilt: &prebuilt,
+        git_archives: &git_archives,
+        locked: &locked,
+    };
     let DescribedPlan {
         units,
         crates,
         mounted,
-    } = describe(records, commands, messages, &prebuilt, &locked, None, env_cfg)?;
+    } = describe(records, commands, messages, &pinned, None, env_cfg)?;
     let mut ordered = graph::order_units(units)?;
-    let detached = graph::detach_units(&mut ordered, &crates, &prebuilt)?;
+    let detached = graph::detach_units(&mut ordered, &crates, &all_prebuilt)?;
     fs::write(records.join("detached.json"), detached.to_json_string())
         .map_err(|e| format!("write detached.json: {e}"))?;
 
     let plan = Plan {
         crates: crates.into_values().collect(),
-        prebuilt: collect_prebuilt_outputs(mounted, &prebuilt),
+        prebuilt: collect_prebuilt_outputs(mounted, &all_prebuilt),
         supported: true,
         units: ordered,
     };
@@ -1354,8 +1489,16 @@ pub fn wave(
             prebuilt.insert(ro.to_string(), format!("{}.tar", run.key));
         }
     }
+    let git_archives = load_git_archives(&env_cfg.boot);
+    let mut all_prebuilt = prebuilt.clone();
+    all_prebuilt.extend(git_archives.iter().map(|(k, v)| (k.clone(), v.clone())));
 
     let locked = locked_archives(env_cfg);
+    let pinned = PinnedSources {
+        prebuilt: &prebuilt,
+        git_archives: &git_archives,
+        locked: &locked,
+    };
     let DescribedPlan {
         units,
         mut crates,
@@ -1364,8 +1507,7 @@ pub fn wave(
         records,
         commands,
         messages,
-        &prebuilt,
-        &locked,
+        &pinned,
         Some(&selected),
         env_cfg,
     )?;
@@ -1399,7 +1541,7 @@ pub fn wave(
     let mut scripts = Vec::with_capacity(ready.len());
     for run in &ready {
         let (sources, script_pre, view) =
-            script_reads(records, run, &outputs, &prebuilt, &locked, &mut crates, env_cfg)?;
+            script_reads(records, run, &outputs, &pinned, &mut crates, env_cfg)?;
         mounted.extend(script_pre.iter().cloned());
         let prog_name = Path::new(run.command.program())
             .file_name()
@@ -1433,7 +1575,7 @@ pub fn wave(
     let wave_plan = WavePlan {
         crates: crates.into_values().collect(),
         more,
-        prebuilt: collect_prebuilt_outputs(mounted, &prebuilt),
+        prebuilt: collect_prebuilt_outputs(mounted, &all_prebuilt),
         reads,
         scripts,
         supported: true,

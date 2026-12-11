@@ -365,6 +365,35 @@ func loadDetached(d *ReplayDetached) map[string]*result {
 	return built
 }
 
+func mapScopedBases(packages []string, containers []*dagger.Container) (map[string]*dagger.Container, error) {
+	if len(packages) != len(containers) {
+		return nil, fmt.Errorf("%d scoped packages for %d containers", len(packages), len(containers))
+	}
+	if len(packages) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]*dagger.Container, len(packages))
+	for i, pkg := range packages {
+		out[pkg] = containers[i]
+	}
+	return out, nil
+}
+
+func scopedBaseFor(scoped map[string]*dagger.Container, fallback *dagger.Container, pkgName, pkgDir string, external bool) *dagger.Container {
+	if len(scoped) == 0 {
+		return fallback
+	}
+	if ctr := scoped[pkgName]; ctr != nil {
+		return ctr
+	}
+	if !external {
+		if ctr := scoped[ownPackage(pkgDir)]; ctr != nil {
+			return ctr
+		}
+	}
+	return fallback
+}
+
 func execFailure(err error) error {
 	var execErr *dagger.ExecError
 	if !errors.As(err, &execErr) {

@@ -44,11 +44,28 @@ func (r *Replay) Archives(crates string) *Directory {
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-func (r *Replay) Detached(toolchain *Container, archives *Directory, plan *File) *ReplayDetached {
+// ReplayDetachedOpts contains options for Replay.Detached
+type ReplayDetachedOpts struct {
+	ScopedPackages []string
+
+	ScopedContainers []*Container
+}
+
+func (r *Replay) Detached(toolchain *Container, archives *Directory, plan *File, opts ...ReplayDetachedOpts) *ReplayDetached {
 	assertNotNil("toolchain", toolchain)
 	assertNotNil("archives", archives)
 	assertNotNil("plan", plan)
 	q := r.query.Select("detached")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `scopedPackages` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ScopedPackages) {
+			q = q.Arg("scopedPackages", opts[i].ScopedPackages)
+		}
+		// `scopedContainers` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ScopedContainers) {
+			q = q.Arg("scopedContainers", opts[i].ScopedContainers)
+		}
+	}
 	q = q.Arg("toolchain", toolchain)
 	q = q.Arg("archives", archives)
 	q = q.Arg("plan", plan)
@@ -211,6 +228,12 @@ type ReplayWavesOpts struct {
 	Manifests *Directory
 
 	Workspace string
+
+	ScopedPackages []string
+
+	ScopedContainers []*Container
+
+	ScopedClippyContainers []*Container
 }
 
 func (r *Replay) Waves(toolchain *Container, planner *Container, command []string, opts ...ReplayWavesOpts) *ReplayWaves {
@@ -249,6 +272,18 @@ func (r *Replay) Waves(toolchain *Container, planner *Container, command []strin
 		// `workspace` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Workspace) {
 			q = q.Arg("workspace", opts[i].Workspace)
+		}
+		// `scopedPackages` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ScopedPackages) {
+			q = q.Arg("scopedPackages", opts[i].ScopedPackages)
+		}
+		// `scopedContainers` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ScopedContainers) {
+			q = q.Arg("scopedContainers", opts[i].ScopedContainers)
+		}
+		// `scopedClippyContainers` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ScopedClippyContainers) {
+			q = q.Arg("scopedClippyContainers", opts[i].ScopedClippyContainers)
 		}
 	}
 	q = q.Arg("toolchain", toolchain)

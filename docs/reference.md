@@ -129,3 +129,20 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `unifyFeatures` | `true` | Unify dependency features across the workspace during single-crate `--rust-crate` runs so workspace and single-crate checks share the same Cargo plan and compiled dependencies. Automatically falls back to isolated `--package` planning on feature incompatibility. |
 | `unifyExclude` | `[]` | Extra packages excluded from workspace feature unification upfront (e.g. WASM or `no_std` roots) to skip even the fallback retry. Non-default members omitted from `[workspace].default-members` are also excluded automatically. |
 | `packageEnv` | `[]` | Scoped per-package env vars (`"<package>[@<profile>]:<KEY>=<VALUE>"`, e.g. `["app@release:COMMIT_SHA=abc"]`). Changing a value recompiles only the matching package and skips Cargo planning. |
+| `packageApt` | `[]` | Scoped per-package Debian packages (`"<pkg1>[,<pkg2>]:<apt1>[,<apt2>]"`, e.g. `["proto:protobuf-compiler", "zstd-sys:cmake,pkg-config"]`). Derives one cached `apt-get install` layer per unique sorted package set on top of `toolchain`, leaving sibling and unrelated third-party crates untouched. |
+
+### Programmatic scoped tools (`withPackageTool`)
+
+Programmatic callers can attach pinned binary or asset directories to specific workspace or third-party packages without mutating the shared `toolchain`:
+
+```dang
+rust.withPackageTool(
+  packages: ["proto"],
+  name: "protoc",
+  tool: protocDir,
+  bin: "bin",           # optional, default "bin"; set "" to skip PATH
+  envVar: "PROTOC_BIN", # optional; sets <envVar>=/tools/<name>/<bin> (or /tools/<name> when bin is "")
+).check(ws)
+```
+
+`tool` is mounted read-only at `/tools/<name>` only on the named packages' build scripts, compiles, tests, and `run` containers, prepending `/tools/<name>/<bin>` to `PATH`. Unrelated sibling crates and unrelated `Detached` third-party crates keep the untouched `toolchain` and incur zero cache invalidation.

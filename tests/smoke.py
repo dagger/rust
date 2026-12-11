@@ -681,6 +681,47 @@ pub fn check_dynamic_folder(_: TokenStream) -> TokenStream {
         built("package-env-scoped-artifacts", "artifacts", "scoped-ok")
         ws.unlink(".cargo/config.toml")
 
+        # Scoped per-package apt (`packageApt`) validation, isolation, and fallback.
+        configure("locked = true", 'packageApt = ["missing-colon"]')
+        check("package-apt-invalid-rejected", "build", False)
+        shown("package-apt-invalid-rejected", "invalid packageApt entry")
+        configure("locked = true", 'packageApt = ["smoke-app:--allow-unauthenticated"]')
+        check("package-apt-option-flag-rejected", "build", False)
+        shown("package-apt-option-flag-rejected", "invalid packageApt entry")
+
+        ws.write_files({
+            "app/tests/scoped_tools.rs": '#[test]\nfn has_scoped_apt() {\n    assert!(std::process::Command::new("jq").arg("--version").status().expect("jq").success());\n}\n',
+            "lib/tests/no_scoped_apt.rs": '#[test]\nfn lacks_app_scoped_apt() {\n    assert!(std::process::Command::new("jq").arg("--version").status().is_err(), "smoke-lib must not inherit smoke-app packageApt");\n}\n',
+        })
+        configure("locked = true", 'packageApt = ["smoke-app:jq"]', 'testFilter = "scoped_apt"')
+        run("package-apt-scoped-app", ["check", "--rust", "--rust-crate=smoke-app"])
+        run("package-apt-isolated-lib", ["check", "--rust", "--rust-crate=smoke-lib"])
+        configure("locked = true", "perCrate = false", 'packageApt = ["smoke-app:jq"]', 'testFilter = "has_scoped_apt"')
+        run("package-apt-fallback-one-command", ["check", "--rust", "--rust-crate=smoke-app"])
+        ws.unlink("app/tests/scoped_tools.rs")
+        ws.unlink("lib/tests/no_scoped_apt.rs")
+
+        # Programmatic `withPackageTool` mounts read-only at `/tools/<name>`,
+        # prepends `/tools/<name>/<bin>` to PATH, and sets `<envVar>` on `run`.
+        tool_dir = args.output / "smoke-tool"
+        tool_bin = tool_dir / "bin/smoke-helper"
+        tool_bin.parent.mkdir(parents=True, exist_ok=True)
+        tool_bin.write_text("#!/bin/sh\necho helper-ok\n")
+        tool_bin.chmod(0o755)
+        write("app/src/main.rs", (
+            'fn main() {\n'
+            '    let out = std::process::Command::new("smoke-helper").output().expect("smoke-helper on PATH");\n'
+            '    assert!(out.status.success());\n'
+            '    println!("{}:{}", String::from_utf8(out.stdout).unwrap().trim(), std::env::var("SMOKE_HELPER_DIR").unwrap_or_default());\n}\n'
+        ))
+        configure("locked = true")
+        run("with-package-tool-run", [
+            "api", "call", "rust", "with-package-tool",
+            "--packages", "smoke-app", "--name", "smoke-helper", "--tool", str(tool_dir),
+            "--bin", "bin", "--env-var", "SMOKE_HELPER_DIR", "run", "--name", "smoke-app",
+        ])
+        shown("with-package-tool-run", "helper-ok:/tools/smoke-helper/bin")
+
         # binary, run, doc, bench, and audit entrypoints.
         write("app/src/main.rs", 'fn main() {\n    let args: Vec<String> = std::env::args().skip(1).collect();\n    println!("{}:{}", smoke_lib::value(), args.join(","));\n}\n')
         configure("locked = true")
