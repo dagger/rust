@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -296,5 +298,95 @@ func TestScopedBases(t *testing.T) {
 	}
 	if got := scopedBaseFor(scoped, base, "unrelated", "crates/other", false); got != base {
 		t.Fatalf("unrelated crate must receive untouched fallback toolchain")
+	}
+}
+
+func TestScanScriptIncludes(t *testing.T) {
+	cases := []struct {
+		name       string
+		pkgDir     string
+		scriptRoot string
+		body       string
+		want       []string
+	}{
+		{
+			name:       "codegen format! and string literals emit nothing",
+			pkgDir:     "crates/vfox",
+			scriptRoot: "build.rs",
+			body: `
+fn main() {
+    let relative = "node/metadata.lua";
+    let line = format!("include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/embedded-plugins/{relative}\"))");
+    let tpl = "include_bytes!({:?}).as_slice()";
+    let raw = r#"include_str!("fake.txt"); #[path = "fake.rs"] mod fake;"#;
+    // include_str!("commented.txt")
+    // mod commented_mod;
+    println!("{line}{tpl}{raw}");
+}
+`,
+			want: nil,
+		},
+		{
+			name:       "real include macros, CARGO_MANIFEST_DIR, path attr, and mod",
+			pkgDir:     "crates/app",
+			scriptRoot: "build.rs",
+			body: `
+#[path = "sub/helper.rs"]
+#[cfg(unix)]
+pub(crate) mod helper;
+
+mod util;
+
+const DATA: &str = include_str!("data.txt");
+const BLOB: &[u8] = include_bytes!("../shared/blob.bin");
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/gen.rs"));
+const ENV_PATH: &str = include_str!("$CARGO_MANIFEST_DIR/root.txt");
+`,
+			want: []string{
+				"crates/app/sub/helper.rs",
+				"crates/app/util.rs",
+				"crates/app/util/mod.rs",
+				"crates/app/data.txt",
+				"crates/shared/blob.bin",
+				"crates/app/gen.rs",
+				"crates/app/root.txt",
+			},
+		},
+		{
+			name:       "invalid paths, globs, escapes, and punctuation are rejected",
+			pkgDir:     "d",
+			scriptRoot: "build.rs",
+			body: `
+include_str!("");
+include_str!(".");
+include_str!("..");
+include_str!("/");
+include_str!("has space.txt");
+include_str!("trailing\\");
+include_str!("glob/*.txt");
+include_str!("wild?.txt");
+include_str!("class[a-z].txt");
+include_str!("unclosed[bracket");
+include_str!("brace/{relative}");
+include_str!("paren/(foo)");
+include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/bad[glob.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+`,
+			want: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := scanScriptIncludes(tc.body, tc.pkgDir, tc.scriptRoot)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("scanScriptIncludes() = %#v, want %#v", got, tc.want)
+			}
+			for _, p := range got {
+				if _, err := path.Match(p, ""); err != nil {
+					t.Errorf("emitted pattern %q failed path.Match: %v", p, err)
+				}
+			}
+		})
 	}
 }
