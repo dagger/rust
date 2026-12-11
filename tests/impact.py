@@ -345,8 +345,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     original_config = config.read_text()
     with tempfile.TemporaryDirectory(prefix="dagger-rust-module-") as copy:
         local_module = Path(copy)
-        for file in ("dagger-module.toml", "main.dang"):
-            shutil.copy2(module / file, local_module / file)
+        shutil.copy2(module / "dagger-module.toml", local_module / "dagger-module.toml")
+        for dang in module.glob("*.dang"):
+            shutil.copy2(dang, local_module / dang.name)
         shutil.copytree(module / "compiler", local_module / "compiler")
         config.write_text(original_config.replace(json.dumps(str(module)), json.dumps(copy)))
         trace(project, "test")

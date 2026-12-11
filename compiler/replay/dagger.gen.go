@@ -103,33 +103,41 @@ func (r *ReplayDetached) UnmarshalJSON(bs []byte) error {
 
 func (r ReplayBuild) MarshalJSON() ([]byte, error) {
 	var concrete struct {
-		Directories []*dagger.Directory
-		Marks       *dagger.Directory
-		Logs        *dagger.Directory
-		Runners     []*dagger.Container
+		Marks          *dagger.Directory
+		Logs           *dagger.Directory
+		Finals         *dagger.Directory
+		HasFinals      bool
+		Runners        []*dagger.Container
+		RunnerCommands []string
 	}
-	concrete.Directories = r.Directories
 	concrete.Marks = r.Marks
 	concrete.Logs = r.Logs
+	concrete.Finals = r.Finals
+	concrete.HasFinals = r.HasFinals
 	concrete.Runners = r.Runners
+	concrete.RunnerCommands = r.RunnerCommands
 	return json.Marshal(&concrete)
 }
 
 func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
 	var concrete struct {
-		Directories []*dagger.Directory
-		Marks       *dagger.Directory
-		Logs        *dagger.Directory
-		Runners     []*dagger.Container
+		Marks          *dagger.Directory
+		Logs           *dagger.Directory
+		Finals         *dagger.Directory
+		HasFinals      bool
+		Runners        []*dagger.Container
+		RunnerCommands []string
 	}
 	err := json.Unmarshal(bs, &concrete)
 	if err != nil {
 		return err
 	}
-	r.Directories = concrete.Directories
 	r.Marks = concrete.Marks
 	r.Logs = concrete.Logs
+	r.Finals = concrete.Finals
+	r.HasFinals = concrete.HasFinals
 	r.Runners = concrete.Runners
+	r.RunnerCommands = concrete.RunnerCommands
 	return nil
 }
 
@@ -257,13 +265,6 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 				}
 			}
 			return (*Replay).Detached(&parent, ctx, toolchain, archives, plan)
-		case "Ready":
-			var parent Replay
-			err = json.Unmarshal(parentJSON, &parent)
-			if err != nil {
-				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
-			}
-			return (*Replay).Ready(&parent), nil
 		case "RunTests":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)

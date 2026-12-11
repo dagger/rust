@@ -8,15 +8,8 @@ type TestTarget {
 type PreparedTests {
   retryIndividually: Boolean! = false
   let targets: [TestTarget!]!
-  """The whole workspace, for a target that fails with its package alone."""
   let source: Directory!
 
-  # A target runs with its package's files, so that a change anywhere else
-  # leaves its result cached. A test may read any file of the workspace,
-  # though, and nothing says which before it runs: a target that fails is
-  # run again with all of it, and that run is the verdict. When the per-test
-  # runner records which specific cases failed on pass 1, pass 2 re-runs only
-  # those cases instead of re-executing already-passing tests.
   let configured(base: Container!, retries: Int!, timeoutSeconds: Int!, filter: String): Container! {
     let c = base
     if (retries > 0) {
@@ -31,6 +24,9 @@ type PreparedTests {
     c
   }
 
+  # Pass 1 runs each target with its own package slice so unrelated workspace edits
+  # stay cached. Any failing target retries on pass 2 with full /src, narrowed to
+  # only the failing libtest cases recorded in <id>.failed when available.
   pub run(
     package: String = null,
     retries: Int! = 0,
@@ -40,12 +36,9 @@ type PreparedTests {
     let selected = targets.filter { target => package == null or target.package == package }
     if (!selected.isEmpty) {
       let pass1 = selected.map { target =>
-        configured(target.runner, retries, timeoutSeconds, filter)
-          .withExec(target.command, disableDaggerInDagger: true, noInit: true, expect: ReturnType.ANY)
+        exec(configured(target.runner, retries, timeoutSeconds, filter), target.command, ReturnType.ANY)
       }
       let outcomes = replay.runTests(containers: pass1, ids: selected.map { target => target.id })
-      # /w/unit run leaves a failed target's status in its outcome, and (for
-      # libtest binaries) the failing test case names in <id>.failed.
       let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
         hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
       }
@@ -64,7 +57,7 @@ type PreparedTests {
           } else {
             base
           }
-          narrowed.withExec(target.command, disableDaggerInDagger: true, noInit: true)
+          exec(narrowed, target.command)
         }
         replay.runTests(containers: pass2, ids: retryTargets.map { target => target.id }, expectSuccess: true).sync
       }

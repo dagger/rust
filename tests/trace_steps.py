@@ -68,7 +68,7 @@ def trace_steps(log, *, require_steps=True):
            # Units whose step ran more than once in the command.
            "repeated": set()}
     runs = Counter()
-    ran["preparations"] = sum("Compiler.prepareTests(" in call and status.get(span) == "DONE"
+    ran["preparations"] = sum(("Replay.schedule(" in call or "Compiler.prepareTests(" in call) and status.get(span) == "DONE"
                               for span, call in text.items())
     for span, (script, first, unit) in step.items():
         name = re.sub(r"-[0-9a-f]{16}$", "", (unit or "").rsplit("/", 1)[-1])

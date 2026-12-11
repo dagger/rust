@@ -52,16 +52,30 @@ ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
   let gate = image.withNewFile("/gate.py", server).withExposedPort(8080)
     .asService(args: ["python3", "/gate.py"])
   let toolchain = image.withFile("/w/unit", unitBin)
+    .withMountedDirectory("/src", directory)
     .withServiceBinding("gate", gate)
     .withEnvVariable("DISPATCH_FIXTURE", UUID.v4)
   let slow = "set -eu\n" + rendezvous("slow") + "echo slow > /t/slow/output\n"
   let root = "echo ready > /t/root/output\n"
   let independent = "set -eu\ntest -s /t/root/output\n" + rendezvous("independent")
   let dependent = "test -s /t/slow/output\n"
+  let names = ["slow", "root", "independent", "dependent"]
   let units = [recordedUnit("slow", slow), recordedUnit("root", root),
     recordedUnit("independent", independent, "root"), recordedUnit("dependent", dependent, "slow")]
   let built = image
     .withNewFile("/rec/actions/plan.json", "{\"supported\":true,\"units\":[" + units.join(",") + "],\"crates\":[],\"prebuilt\":[]}")
-  compiler(toolchain: toolchain, built: built, archives: directory, source: directory, nonRust: directory, manifests: directory, workspaceMembers: [], denyWarnings: false).validate
+  let req = JSON.encode({{
+    jobs: names.map { name => {{script: "/rec/" + name + ".json", listed: false}} },
+    tests: [] :: [String!]!,
+    tolerate: true,
+    incremental: false,
+    toolchain: "",
+  }}) :: String!
+  replay.schedule(
+    planner: built,
+    bases: names.map { _ => toolchain },
+    sources: replay.sources(toolchain: toolchain, crates: "[]"),
+    request: req,
+  ).marks.sync
   null
 }

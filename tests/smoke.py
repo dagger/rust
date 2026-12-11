@@ -103,7 +103,7 @@ def main():
     results = []
 
     # The build path holds no mutable state: every result is on the DAG.
-    for path in (module / "main.dang", module / "compiler/main.dang"):
+    for path in sorted(module.glob("*.dang")):
         assert "cacheVolume" not in path.read_text()
 
     with tempfile.TemporaryDirectory(prefix="dagger-rust-smoke-") as tmp:
@@ -376,6 +376,13 @@ fn reads_a_tracked_file_that_an_ignore_rule_names() {
         git("add", "--force", ".gitignore", "lib/tests")
         write("lib/tests/data/local.snap", "scratch\n")
         check("tracked-ignored-file", "test")
+        # Regression: trackedIgnored must honor `base` instead of pulling `image`.
+        run("tracked-ignored-custom-base", [
+            "api", "call", "rust",
+            "--image", "invalid.local/never-pulled:0",
+            "--base", "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+            "test",
+        ])
         write("lib/tests/data/expected.snap", "changed\n")
         check("tracked-ignored-edit-fails", "test", False)
         git("reset", "--quiet", "--hard")

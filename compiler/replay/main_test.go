@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -9,37 +9,19 @@ import (
 	"time"
 )
 
-func makeUnit(name, kind string, external bool, argv []string, env map[string]string) unit {
-	spec, _ := json.Marshal(struct {
-		Argv []string          `json:"argv"`
-		Env  map[string]string `json:"env"`
-	}{Argv: argv, Env: env})
-	return unit{
-		Name:     name,
-		Kind:     kind,
-		External: external,
-		Dir:      "/src/app",
-		Out:      "/t/debug/deps",
-		Command:  string(spec),
-	}
-}
-
 func TestUnitIncrementalKeySkipsNonIncrementalUnits(t *testing.T) {
-	baseArgv := []string{"rustc", "--crate-name", "app", "--crate-type", "bin", "-C", "opt-level=0"}
 	cases := []struct {
 		label string
 		u     unit
 	}{
-		{"external crate", makeUnit("serde", "lib", true, baseArgv, nil)},
-		{"doctest", makeUnit("app", "doctest", false, baseArgv, nil)},
-		{"build script", makeUnit("build_script_build", "lib", false, baseArgv, nil)},
-		{"lto flag", makeUnit("app", "lib", false, append(append([]string{}, baseArgv...), "-C", "lto"), nil)},
-		{"lto=thin", makeUnit("app", "lib", false, append(append([]string{}, baseArgv...), "-C", "lto=thin"), nil)},
-		{"lto=fat", makeUnit("app", "lib", false, append(append([]string{}, baseArgv...), "-Clto=fat"), nil)},
-		{"opt-level=3", makeUnit("app", "lib", false, []string{"rustc", "-C", "opt-level=3"}, nil)},
-		{"opt-level=s", makeUnit("app", "lib", false, []string{"rustc", "-Copt-level=s"}, nil)},
-		{"opt-level=z", makeUnit("app", "lib", false, []string{"rustc", "-C", "opt-level=z"}, nil)},
-		{"invalid json", unit{Name: "app", Kind: "lib", Command: "not json"}},
+		{"external crate", unit{Name: "serde", Kind: "lib", External: true, CommandHash: "aaa", OptLevel: "0"}},
+		{"doctest", unit{Name: "app", Kind: "doctest", CommandHash: "aaa", OptLevel: "0"}},
+		{"build script", unit{Name: "build_script_build", Kind: "lib", CommandHash: "aaa", OptLevel: "0"}},
+		{"missing hash", unit{Name: "app", Kind: "lib", OptLevel: "0"}},
+		{"lto enabled", unit{Name: "app", Kind: "lib", CommandHash: "aaa", OptLevel: "2", LTO: true}},
+		{"opt-level=3", unit{Name: "app", Kind: "lib", CommandHash: "aaa", OptLevel: "3"}},
+		{"opt-level=s", unit{Name: "app", Kind: "lib", CommandHash: "aaa", OptLevel: "s"}},
+		{"opt-level=z", unit{Name: "app", Kind: "lib", CommandHash: "aaa", OptLevel: "z"}},
 	}
 	for _, tc := range cases {
 		if got := unitIncrementalKey(tc.u, "rust:1.100.1"); got != "" {
@@ -48,38 +30,44 @@ func TestUnitIncrementalKeySkipsNonIncrementalUnits(t *testing.T) {
 	}
 }
 
-func TestUnitIncrementalKeyScopingAndStability(t *testing.T) {
-	env1 := map[string]string{"CARGO_PKG_NAME": "app", "FOO": "1"}
-	env2 := map[string]string{"FOO": "1", "CARGO_PKG_NAME": "app"}
-	argvDev := []string{"rustc", "--crate-name", "app", "-C", "opt-level=0", "-C", "lto=off"}
-	argvOpt2 := []string{"rustc", "--crate-name", "app", "-C", "opt-level=2", "-C", "lto=no"}
-	argvTest := []string{"rustc", "--crate-name", "app", "--test", "-C", "opt-level=0"}
+func TestUnitIncrementalKeyScopingAndOptimizedFlag(t *testing.T) {
+	dev := unit{Name: "app", Kind: "lib", CommandHash: "hash-dev", OptLevel: "0"}
+	opt2 := unit{Name: "app", Kind: "lib", CommandHash: "hash-opt2", OptLevel: "2"}
+	testBin := unit{Name: "app", Kind: "test", CommandHash: "hash-test", OptLevel: "0"}
 
-	k1 := unitIncrementalKey(makeUnit("app", "lib", false, argvDev, env1), "rust:1.100.1")
-	k2 := unitIncrementalKey(makeUnit("app", "lib", false, argvDev, env2), "rust:1.100.1")
+	k1 := unitIncrementalKey(dev, "rust:1.100.1")
 	if k1 == "" || !strings.HasPrefix(k1, "rust-inc:app:") {
 		t.Fatalf("unexpected dev key: %q", k1)
 	}
-	if k1 != k2 {
-		t.Fatalf("env map order changed key: %q vs %q", k1, k2)
+	if kOpt2 := unitIncrementalKey(opt2, "rust:1.100.1"); kOpt2 == "" || kOpt2 == k1 {
+		t.Fatalf("expected distinct key for opt-level=2: got %q (dev=%q)", kOpt2, k1)
 	}
-
-	// opt-level=2 with lto=no stays incremental and gets a distinct key from opt-level=0.
-	kOpt2 := unitIncrementalKey(makeUnit("app", "lib", false, argvOpt2, env1), "rust:1.100.1")
-	if kOpt2 == "" || kOpt2 == k1 {
-		t.Fatalf("expected distinct non-empty key for opt-level=2: got %q (dev=%q)", kOpt2, k1)
+	if kTest := unitIncrementalKey(testBin, "rust:1.100.1"); kTest == "" || kTest == k1 {
+		t.Fatalf("expected distinct key for test binary: got %q (dev=%q)", kTest, k1)
 	}
-
-	// Differing CLI flags (--test) must not collide with non-test build.
-	kTest := unitIncrementalKey(makeUnit("app", "test", false, argvTest, env1), "rust:1.100.1")
-	if kTest == "" || kTest == k1 {
-		t.Fatalf("expected distinct key for --test: got %q (dev=%q)", kTest, k1)
-	}
-
-	// Toolchain upgrade must get a distinct key.
-	kNewTC := unitIncrementalKey(makeUnit("app", "lib", false, argvDev, env1), "rust:1.101.0")
-	if kNewTC == "" || kNewTC == k1 {
+	if kNewTC := unitIncrementalKey(dev, "rust:1.101.0"); kNewTC == "" || kNewTC == k1 {
 		t.Fatalf("expected distinct key on toolchain change: got %q (old=%q)", kNewTC, k1)
+	}
+	if isOptimizedBuild(dev) || !isOptimizedBuild(opt2) {
+		t.Fatalf("unexpected isOptimizedBuild: dev=%v opt2=%v", isOptimizedBuild(dev), isOptimizedBuild(opt2))
+	}
+}
+
+func TestFailurePrefersRootErrorOverShorterPropagated(t *testing.T) {
+	closed := make(chan struct{})
+	close(closed)
+	units := []unit{
+		{Out: "/t/root", Script: "/rec/root.json"},
+		{Out: "/t/dep", Script: "/rec/dep.json"},
+	}
+	longRoot := errors.New("error[E0425]: cannot find value `missing_symbol` in this scope\n  --> src/lib.rs:42:9\n")
+	results := map[string]*result{
+		"/t/root": {done: closed, linkDone: closed, err: longRoot, rootErr: true},
+		"/t/dep":  {done: closed, linkDone: closed, err: errors.New("short"), rootErr: false},
+	}
+	got := failure(units, results)
+	if got == nil || got.Error() != longRoot.Error() {
+		t.Fatalf("failure() = %v, want %q", got, longRoot.Error())
 	}
 }
 
@@ -87,21 +75,9 @@ func TestCompileConcurrency(t *testing.T) {
 	cases := []struct {
 		cpus, memGiB, want int
 	}{
-		{1, 0, 1},
-		{2, 0, 3},
-		{4, 0, 6},
-		{8, 0, 12},
-		{16, 0, 12},
-		{32, 0, 16},
-		{48, 0, 24},
-		{64, 0, 24},
-		{128, 0, 24},
-		// Memory-constrained hosts clamp safely to avoid OOMing heavy rustc units.
-		{8, 4, 2},
-		{8, 8, 4},
-		{64, 16, 8},
-		{64, 32, 16},
-		{64, 128, 24},
+		{1, 0, 1}, {2, 0, 3}, {4, 0, 6}, {8, 0, 12},
+		{16, 0, 12}, {32, 0, 16}, {48, 0, 24}, {64, 0, 24}, {128, 0, 24},
+		{8, 4, 2}, {8, 8, 4}, {64, 16, 8}, {64, 32, 16}, {64, 128, 24},
 	}
 	for _, tc := range cases {
 		if got := compileConcurrency(tc.cpus, tc.memGiB); got != tc.want {
@@ -111,18 +87,7 @@ func TestCompileConcurrency(t *testing.T) {
 }
 
 func TestTestConcurrency(t *testing.T) {
-	cases := []struct {
-		cpus, want int
-	}{
-		{1, 1},
-		{2, 2},
-		{4, 2},
-		{8, 2},
-		{16, 2},
-		{32, 4},
-		{64, 8},
-		{128, 8},
-	}
+	cases := []struct{ cpus, want int }{{1, 1}, {2, 2}, {4, 2}, {8, 2}, {16, 2}, {32, 4}, {64, 8}, {128, 8}}
 	for _, tc := range cases {
 		if got := testConcurrency(tc.cpus); got != tc.want {
 			t.Errorf("testConcurrency(%d) = %d, want %d", tc.cpus, got, tc.want)
@@ -138,8 +103,6 @@ func TestGatePriorityOrder(t *testing.T) {
 	var order []int64
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-
-	// Park three waiters with distinct heights while the single slot is held.
 	for _, h := range []int64{10, 50, 30} {
 		wg.Add(1)
 		go func(height int64) {
@@ -152,7 +115,6 @@ func TestGatePriorityOrder(t *testing.T) {
 			l.end()
 		}(h)
 	}
-	// Wait until all three goroutines are queued in g.waiting.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		g.mu.Lock()
@@ -163,7 +125,6 @@ func TestGatePriorityOrder(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-
 	holder.end()
 	wg.Wait()
 
@@ -181,11 +142,8 @@ func TestGatePriorityOrder(t *testing.T) {
 func TestGateColdExecsNeverExceedBaseLimit(t *testing.T) {
 	const base = 3
 	g := newGate(base, 12, 0, 10*time.Millisecond)
-
-	var current atomic.Int32
-	var peak atomic.Int32
+	var current, peak atomic.Int32
 	var wg sync.WaitGroup
-
 	for i := range 12 {
 		wg.Add(1)
 		go func(id int) {
@@ -193,20 +151,14 @@ func TestGateColdExecsNeverExceedBaseLimit(t *testing.T) {
 			g.acquire(int64(id))
 			lease := g.startLease()
 			n := current.Add(1)
-			for {
-				p := peak.Load()
-				if n <= p || peak.CompareAndSwap(p, n) {
-					break
-				}
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
 			}
-			// Simulate cold compile exceeding hitThreshold.
 			time.Sleep(35 * time.Millisecond)
 			current.Add(-1)
 			lease.end()
 		}(i)
 	}
 	wg.Wait()
-
 	if got := peak.Load(); got > base {
 		t.Fatalf("cold execs peaked at %d, exceeding baseLimit %d", got, base)
 	}
@@ -218,16 +170,13 @@ func TestGateColdExecsNeverExceedBaseLimit(t *testing.T) {
 }
 
 func TestGateFastCacheHitsBurstAndSlowClampsBack(t *testing.T) {
-	const base = 2
-	const burst = 8
+	const base, burst = 2, 8
 	g := newGate(base, burst, 0, 25*time.Millisecond)
-
-	// Fast cache hits should ramp activeLimit all the way to burstLimit.
 	for i := range 20 {
 		g.acquire(int64(i))
 		l := g.startLease()
 		l.end()
-		l.end() // idempotent double-end must not corrupt counters
+		l.end()
 	}
 	g.mu.Lock()
 	ramped := g.activeLimit
@@ -235,28 +184,20 @@ func TestGateFastCacheHitsBurstAndSlowClampsBack(t *testing.T) {
 	if ramped != burst {
 		t.Fatalf("after fast hits activeLimit = %d, want %d", ramped, burst)
 	}
-
-	// A slow cold exec crossing hitThreshold must immediately snap activeLimit back to baseLimit.
 	g.acquire(1)
 	slow := g.startLease()
 	time.Sleep(50 * time.Millisecond)
 	g.mu.Lock()
-	clamped := g.activeLimit
-	slowCount := g.slowInFlight
+	clamped, slowCount := g.activeLimit, g.slowInFlight
 	g.mu.Unlock()
-	if clamped != base {
-		t.Fatalf("during slow exec activeLimit = %d, want %d", clamped, base)
-	}
-	if slowCount != 1 {
-		t.Fatalf("during slow exec slowInFlight = %d, want 1", slowCount)
+	if clamped != base || slowCount != 1 {
+		t.Fatalf("during slow exec activeLimit=%d slowInFlight=%d, want %d/1", clamped, slowCount, base)
 	}
 	slow.end()
-
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.inFlight != 0 || g.slowInFlight != 0 || g.activeLimit != base {
-		t.Fatalf("after slow exec end: inFlight=%d slowInFlight=%d activeLimit=%d",
-			g.inFlight, g.slowInFlight, g.activeLimit)
+		t.Fatalf("after slow exec end: inFlight=%d slowInFlight=%d activeLimit=%d", g.inFlight, g.slowInFlight, g.activeLimit)
 	}
 }
 

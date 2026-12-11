@@ -215,8 +215,9 @@ def cargo_targets(output):
 
 def copy_module(source, destination):
     destination.mkdir()
-    for name in ("main.dang", "dagger-module.toml"):
-        shutil.copyfile(source / name, destination / name)
+    shutil.copyfile(source / "dagger-module.toml", destination / "dagger-module.toml")
+    for dang in source.glob("*.dang"):
+        shutil.copyfile(dang, destination / dang.name)
     shutil.copytree(source / "compiler", destination / "compiler")
 
 
@@ -521,18 +522,18 @@ def main():
             verify_fault(args, args.output / "missing-primary", "missing-primary", no_env,
                          "Dagger missed the Cargo assertion")
             no_doc = root / "no-doctest"
-            broken_module(module, no_doc, "compiler/main.dang",
+            broken_module(module, no_doc, "compiler.dang",
                           '(u.kind == "test" or u.kind == "doctest")', 'u.kind == "test"')
             verify_fault(args, args.output / "missing-doctest", "missing-doctest", no_doc,
                          "test coverage differs; missing [('c', 'c-doctest')]")
             wide = root / "scope-in-key"
             base = "return bases[i] }"
-            broken_module(module, wide, "compiler/replay/main.go", base,
+            broken_module(module, wide, "compiler/replay/schedule.go", base,
                           'return bases[i].WithMountedFile("/view/selection", planner.File("/rec/actions/plan.json")) }')
             verify_fault(args, args.output / "scope-in-key", "scope-in-key", wide,
                          "The first package selection ran extra work")
             runtime_helper = root / "helper-only-at-runtime"
-            broken_module(module, runtime_helper, "compiler/replay/main.go",
+            broken_module(module, runtime_helper, "compiler/replay/schema.go",
                           "append(append([]artifact{}, u.Inputs...), u.Helpers...)", "u.Inputs")
             verify_fault(args, args.output / "helper-only-at-runtime", "helper-only-at-runtime", runtime_helper,
                          "couldn't read")
