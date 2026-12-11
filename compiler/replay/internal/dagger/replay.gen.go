@@ -137,6 +137,29 @@ func (r *Replay) Ready(ctx context.Context) (bool, error) {
 	return response, q.Execute(ctx)
 }
 
+// ReplayRunTestsOpts contains options for Replay.RunTests
+type ReplayRunTestsOpts struct {
+	// Fail the call if any container fails (used for pass-2 retries).
+	ExpectSuccess bool
+}
+
+// RunTests executes prepared test containers with bounded concurrency and
+// returns a directory containing each target's outcome file (<id>.test) and,
+// when a pass-1 target fails and records per-case failures, <id>.failed.
+func (r *Replay) RunTests(containers []*Container, ids []string, opts ...ReplayRunTestsOpts) *Directory {
+	q := r.query.Select("runTests")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `expectSuccess` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ExpectSuccess) {
+			q = q.Arg("expectSuccess", opts[i].ExpectSuccess)
+		}
+	}
+	q = q.Arg("containers", containers)
+	q = q.Arg("ids", ids)
+
+	return new(Directory).WithGraphQLQuery(q)
+}
+
 // ReplayScheduleOpts contains options for Replay.Schedule
 type ReplayScheduleOpts struct {
 	// What Detached returned for the plan's detached units, which the

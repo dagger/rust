@@ -264,6 +264,34 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
 			}
 			return (*Replay).Ready(&parent), nil
+		case "RunTests":
+			var parent Replay
+			err = json.Unmarshal(parentJSON, &parent)
+			if err != nil {
+				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
+			}
+			var containers []*core.Container
+			if inputArgs["containers"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["containers"]), &containers)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg containers", err))
+				}
+			}
+			var ids []string
+			if inputArgs["ids"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["ids"]), &ids)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg ids", err))
+				}
+			}
+			var expectSuccess bool
+			if inputArgs["expectSuccess"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["expectSuccess"]), &expectSuccess)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg expectSuccess", err))
+				}
+			}
+			return (*Replay).RunTests(&parent, ctx, containers, ids, expectSuccess)
 		case "Schedule":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)

@@ -14,7 +14,9 @@ type PreparedTests {
   # A target runs with its package's files, so that a change anywhere else
   # leaves its result cached. A test may read any file of the workspace,
   # though, and nothing says which before it runs: a target that fails is
-  # run again with all of it, and that run is the verdict.
+  # run again with all of it, and that run is the verdict. When the per-test
+  # runner records which specific cases failed on pass 1, pass 2 re-runs only
+  # those cases instead of re-executing already-passing tests.
   let configured(base: Container!, retries: Int!, timeoutSeconds: Int!, filter: String): Container! {
     let c = base
     if (retries > 0) {
@@ -36,21 +38,37 @@ type PreparedTests {
     filter: String = null,
   ): Void {
     let selected = targets.filter { target => package == null or target.package == package }
-    let outcomes = directory.withFiles(".", selected.map { target =>
-      configured(target.runner, retries, timeoutSeconds, filter)
-        .withExec(target.command, disableDaggerInDagger: true, noInit: true, expect: ReturnType.ANY)
-        .file("/res/" + target.id + ".test")
-    })
-    # /w/unit run leaves a failed target's status in its outcome.
-    let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
-      hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
+    if (!selected.isEmpty) {
+      let pass1 = selected.map { target =>
+        configured(target.runner, retries, timeoutSeconds, filter)
+          .withExec(target.command, disableDaggerInDagger: true, noInit: true, expect: ReturnType.ANY)
+      }
+      let outcomes = replay.runTests(containers: pass1, ids: selected.map { target => target.id })
+      # /w/unit run leaves a failed target's status in its outcome, and (for
+      # libtest binaries) the failing test case names in <id>.failed.
+      let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
+        hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
+      }
+      let retryTargets = selected.filter { target => failed.contains(target.id) }
+      if (!retryTargets.isEmpty) {
+        let failedLists = outcomes.glob("*.failed").map { p =>
+          p.trimPrefix("./").trimPrefix("/").trimSuffix(".failed")
+        }
+        let pass2 = retryTargets.map { target =>
+          let base = configured(target.runner, retries, timeoutSeconds, filter)
+            .withMountedDirectory("/src", source)
+          let narrowed = if (failedLists.contains(target.id)) {
+            base
+              .withNewFile("/tmp/unit-retry-cases", outcomes.file(target.id + ".failed").contents)
+              .withEnvVariable("UNIT_TEST_CASES_FILE", "/tmp/unit-retry-cases")
+          } else {
+            base
+          }
+          narrowed.withExec(target.command, disableDaggerInDagger: true, noInit: true)
+        }
+        replay.runTests(containers: pass2, ids: retryTargets.map { target => target.id }, expectSuccess: true).sync
+      }
     }
-    directory.withFiles(".", selected.filter { target => failed.contains(target.id) }.map { target =>
-      configured(target.runner, retries, timeoutSeconds, filter)
-        .withMountedDirectory("/src", source)
-        .withExec(target.command, disableDaggerInDagger: true, noInit: true)
-        .file("/res/" + target.id + ".test")
-    }).sync
     null
   }
 }

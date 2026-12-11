@@ -17,11 +17,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"dagger.io/dagger/core"
 	"dagger/replay/internal/dagger"
@@ -283,10 +286,87 @@ func unitIncrementalKey(u unit, toolchain string) string {
 	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:16])
 }
 
-// concurrency is how many unit execs run at once, as gobuild measured it for
-// package compiles: 12, or one and a half times the CPUs if that's fewer.
+// cacheHitThreshold separates fast cached lookups from cold container execs
+// when adapting concurrency: fast completions let cache-hit DAG walks burst
+// past the cold-exec bound, while any exec still running past this threshold
+// snaps concurrency back down to the cold-exec bound.
+const cacheHitThreshold = 200 * time.Millisecond
+
+// availableMemoryGiB returns the container/host memory limit in GiB (0 if unknown).
+func availableMemoryGiB() int {
+	const giB = 1024 * 1024 * 1024
+	const maxFinite = int64(1) << 50
+	var limit int64
+	update := func(bytes int64) {
+		if bytes <= 0 || bytes >= maxFinite {
+			return
+		}
+		if limit == 0 || bytes < limit {
+			limit = bytes
+		}
+	}
+	for _, p := range []string{"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"} {
+		if data, err := os.ReadFile(p); err == nil {
+			s := strings.TrimSpace(string(data))
+			if s != "" && s != "max" {
+				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+					update(n)
+				}
+			}
+		}
+	}
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if rest, ok := strings.CutPrefix(line, "MemTotal:"); ok {
+				fields := strings.Fields(rest)
+				if len(fields) > 0 {
+					if kb, err := strconv.ParseInt(fields[0], 10, 64); err == nil {
+						update(kb * 1024)
+					}
+				}
+				break
+			}
+		}
+	}
+	if limit <= 0 {
+		return 0
+	}
+	return max(1, int(limit/giB))
+}
+
+// compileConcurrency bounds concurrent cold rustc execs without OOMing or
+// thrashing internal LLVM codegen-unit thread pools:
+//   - 1-8 CPUs: min(12, max(1, cpus*3/2)) (matches gobuild)
+//   - >8 CPUs:  min(24, max(12, cpus/2))
+//   - Memory cap when known: max(2, memGiB/2) (~2 GiB budget per heavy rustc).
+func compileConcurrency(cpus, memGiB int) int {
+	var limit int
+	if cpus <= 8 {
+		limit = min(12, max(1, cpus*3/2))
+	} else {
+		limit = min(24, max(12, cpus/2))
+	}
+	if memGiB > 0 {
+		limit = min(limit, max(2, memGiB/2))
+	}
+	return max(1, limit)
+}
+
+// concurrency is how many cold unit execs run at once.
 func concurrency() int {
-	return min(12, max(1, runtime.GOMAXPROCS(0)*3/2))
+	return compileConcurrency(runtime.GOMAXPROCS(0), availableMemoryGiB())
+}
+
+// cacheBurstLimit is the upper bound for fast cache-hit lookups.
+func cacheBurstLimit(base int) int {
+	return min(96, max(base*4, 64))
+}
+
+// testConcurrency bounds concurrent cold test containers. Paired with the
+// per-container worker cap in /w/unit (16 default), total active test
+// processes stay within ~1-2x host cores instead of N_targets * N_cores.
+func testConcurrency(cpus int) int {
+	return max(1, min(cpus, max(2, min(8, cpus/8))))
 }
 
 // isOptimizedBuild reports whether a recorded rustc command runs heavy LLVM
@@ -887,6 +967,69 @@ func (m *Replay) Schedule(
 	return out, nil
 }
 
+// RunTests executes prepared test containers with bounded concurrency and
+// returns a directory containing each target's outcome file (<id>.test) and,
+// when a pass-1 target fails and records per-case failures, <id>.failed.
+func (m *Replay) RunTests(
+	ctx context.Context,
+	// Each target's container with its test command already attached via WithExec.
+	containers []*dagger.Container,
+	// Each target's ID, matching /res/<id>.test in containers' order.
+	ids []string,
+	// Fail the call if any container fails (used for pass-2 retries).
+	// +optional
+	expectSuccess bool,
+) (*dagger.Directory, error) {
+	if len(containers) != len(ids) {
+		return nil, fmt.Errorf("%d test containers for %d ids", len(containers), len(ids))
+	}
+	if len(containers) == 0 {
+		return dag.Directory(), nil
+	}
+	baseLimit := testConcurrency(runtime.GOMAXPROCS(0))
+	slots := newGate(baseLimit, cacheBurstLimit(baseLimit), 0, cacheHitThreshold)
+
+	statuses := make([]string, len(containers))
+	failedLists := make([]string, len(containers))
+	errs := make([]error, len(containers))
+
+	var wg sync.WaitGroup
+	for i := range containers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots.acquire(int64(len(containers) - i))
+			lease := slots.startLease()
+			status, err := containers[i].File("/res/" + ids[i] + ".test").Contents(ctx)
+			lease.end()
+			if err != nil {
+				errs[i] = execFailure(err)
+				return
+			}
+			statuses[i] = status
+			if !expectSuccess && strings.TrimSpace(status) != "" {
+				if raw, err := containers[i].File("/res/failed").Contents(ctx); err == nil {
+					if trimmed := strings.TrimSpace(raw); trimmed != "" {
+						failedLists[i] = trimmed + "\n"
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	dir := dag.Directory()
+	for i, id := range ids {
+		dir = dir.WithNewFile(id+".test", statuses[i])
+		if failedLists[i] != "" {
+			dir = dir.WithNewFile(id+".failed", failedLists[i])
+		}
+	}
+	return dir, nil
+}
+
 // walk runs units the way the go module's gobuild walks packages: a unit
 // starts when the units it reads are done and a slot is free, the slot
 // going to the unit the longest chain waits for.
@@ -1003,13 +1146,17 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 	heights := heightsOf(w.units, consumers)
 	limit := concurrency()
 	first := firstSlots(w.units, results, heights, limit)
-	slots := newGate(limit - len(first))
+	slots := newGate(limit, cacheBurstLimit(limit), len(first), cacheHitThreshold)
 
 	for i, u := range w.units {
 		go func() {
 			r := results[u.Out]
 			asyncLink := false
+			hasPreAcquired := first[u.Out]
 			defer func() {
+				if hasPreAcquired {
+					slots.releasePreAcquired()
+				}
 				if !asyncLink {
 					close(r.linkDone)
 				}
@@ -1172,13 +1319,16 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 
 			if pipeline {
 				metaRan := ctr.WithExec(append([]string{"/w/unit", "meta", dest, u.Out, tolerate, listed, u.Dir, "-"}, u.Deps...), pkgExec)
-				if !first[u.Out] {
+				if !hasPreAcquired {
 					slots.acquire(heights[u.Out] + 1000)
+				} else {
+					hasPreAcquired = false
 				}
+				lease := slots.startLease()
 				metaStatus := metaRan.File("/res/" + id + ".status")
 				contents, err := metaStatus.Contents(ctx)
+				lease.end()
 				if err != nil {
-					slots.release()
 					r.err = execFailure(err)
 					return
 				}
@@ -1190,28 +1340,26 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 					r.log = metaRan.File("/res/log")
 					if len(publish[u.Out]) > 0 {
 						if err := syncDirFiles(metaDir, []string{".outside"}); err != nil {
-							slots.release()
 							r.err = err
 							return
 						}
 					}
-					slots.release()
 					return
 				}
 				if err := syncDirFiles(metaDir, metaNames); err != nil {
-					slots.release()
 					r.err = err
 					return
 				}
-				slots.release()
 				asyncLink = true
 				go func() {
 					defer close(r.linkDone)
 					slots.acquire(heights[u.Out])
-					defer slots.release()
+					linkLease := slots.startLease()
 					ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...), pkgExec)
 					status := ran.File("/res/" + id + ".status")
-					if _, err := status.Contents(ctx); err != nil {
+					_, err := status.Contents(ctx)
+					linkLease.end()
+					if err != nil {
 						r.linkErr = execFailure(err)
 						return
 					}
@@ -1229,14 +1377,17 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 
 			ran := ctr.WithExec(append([]string{"/w/unit", "compile", dest, u.Out, tolerate, listed, u.Dir, state}, u.Deps...), pkgExec)
 
-			if !first[u.Out] {
+			if !hasPreAcquired {
 				slots.acquire(heights[u.Out])
+			} else {
+				hasPreAcquired = false
 			}
-			defer slots.release()
+			lease := slots.startLease()
 
 			r.status = ran.File("/res/" + id + ".status")
 			// The request that runs the exec reads its status.
 			contents, err := r.status.Contents(ctx)
+			lease.end()
 			if err != nil {
 				r.err = execFailure(err)
 				return
@@ -1439,11 +1590,20 @@ func firstSlots(units []unit, results map[string]*result, heights map[string]int
 	return first
 }
 
-// gate hands out n slots, each freed slot to the highest waiter.
+// gate hands out slots in descending priority order. It starts at baseLimit
+// (safe cold-exec concurrency), ramps gradually toward burstLimit while all
+// completions return faster than hitThreshold (cache hits), and immediately
+// clamps back to baseLimit whenever any in-flight exec crosses hitThreshold.
 type gate struct {
-	mu      sync.Mutex
-	free    int
-	waiting []gateWaiter
+	mu           sync.Mutex
+	inFlight     int
+	baseLimit    int
+	activeLimit  int
+	burstLimit   int
+	slowInFlight int
+	fastStreak   int
+	hitThreshold time.Duration
+	waiting      []gateWaiter
 }
 
 type gateWaiter struct {
@@ -1451,12 +1611,29 @@ type gateWaiter struct {
 	ready  chan struct{}
 }
 
-func newGate(n int) *gate { return &gate{free: n} }
+type slotLease struct {
+	gate   *gate
+	timer  *time.Timer
+	marked bool // guarded by gate.mu
+	ended  bool // guarded by gate.mu
+}
+
+func newGate(baseLimit, burstLimit, preAcquired int, hitThreshold time.Duration) *gate {
+	baseLimit = max(1, baseLimit)
+	burstLimit = max(baseLimit, burstLimit)
+	return &gate{
+		inFlight:     preAcquired,
+		baseLimit:    baseLimit,
+		activeLimit:  baseLimit,
+		burstLimit:   burstLimit,
+		hitThreshold: hitThreshold,
+	}
+}
 
 func (g *gate) acquire(height int64) {
 	g.mu.Lock()
-	if g.free > 0 {
-		g.free--
+	if g.inFlight < g.activeLimit {
+		g.inFlight++
 		g.mu.Unlock()
 		return
 	}
@@ -1466,22 +1643,73 @@ func (g *gate) acquire(height int64) {
 	<-ready
 }
 
-func (g *gate) release() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if len(g.waiting) == 0 {
-		g.free++
+func (g *gate) startLease() *slotLease {
+	l := &slotLease{gate: g}
+	if g.hitThreshold > 0 && g.burstLimit > g.baseLimit {
+		l.timer = time.AfterFunc(g.hitThreshold, func() {
+			g.mu.Lock()
+			if !l.ended {
+				l.marked = true
+				g.slowInFlight++
+				g.fastStreak = 0
+				g.activeLimit = g.baseLimit
+			}
+			g.mu.Unlock()
+		})
+	}
+	return l
+}
+
+func (l *slotLease) end() {
+	if l == nil {
 		return
 	}
-	best := 0
-	for i, w := range g.waiting {
-		if w.height > g.waiting[best].height {
-			best = i
+	if l.timer != nil {
+		l.timer.Stop()
+	}
+	g := l.gate
+	g.mu.Lock()
+	if l.ended {
+		g.mu.Unlock()
+		return
+	}
+	l.ended = true
+	wasSlow := l.marked
+	g.releaseLocked(wasSlow, !wasSlow)
+	g.mu.Unlock()
+}
+
+func (g *gate) releasePreAcquired() {
+	g.mu.Lock()
+	g.releaseLocked(false, false)
+	g.mu.Unlock()
+}
+
+func (g *gate) releaseLocked(wasSlow, fastHit bool) {
+	g.inFlight--
+	if wasSlow {
+		g.slowInFlight--
+		g.fastStreak = 0
+		g.activeLimit = g.baseLimit
+	} else if fastHit && g.slowInFlight == 0 && g.activeLimit < g.burstLimit {
+		g.fastStreak++
+		if g.fastStreak >= 2 {
+			g.fastStreak = 0
+			g.activeLimit++
 		}
 	}
-	w := g.waiting[best]
-	g.waiting = append(g.waiting[:best], g.waiting[best+1:]...)
-	close(w.ready)
+	for g.inFlight < g.activeLimit && len(g.waiting) > 0 {
+		best := 0
+		for i, w := range g.waiting {
+			if w.height > g.waiting[best].height {
+				best = i
+			}
+		}
+		w := g.waiting[best]
+		g.waiting = append(g.waiting[:best], g.waiting[best+1:]...)
+		g.inFlight++
+		close(w.ready)
+	}
 }
 
 // execFailure is a unit exec's failure with what the exec printed: the
