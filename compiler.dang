@@ -417,7 +417,36 @@ type Compiler {
     }
   }
 
-  let targetExcludedRs(plan: RustPlan!): Map[[String!]!]! {
+  let parentDirectory(path: String!): String! {
+    path.split("/").dropLast(1).join("/")
+  }
+
+  let packagePath(packageDirectory: String!, relativePath: String!): String! {
+    if (packageDirectory == "") { relativePath } else { packageDirectory + "/" + relativePath }
+  }
+
+  let plannerTools: Container! {
+    toolchain.withMountedFile("/w/planner", built.file("/w/planner").sync(keyByContent: true), readOnly: true)
+  }
+
+  # Top-level `mod <name>;` declarations per crate root for same-package targets sharing a directory.
+  # Filtering `source` to only those crate-root files keeps this scan cached across leaf module edits.
+  let declaredRootModules(source: Directory!, rootFiles: [String!]!): Map[[String!]!]! {
+    let empty: Map[[String!]!]! = [:]
+    if (rootFiles.isEmpty) {
+      empty
+    } else {
+      let roots = sortStrings(rootFiles)
+      let out = exec(
+        plannerTools.withMountedDirectory("/src", source.filter(include: roots), readOnly: true),
+        ["/w/planner", "scan-roots", "/src"] + roots,
+      ).stdout
+      let decoded: Map[[String!]!]! = JSON.decode(out)
+      decoded
+    }
+  }
+
+  let targetExcludedRs(plan: RustPlan!, source: Directory!): Map[[String!]!]! {
     let empty: Map[[String!]!]! = [:]
     let none: [String!]! = []
     let rootsByPkg: Map[[String!]!]! = empty
@@ -435,11 +464,31 @@ type Compiler {
         }
       }
     }
+    let sharedRootFiles = multiDirs.reduce(none) { acc, dir =>
+      let roots = rootsByPkg.get(dir) ?? none
+      let shared = roots.filter { root =>
+        let parent = parentDirectory(root)
+        roots.any { other => other != root and parentDirectory(other) == parent }
+      }
+      acc + shared.map { root => packagePath(dir, root) }
+    }.uniq
+    let modulesByRoot = declaredRootModules(source, sharedRootFiles)
     multiDirs.reduce(empty) { acc, dir =>
       let roots = rootsByPkg.get(dir) ?? none
       roots.reduce(acc) { out, root =>
+        let rootParent = parentDirectory(root)
+        let ownModules = modulesByRoot.get(packagePath(dir, root)) ?? none
         let drop = roots.filter { other => other != root }.reduce(none) { pats, other =>
-          pats + targetOwnedRs(other).filter { pat =>
+          let otherParent = parentDirectory(other)
+          let moduleExclusions = if (otherParent != rootParent) {
+            none
+          } else {
+            let prefix = if (otherParent == "") { "" } else { otherParent + "/" }
+            (modulesByRoot.get(packagePath(dir, other)) ?? none)
+              .filter { name => !ownModules.contains(name) }
+              .reduce(none) { patterns, name => patterns + [prefix + name + ".rs", prefix + name + "/**/*.rs"] }
+          }
+          pats + (targetOwnedRs(other) + moduleExclusions).filter { pat =>
             pat != root and (!pat.hasSuffix("/**/*.rs") or !root.hasPrefix(pat.trimSuffix("/**/*.rs") + "/"))
           }
         }.uniq
@@ -568,7 +617,7 @@ type Compiler {
     let inherit = inheriting
     let rootManifest = manifests.filter(include: ["Cargo.toml"])
     let lintConfig = if (clippyToolchain != null) { nonRust.filter(include: ["**/clippy.toml", "**/.clippy.toml"]) } else { null }
-    let excludedByTarget = targetExcludedRs(plan)
+    let excludedByTarget = targetExcludedRs(plan, source)
     let prepared = scheduled.map { u =>
       let base = if (u.clippy) {
         scopedForUnit(clippyToolchain!, scopedClippy, u)
@@ -625,28 +674,21 @@ type Compiler {
       let targetPath = normalizePath(start + parsed.path.split("/")).join("/")
       withExtra(extras, reader, extraTarget(targetPath, members), true)
     }
-    let result = configured
-    source.search(pattern: "include(_str|_bytes)?!|#\\[path|#\\[[^\\]]*\\bfolder\\s*=|^\\s*\"[^\" ]*\\.\\./", globs: ["*.rs"]).{{filePath, matchedLines}}.each { hit =>
-      let reader = owner(hit.filePath, members)
-      let fileSegments = hit.filePath.split("/")
-      let fileDir = fileSegments.takeFirst(fileSegments.length - 1)
-      let packageSegments = if (reader == ".") { none } else { reader.split("/") }
-      hit.matchedLines.split("\n").each { line =>
-        let isFolder = line.contains("#[") and line.contains("folder") and line.contains("=")
-        let inQuote = false
-        line.split("\"").each { piece =>
-          if (inQuote and piece.split("../").length > 1 and piece.split(" ").length == 1) {
-            let clean = piece.trimPrefix("$CARGO_MANIFEST_DIR")
-            let start = if (isFolder or clean.hasPrefix("/")) { packageSegments } else { fileDir }
-            let targetPath = normalizePath(start + clean.split("/")).join("/")
-            let target = if (isFolder) { extraTarget(targetPath, members) } else { owner(targetPath, members) }
-            result = withExtra(result, reader, target)
-          }
-          inQuote = !inQuote
+    if (members.isEmpty) {
+      configured
+    } else {
+      let sortedMembers = sortStrings(members)
+      let scanned: Map[[String!]!]! = JSON.decode(exec(
+        plannerTools.withMountedDirectory("/src", source.filter(include: ["**/*.rs"]), readOnly: true),
+        ["/w/planner", "scan-extras", "/src"] + sortedMembers,
+      ).stdout)
+      ([""] + sortedMembers).reduce(configured) { acc, key =>
+        let reader = if (key == "") { "." } else { key }
+        (scanned.get(key) ?? none).reduce(acc) { out, target =>
+          withExtra(out, reader, target)
         }
       }
     }
-    result
   }
 
   let settledUnits(

@@ -476,4 +476,55 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         "locked git dep must stay detached and cached across workspace .rs edits", after_git_edit)
     print("PASS build  locked git dependency stays detached and cached across workspace edits", flush=True)
 
+    # Exact source slicing invariants:
+    # 1. Bin-only top-level `mod cli;` in root `src/main.rs` (absent from `src/lib.rs`) leaves `[lib]` cached.
+    # 2. A sibling crate with a unit-test string `"../../../../rel/.git\n"` does not mount root `/src`.
+    # 3. A sibling crate using `include_str!("../../schema/data.json")` mounts only `schema/data.json`.
+    write("Cargo.toml", (
+        '[workspace]\nmembers = ["a", "b", "c", "d", "e", "app"]\nresolver = "2"\n'
+        '[workspace.package]\nedition = "2021"\n\n'
+        '[package]\nname = "root-app"\nversion = "0.1.0"\nedition = "2021"\n\n'
+        '[[bin]]\nname = "root-bin"\npath = "src/main.rs"\n'
+    ))
+    ws.write_files({
+        "src/lib.rs": f"// run {RUN}\n#[cfg(not(target_os = \"none\"))] mod shared;\nmod core;\npub fn core_value() -> u32 {{\n    core::VALUE + shared::OFFSET\n}}\n",
+        "src/core.rs": "pub const VALUE: u32 = 40;\n",
+        "src/shared.rs": "pub const OFFSET: u32 = 2;\n",
+        "src/main.rs": f'// run {RUN}\nmod cli;\npub(crate) mod extra;\nmod shared;\nfn main() {{\n    println!("{{}} {{}} {{}} {{}}", root_app::core_value(), cli::version::VERSION, extra::TAG, shared::OFFSET);\n}}\n',
+        "src/cli/mod.rs": "pub mod version;\n",
+        "src/cli/version.rs": 'pub const VERSION: &str = "1.0.0";\n',
+        "src/extra.rs": 'pub const TAG: &str = "bin";\n',
+        "schema/data.json": '{"version": 1}\n',
+    })
+    append("e/src/lib.rs", (
+        '\n#[test]\nfn relative_git_path_fixture() {\n'
+        '    let fixture =\n'
+        '        "../../../../rel/.git\\n";\n'
+        '    assert!(fixture.contains(".git"));\n}\n'
+    ))
+    append("d/src/lib.rs", '\npub const SCHEMA: &str = include_str!("../../schema/data.json");\n')
+    ws.dagger("lockfile-slicing", "generate", "--rust", "--generator=lockfile", "-y", timeout=600)
+
+    warm_slice = trace("build")
+    assert {"root_app", "root_bin", "d", "e"} <= warm_slice["compiled"] and warm_slice["preparations"] == 1, (
+        "warm exact slicing build should succeed on pass 1 without settledUnits widening", warm_slice)
+
+    write("src/cli/version.rs", 'pub const VERSION: &str = "1.0.1";\n')
+    leaf_bin = trace("build")
+    assert not leaf_bin["layers"] and leaf_bin["compiled"] == {"root_bin"} and leaf_bin["counts"]["unit"] == 1, (
+        "bin-only module edit must recompile only root_bin (not root_app lib, d, or e)", leaf_bin)
+    print("PASS build  bin-only mod edit leaves root [lib], relative-string sibling, and root-file sibling cached", flush=True)
+
+    write("schema/data.json", '{"version": 2}\n')
+    schema_edit = trace("build")
+    assert not schema_edit["layers"] and "d" in schema_edit["compiled"] and not (schema_edit["compiled"] & {"a", "b", "c", "e", "app"}), (
+        "root include_str! file edit must recompile reader d without invalidating unrelated siblings", schema_edit)
+    print("PASS build  root-level include_str! file edit recompiles reader d and keeps unrelated siblings cached", flush=True)
+
+    write("src/core.rs", "pub const VALUE: u32 = 41;\n")
+    lib_edit = trace("build")
+    assert not lib_edit["layers"] and lib_edit["compiled"] == {"root_app", "root_bin"}, (
+        "root [lib] module edit must recompile root_app and root_bin without invalidating d or e", lib_edit)
+    print("PASS build  root [lib] module edit recompiles root_app and root_bin while siblings stay cached", flush=True)
+
 print("All cache impact checks passed", flush=True)

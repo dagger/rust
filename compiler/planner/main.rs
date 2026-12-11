@@ -1,8 +1,8 @@
 //! Pure-Rust Cargo planning helper binary (`/w/planner`).
 //!
 //! Subcommands: `plan`, `stub`, `fetch`, `registry`, `registry-cache`,
-//! `script-run`, `trace`. Symlinked invocations named `record` or `record-*`
-//! dispatch directly to `record::entry`.
+//! `script-run`, `trace`, `scan-roots`, `scan-extras`. Symlinked invocations
+//! named `record` or `record-*` dispatch directly to `record::entry`.
 
 mod graph;
 mod json;
@@ -11,6 +11,7 @@ mod plan;
 mod plan_inputs;
 mod record;
 mod registry;
+mod rust_scan;
 mod schema;
 mod sha256;
 mod tar;
@@ -59,8 +60,10 @@ fn main() {
         Some("registry-cache") => cmd_registry_cache(&args[2..]),
         Some("script-run") => cmd_script_run(&args[2..]),
         Some("trace") => trace::run(&args[2..]),
+        Some("scan-roots") => rust_scan::cmd_scan_roots(&args[2..]),
+        Some("scan-extras") => rust_scan::cmd_scan_extras(&args[2..]),
         _ => {
-            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-run|trace> [args...]");
+            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-run|trace|scan-roots|scan-extras> [args...]");
             exit(2);
         }
     };
