@@ -1,0 +1,12 @@
+[package]
+name = "fastc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+fastc-cas.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

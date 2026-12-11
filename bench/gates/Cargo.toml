@@ -1,0 +1,12 @@
+[package]
+name = "fastc-gates"
+version = "0.1.0"
+edition = "2024"
+description = "Milestone 0 4-way benchmark & Go/No-Go gate suite for fastc"
+
+[[bin]]
+name = "fastc-gates"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
