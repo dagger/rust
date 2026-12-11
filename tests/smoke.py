@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Exercise an installed Cargo module using a matching Dagger CLI and engine."""
-import argparse
 import ctypes
 import json
-import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import zlib
 
-IMAGE = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
+from harness import DEFAULT_IMAGE, MODULE_ROOT, TestWorkspace, common_parser, strip_ansi
 
 LIBRARY = '''include!(concat!(env!("OUT_DIR"), "/value.rs"));
 
@@ -85,126 +84,73 @@ fn value() {
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cli", type=Path, required=True)
-    parser.add_argument("--engine", required=True, help="engine address, e.g. tcp://127.0.0.1:1234")
-    parser.add_argument("--output", type=Path, required=True)
+    parser = common_parser(__doc__)
     parser.add_argument("--keep-project", action="store_true", help="leave the test project in the output directory")
     args = parser.parse_args()
-    args.cli = args.cli.resolve()
+    args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
-    module = Path(__file__).resolve().parents[1]
-    env = {k: v for k, v in os.environ.items() if k not in {
-        "SSH_AUTH_SOCK", "DAGGER_SESSION_PORT", "DAGGER_SESSION_TOKEN",
-        "DAGGER_CLOUD_TOKEN", "DAGGER_CLOUD_URL", "DAGGER_ENGINE", "DAGGER_CLOUD_ENGINE",
-    } and not k.startswith("OTEL_EXPORTER_")}
-    env.update(DAGGER_ENGINE=args.engine,
-               DAGGER_NO_NAG="1", XDG_CONFIG_HOME=str(args.output / "config"))
     results = []
 
     # The build path holds no mutable state: every result is on the DAG.
-    for path in sorted(module.glob("*.dang")):
+    for path in sorted(MODULE_ROOT.glob("*.dang")):
         assert "cacheVolume" not in path.read_text()
 
     with tempfile.TemporaryDirectory(prefix="dagger-rust-smoke-") as tmp:
-        project = Path(tmp)
+        project = args.output / "project" if args.keep_project else Path(tmp)
         if args.keep_project:
-            project = args.output / "project"
             project.mkdir()
-        subprocess.run(["git", "init", "--quiet", str(project)], check=True)
+        ws = TestWorkspace(project, args.cli, args.engine, args.output, identity="smoke", timeout=900)
+        write, configure = ws.write, ws.configure
+        ws.init_git()
 
-        def write(name, value):
-            path = project / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(value)
-
-        def git(*command):
-            subprocess.run(["git", "-C", str(project), "-c", "user.name=smoke", "-c", "user.email=smoke@example.com",
-                            "-c", "commit.gpgsign=false", *command], check=True, stdout=subprocess.DEVNULL)
-
-        write(".gitignore", "target\n")
-        write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app"]\nresolver = "2"\n')
-        write("lib/Cargo.toml", '[package]\nname = "smoke-lib"\nversion = "0.1.0"\nedition = "2021"\n'
-                                '[dependencies]\nitoa = "1"\n')
-        write("lib/build.rs", '''fn main() {
-    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    std::fs::write(out.join("value.rs"), "pub const BUILT: u32 = 40;\\n").unwrap();
-}
-''')
-        write("lib/src/lib.rs", LIBRARY)
-        # The library reads a root file directly and through a symlink: inputs
-        # outside its own package.
-        write("NOTE.txt", "note\n")
+        ws.write_files({
+            ".gitignore": "target\n",
+            "Cargo.toml": '[workspace]\nmembers = ["lib", "macro", "app"]\nresolver = "2"\n',
+            "lib/Cargo.toml": '[package]\nname = "smoke-lib"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nitoa = "1"\n',
+            "lib/build.rs": (
+                'fn main() {\n    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());\n'
+                '    std::fs::write(out.join("value.rs"), "pub const BUILT: u32 = 40;\\n").unwrap();\n}\n'
+            ),
+            "lib/src/lib.rs": LIBRARY,
+            "NOTE.txt": "note\n",
+            "lib/tests/note.rs": (
+                '#[test]\nfn reads_the_note() {\n    assert_eq!(smoke_lib::NOTE.trim(), "note");\n'
+                '    assert_eq!(smoke_lib::LINKED.trim(), "note");\n}\n'
+            ),
+            "lib/tests/workspace.rs": (
+                '#[test]\nfn reads_another_package_when_it_runs() {\n'
+                '    let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));\n'
+                '    let manifest = std::fs::read_to_string(package.join("../app/Cargo.toml")).unwrap();\n'
+                '    assert!(manifest.contains("smoke-app"));\n}\n'
+            ),
+            "macro/Cargo.toml": '[package]\nname = "smoke-macro"\nversion = "0.1.0"\nedition = "2021"\n[lib]\nproc-macro = true\n',
+            "macro/src/lib.rs": 'use proc_macro::TokenStream;\n#[proc_macro]\npub fn two(_: TokenStream) -> TokenStream {\n    "2".parse().unwrap()\n}\n',
+            "macro/README.md": "A macro.\n",
+            "macro/tests/readme.rs": '#[test]\nfn names_the_readme_beside_the_manifest() {\n    assert_eq!(env!("CARGO_PKG_README"), "README.md");\n}\n',
+            "app/Cargo.toml": (
+                '[package]\nname = "smoke-app"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n'
+                'smoke-lib = { path = "../lib" }\nsmoke-macro = { path = "../macro" }\n'
+            ),
+            "app/src/main.rs": APP,
+            "app/tests/cli.rs": (
+                'use std::process::Command;\n\n#[test]\nfn prints_the_answer() {\n'
+                '    let output = Command::new(env!("CARGO_BIN_EXE_smoke-app")).output().unwrap();\n'
+                '    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");\n}\n'
+            ),
+        })
         (project / "lib/LINKED.txt").symlink_to("../NOTE.txt")
-        write("lib/tests/note.rs", '''#[test]
-fn reads_the_note() {
-    assert_eq!(smoke_lib::NOTE.trim(), "note");
-    assert_eq!(smoke_lib::LINKED.trim(), "note");
-}
-''')
-        # A test may read any file of the workspace when it runs, and
-        # nothing declares it: this one reads another package's manifest.
-        write("lib/tests/workspace.rs", '''#[test]
-fn reads_another_package_when_it_runs() {
-    let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let manifest = std::fs::read_to_string(package.join("../app/Cargo.toml")).unwrap();
-    assert!(manifest.contains("smoke-app"));
-}
-''')
-        write("macro/Cargo.toml", '[package]\nname = "smoke-macro"\nversion = "0.1.0"\nedition = "2021"\n[lib]\nproc-macro = true\n')
-        write("macro/src/lib.rs", '''use proc_macro::TokenStream;
-#[proc_macro]
-pub fn two(_: TokenStream) -> TokenStream {
-    "2".parse().unwrap()
-}
-''')
-        # Cargo names the readme it finds beside a manifest to the package's
-        # compilers. This package has no build script and reads none: its
-        # commands are the ones Cargo plans over the stubs.
-        write("macro/README.md", "A macro.\n")
-        write("macro/tests/readme.rs", '''#[test]
-fn names_the_readme_beside_the_manifest() {
-    assert_eq!(env!("CARGO_PKG_README"), "README.md");
-}
-''')
-        write("app/Cargo.toml", '[package]\nname = "smoke-app"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n'
-                                'smoke-lib = { path = "../lib" }\nsmoke-macro = { path = "../macro" }\n')
-        write("app/src/main.rs", APP)
-        # An integration test that starts the package's binary.
-        write("app/tests/cli.rs", '''use std::process::Command;
-
-#[test]
-fn prints_the_answer() {
-    let output = Command::new(env!("CARGO_BIN_EXE_smoke-app"))
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
-}
-''')
-
-        def configure(*settings):
-            write("dagger.toml", "\n".join([
-                "[modules.rust]", f"source = {json.dumps(str(module))}",
-                "[modules.rust.settings]", f"image = {json.dumps(IMAGE)}", *settings]) + "\n")
 
         def run(label, command, success=True):
-            log_path = args.output / (label + ".log")
-            with log_path.open("w") as log:
-                proc = subprocess.run([str(args.cli), *command], cwd=project,
-                                      env=env, stdout=log, stderr=subprocess.STDOUT, timeout=900)
-            results.append({"case": label, "command": command, "exit_code": proc.returncode,
-                            "expected_success": success})
+            code, log_path = ws.dagger(label, *command, expect=None)
+            results.append({"case": label, "command": command, "exit_code": code, "expected_success": success})
             (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
-            if (proc.returncode == 0) != success:
-                print("\n".join(log_path.read_text().splitlines()[-60:]), flush=True)
-                raise AssertionError(f"{label}: exit code {proc.returncode}; full log: {log_path}")
+            if (code == 0) != success:
+                print("\n".join(log_path.read_text(errors="replace").splitlines()[-60:]), flush=True)
+                raise AssertionError(f"{label}: exit code {code}; full log: {log_path}")
             print(f"PASS {label}", flush=True)
 
         def check(label, name, success=True):
-            if "/" in name:
-                run(label, ["check", f"rust/{name}"], success)
-            else:
-                run(label, ["check", "--rust", f"--check={name}"], success)
+            run(label, ["check", f"rust/{name}"] if "/" in name else ["check", "--rust", f"--check={name}"], success)
 
         def built(label, function, expected, binary="debug/smoke-app"):
             output = args.output / label
@@ -214,7 +160,6 @@ fn prints_the_answer() {
             return output
 
         def broken(label, name, path, source, repaired):
-            """A change that must fail one check, and its repair that must pass."""
             write(path, source)
             check(label + "-fails", name, False)
             write(path, repaired)
@@ -225,10 +170,9 @@ fn prints_the_answer() {
             assert text in log, (label, "does not show", text)
 
         run("matching-cli-version", ["version"])
-        run("install-module", ["module", "install", "--name", "rust", str(module)])
-        assert "[modules.rust]" in (project / "dagger.toml").read_text()
+        run("install-module", ["module", "install", "--name", "rust", str(MODULE_ROOT)])
+        assert "[modules.rust]" in ws.read("dagger.toml")
 
-        # The lockfile is the only file the module writes to a project.
         configure("locked = true")
         check("locked-requires-lockfile", "build", False)
         configure()
@@ -237,8 +181,6 @@ fn prints_the_answer() {
         assert not (project / "target").exists()
         configure("locked = true")
 
-        # Before the first commit there is no base tree: every crate is
-        # compiled from the working tree.
         run("all-checks", ["check", "--rust"])
         built("artifacts", "artifacts", 42)
         built("development-without-commit", "dev-artifacts", 42)
@@ -249,30 +191,22 @@ fn prints_the_answer() {
         shown("invalid-source-fails", "lib/src/lib.rs")
         broken("unit-test", "test", "app/src/main.rs", APP.replace("value(), 40", "value(), 41"), APP)
         broken("doctest", "test", "lib/src/lib.rs", LIBRARY.replace("value(), 40);\n/// ```", "value(), 41);\n/// ```"), LIBRARY)
-        # The binary now prints 43, which only the integration test notices.
         broken("integration-test", "test", "app/src/main.rs", APP.replace("two!());", "two!() + 1);"), APP)
         shown("integration-test-fails", "assertion")
         shown("integration-test-fails", "app/tests/cli.rs")
-        # The root file is an input of the library's crate: changing it must
-        # rebuild the library and fail its test.
-        write("NOTE.txt", "changed\n")
-        check("outside-file-fails", "test", False)
-        write("NOTE.txt", "note\n")
-        check("outside-file-repaired", "test")
+        broken("outside-file", "test", "NOTE.txt", "changed\n", "note\n")
         lint = APP + '\n#[deny(clippy::needless_return)]\npub fn lint() -> u32 {\n    return 1;\n}\n'
         write("app/src/main.rs", lint)
         check("lint-passes-check", "check")
         broken("clippy", "clippy", "app/src/main.rs", lint, APP)
         broken("format", "fmt/stale", "app/src/main.rs", APP.replace("fn main() {\n", "fn main()   {\n"), APP)
-        # `dagger generate --rust --generator=fmt -y` formats Rust sources in-place.
         write("app/src/main.rs", APP.replace("fn main() {\n", "fn main()   {\n"))
         check("format-dirty-before-generate", "fmt/stale", False)
         run("format-generate", ["generate", "--rust", "--generator=fmt", "-y"])
-        assert "fn main() {\n" in (project / "app/src/main.rs").read_text()
+        assert "fn main() {\n" in ws.read("app/src/main.rs")
         check("format-clean-after-generate", "fmt/stale")
 
-        # Each package's tests are a check of their own. A failing test, or a
-        # compile error, in one package leaves another package's check alone.
+        # Per-crate test isolation: failures in one crate must leave healthy crates intact.
         run("one-crate-tests", ["check", "--rust", "--rust-crate=smoke-lib"])
         write("app/src/main.rs", APP.replace("value(), 40", "value(), 41"))
         run("other-crate-failing-test", ["check", "--rust", "--rust-crate=smoke-lib"])
@@ -280,8 +214,7 @@ fn prints_the_answer() {
         write("app/src/main.rs", APP + '\ncompile_error!("only the app is broken");\n')
         run("shared-test-build-failure", ["check", "--rust", "--check=test", "--progress=plain", "-vvv"], False)
         shown("shared-test-build-failure", "only the app is broken")
-        trace = (args.output / "shared-test-build-failure.log").read_text()
-        trace = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", trace)
+        trace = strip_ansi((args.output / "shared-test-build-failure.log").read_text())
         assert re.search(r"dag://\?\S*rust-crate=smoke-lib\b\S* (?:DONE|CACHED) \[", trace), \
             "healthy package lost its result:\n" + "\n".join(trace.splitlines()[-50:])
         run("other-crate-compile-error", ["check", "--rust", "--rust-crate=smoke-lib"])
@@ -290,17 +223,13 @@ fn prints_the_answer() {
         write("app/src/main.rs", APP)
         run("crate-tests-repaired", ["check", "--rust", "--rust-crate=smoke-app"])
 
-        # Cargo enables a dependency feature only when its requesting package
-        # is selected. Planning every member would activate this feature even
-        # for a standalone smoke-lib test.
-        lib_manifest = (project / "lib/Cargo.toml").read_text()
-        app_manifest = (project / "app/Cargo.toml").read_text()
-        write("lib/Cargo.toml", lib_manifest + '\n[features]\nfrom-app = []\n')
-        write("app/Cargo.toml", app_manifest.replace('path = "../lib"', 'path = "../lib", features = ["from-app"]'))
-        write("lib/src/lib.rs", LIBRARY + '\n#[cfg(all(test, feature = "from-app"))]\ncompile_error!("feature selected by app");\n')
-        # Exercise every nonempty selection of this three-package workspace
-        # on one cache. The error needs both the app's feature and the
-        # library's own test target. Either package alone must pass.
+        # Dependency feature activated only when requesting package is selected.
+        lib_manifest, app_manifest = ws.read("lib/Cargo.toml"), ws.read("app/Cargo.toml")
+        ws.write_files({
+            "lib/Cargo.toml": lib_manifest + '\n[features]\nfrom-app = []\n',
+            "app/Cargo.toml": app_manifest.replace('path = "../lib"', 'path = "../lib", features = ["from-app"]'),
+            "lib/src/lib.rs": LIBRARY + '\n#[cfg(all(test, feature = "from-app"))]\ncompile_error!("feature selected by app");\n',
+        })
         for names in [("lib", "app", "macro"), ("lib",), ("app",), ("lib", "app"),
                       ("macro",), ("macro", "app"), ("lib", "macro")]:
             label = "package-feature-" + "-".join(names)
@@ -310,29 +239,24 @@ fn prints_the_answer() {
                 shown(label, "feature selected by app")
         write("lib/src/lib.rs", LIBRARY)
         run("package-feature-repaired", ["check", "--rust", "--check=test"])
-        write("lib/Cargo.toml", lib_manifest)
-        write("app/Cargo.toml", app_manifest)
+        ws.write_files({"lib/Cargo.toml": lib_manifest, "app/Cargo.toml": app_manifest})
 
-        # Cargo makes package selection observable to a library through
-        # env!(), even when both selections pass the same flags to rustc.
-        # Strict non-unified mode (`unifyFeatures = false`) preserves exact
-        # per-selection `CARGO_PRIMARY_PACKAGE` visibility.
+        # Strict non-unified mode preserves per-selection CARGO_PRIMARY_PACKAGE visibility.
         configure("locked = true", "unifyFeatures = false")
-        write("lib/src/lib.rs", LIBRARY + '\npub const PRIMARY: bool = option_env!("CARGO_PRIMARY_PACKAGE").is_some();\n')
-        write("app/src/main.rs", APP + '\n#[test]\nfn library_is_a_dependency() {\n'
-              '    assert!(!smoke_lib::PRIMARY, "library compiled as a primary package");\n}\n')
+        ws.write_files({
+            "lib/src/lib.rs": LIBRARY + '\npub const PRIMARY: bool = option_env!("CARGO_PRIMARY_PACKAGE").is_some();\n',
+            "app/src/main.rs": APP + '\n#[test]\nfn library_is_a_dependency() {\n    assert!(!smoke_lib::PRIMARY, "library compiled as a primary package");\n}\n',
+        })
         app_tests = ["check", "--rust", "--rust-crate=smoke-app"]
         run("primary-as-dependency", app_tests)
         run("primary-in-workspace", ["check", "--rust", "--check=test"], False)
         shown("primary-in-workspace", "library compiled as a primary package")
         run("primary-as-dependency-again", app_tests)
         configure("locked = true")
-        write("lib/src/lib.rs", LIBRARY)
-        write("app/src/main.rs", APP)
+        ws.write_files({"lib/src/lib.rs": LIBRARY, "app/src/main.rs": APP})
 
-        # Both artifact entry points build the working tree.
-        git("add", "-A")
-        git("commit", "--quiet", "-m", "base")
+        # Commit baseline (including dagger.toml so git checkout restores locked = true).
+        ws.commit("base", exclude_dagger=False)
         built("development-at-head", "dev-artifacts", 42)
         run("all-checks-at-head", ["check", "--rust"])
         write("lib/src/lib.rs", LIBRARY.replace("format(BUILT)", "format(BUILT + 2)"))
@@ -345,71 +269,59 @@ fn prints_the_answer() {
         built("artifacts-binary-edit", "artifacts", 45)
         write("app/src/main.rs", APP)
 
-        # Add a crate and a dependency to the plan after the commit.
-        write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app", "extra"]\nresolver = "2"\n')
-        write("extra/Cargo.toml", '[package]\nname = "smoke-extra"\nversion = "0.1.0"\nedition = "2021"\n')
-        write("extra/src/lib.rs", "pub fn bonus() -> u32 {\n    8\n}\n")
-        write("app/Cargo.toml", (project / "app/Cargo.toml").read_text() + 'smoke-extra = { path = "../extra" }\n')
-        write("app/src/main.rs", APP.replace("two!());", "two!() + smoke_extra::bonus());"))
+        # Add a crate and a dependency after the commit.
+        ws.write_files({
+            "Cargo.toml": '[workspace]\nmembers = ["lib", "macro", "app", "extra"]\nresolver = "2"\n',
+            "extra/Cargo.toml": '[package]\nname = "smoke-extra"\nversion = "0.1.0"\nedition = "2021"\n',
+            "extra/src/lib.rs": "pub fn bonus() -> u32 {\n    8\n}\n",
+            "app/Cargo.toml": ws.read("app/Cargo.toml") + 'smoke-extra = { path = "../extra" }\n',
+            "app/src/main.rs": APP.replace("two!());", "two!() + smoke_extra::bonus());"),
+        })
         configure()
         run("generate-lockfile-for-new-crate", ["generate", "--rust", "-y"])
         configure("locked = true")
         built("development-new-crate", "dev-artifacts", 50)
         check("new-crate-fails-integration-test", "test", False)
-        git("checkout", "--quiet", ".")
-        git("clean", "--quiet", "-fd", "extra")
+        ws.reset("extra")
         built("development-after-reset", "dev-artifacts", 42)
 
-        # Git ignores only what it does not track. A snapshot committed
-        # under a rule written for something else is the project's own
-        # file, and the test that reads it must find it, edits included;
-        # a file the rule does keep out of Git stays out of the build.
-        write(".gitignore", "target\n*.snap\n")
-        write("lib/tests/data/expected.snap", "note\n")
-        write("lib/tests/snapshot.rs", '''#[test]
-fn reads_a_tracked_file_that_an_ignore_rule_names() {
-    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
-    assert_eq!(std::fs::read_to_string(data.join("expected.snap")).unwrap().trim(), "note");
-    assert!(!data.join("local.snap").exists(), "an ignored file that Git does not track was loaded");
-}
-''')
-        git("add", "--force", ".gitignore", "lib/tests")
+        # Tracked files matching .gitignore remain inputs; untracked ignored files stay excluded.
+        ws.write_files({
+            ".gitignore": "target\n*.snap\n",
+            "lib/tests/data/expected.snap": "note\n",
+            "lib/tests/snapshot.rs": (
+                '#[test]\nfn reads_a_tracked_file_that_an_ignore_rule_names() {\n'
+                '    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");\n'
+                '    assert_eq!(std::fs::read_to_string(data.join("expected.snap")).unwrap().trim(), "note");\n'
+                '    assert!(!data.join("local.snap").exists(), "an ignored file that Git does not track was loaded");\n}\n'
+            ),
+        })
+        ws.git("add", "--force", ".gitignore", "lib/tests")
         write("lib/tests/data/local.snap", "scratch\n")
         check("tracked-ignored-file", "test")
         # Regression: trackedIgnored must honor `base` instead of pulling `image`.
         run("tracked-ignored-custom-base", [
-            "api", "call", "rust",
-            "--image", "invalid.local/never-pulled:0",
-            "--base", "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
-            "test",
+            "api", "call", "rust", "--image", "invalid.local/never-pulled:0", "--base", DEFAULT_IMAGE, "test",
         ])
         write("lib/tests/data/expected.snap", "changed\n")
         check("tracked-ignored-edit-fails", "test", False)
-        git("reset", "--quiet", "--hard")
-        git("clean", "--quiet", "-fd", "lib/tests/data")
+        ws.git("reset", "--quiet", "--hard")
+        ws.git("clean", "--quiet", "-fd", "lib/tests/data")
 
-        # A workspace whose root is a package too. Its directory holds the
-        # members', and it is given without them: what it reads of theirs
-        # is found in its sources, on the macro's line or on the next where
-        # rustfmt puts a long path, or by the compiler when the text does
-        # not spell the path.
+        # Root package reading member files via single-line, multiline, and concat!(env!(...)) include_str!.
         long = "a-name-too-long-for-the-line-of-its-macro-which-rustfmt-moves-to-the-next.txt"
-        write("Cargo.toml", (project / "Cargo.toml").read_text()
-              + '[package]\nname = "smoke-root"\nversion = "0.1.0"\nedition = "2021"\n')
-        write("lib/data/one.txt", "one\n")
-        write(f"macro/data/{long}", "two\n")
-        write("app/data/three.txt", "three\n")
-        write("src/lib.rs", f'''pub const ONE: &str = include_str!("../lib/data/one.txt");
-pub const TWO: &str = include_str!(
-    "../macro/data/{long}"
-);
-pub const THREE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/app/data/three.txt"));
-
-#[test]
-fn reads_the_members() {{
-    assert_eq!([ONE.trim(), TWO.trim(), THREE.trim()], ["one", "two", "three"]);
-}}
-''')
+        ws.write_files({
+            "Cargo.toml": ws.read("Cargo.toml") + '[package]\nname = "smoke-root"\nversion = "0.1.0"\nedition = "2021"\n',
+            "lib/data/one.txt": "one\n",
+            f"macro/data/{long}": "two\n",
+            "app/data/three.txt": "three\n",
+            "src/lib.rs": (
+                f'pub const ONE: &str = include_str!("../lib/data/one.txt");\n'
+                f'pub const TWO: &str = include_str!(\n    "../macro/data/{long}"\n);\n'
+                f'pub const THREE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/app/data/three.txt"));\n\n'
+                '#[test]\nfn reads_the_members() {\n    assert_eq!([ONE.trim(), TWO.trim(), THREE.trim()], ["one", "two", "three"]);\n}\n'
+            ),
+        })
         configure()
         run("generate-lockfile-for-root-package", ["generate", "--rust", "-y"])
         configure("locked = true")
@@ -417,21 +329,18 @@ fn reads_the_members() {{
         check("root-package-builds", "build")
         for path, text in (("lib/data/one.txt", "one"), (f"macro/data/{long}", "two"), ("app/data/three.txt", "three")):
             broken("root-package-reads-" + text, "test", path, "edited\n", text + "\n")
-        git("checkout", "--quiet", ".")
-        git("clean", "--quiet", "-fd", "src", "lib/data", "macro/data", "app/data")
+        ws.reset("src", "lib/data", "macro/data", "app/data")
         built("development-after-root-reset", "dev-artifacts", 42)
 
-        # A registry crate that depends back on the workspace: crc32fast needs
-        # cfg-if, which [patch] replaces with a workspace package. That package
-        # must be real while Cargo plans, or crc32fast cannot be compiled.
-        manifest = (project / "Cargo.toml").read_text()
-        library_manifest = (project / "lib/Cargo.toml").read_text()
-        write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app", "cfg-if"]\nresolver = "2"\n'
-                            '[patch.crates-io]\ncfg-if = { path = "cfg-if" }\n')
-        write("cfg-if/Cargo.toml", '[package]\nname = "cfg-if"\nversion = "1.0.0"\nedition = "2018"\n')
-        write("cfg-if/src/lib.rs", CFG_IF)
-        write("lib/Cargo.toml", library_manifest + 'crc32fast = "1"\n')
-        write("lib/src/lib.rs", LIBRARY.replace("buffer.format(BUILT)", "buffer.format(BUILT + (crc32fast::hash(b\"dagger\") % 7))"))
+        # Registry crate depending back on a workspace [patch.crates-io] package.
+        library_manifest = ws.read("lib/Cargo.toml")
+        ws.write_files({
+            "Cargo.toml": '[workspace]\nmembers = ["lib", "macro", "app", "cfg-if"]\nresolver = "2"\n[patch.crates-io]\ncfg-if = { path = "cfg-if" }\n',
+            "cfg-if/Cargo.toml": '[package]\nname = "cfg-if"\nversion = "1.0.0"\nedition = "2018"\n',
+            "cfg-if/src/lib.rs": CFG_IF,
+            "lib/Cargo.toml": library_manifest + 'crc32fast = "1"\n',
+            "lib/src/lib.rs": LIBRARY.replace("buffer.format(BUILT)", 'buffer.format(BUILT + (crc32fast::hash(b"dagger") % 7))'),
+        })
         configure()
         run("generate-lockfile-for-patched-crate", ["generate", "--rust", "-y"])
         configure("locked = true")
@@ -439,20 +348,20 @@ fn reads_the_members() {{
         built("development-registry-depends-back", "dev-artifacts", expected)
         built("artifacts-registry-depends-back", "artifacts", expected)
         check("registry-depends-back-build", "build")
-        git("checkout", "--quiet", ".")
-        git("clean", "--quiet", "-fd", "cfg-if")
+        ws.reset("cfg-if")
         built("development-after-second-reset", "dev-artifacts", 42)
 
-        # Settings that select what Cargo builds: features of the workspace's
-        # own crates, a profile, and an explicit target.
-        featured = LIBRARY.replace(
-            "buffer.format(BUILT)",
-            'buffer.format(BUILT + if cfg!(feature = "extra") { 100 } else { 0 } + if cfg!(feature = "base") { 0 } else { 1000 })')
-        write("lib/Cargo.toml", library_manifest + '[features]\ndefault = ["base"]\nbase = []\nextra = []\n')
-        write("lib/src/lib.rs", featured)
-        # The app must not turn the library's default features back on.
-        write("app/Cargo.toml", (project / "app/Cargo.toml").read_text().replace(
-            'smoke-lib = { path = "../lib" }', 'smoke-lib = { path = "../lib", default-features = false }'))
+        # Features, profiles, and explicit target selection.
+        ws.write_files({
+            "lib/Cargo.toml": library_manifest + '[features]\ndefault = ["base"]\nbase = []\nextra = []\n',
+            "lib/src/lib.rs": LIBRARY.replace(
+                "buffer.format(BUILT)",
+                'buffer.format(BUILT + if cfg!(feature = "extra") { 100 } else { 0 } + if cfg!(feature = "base") { 0 } else { 1000 })',
+            ),
+            "app/Cargo.toml": ws.read("app/Cargo.toml").replace(
+                'smoke-lib = { path = "../lib" }', 'smoke-lib = { path = "../lib", default-features = false }',
+            ),
+        })
         built("default-features", "artifacts", 42)
         configure("locked = true", 'features = ["smoke-lib/extra"]')
         built("named-feature", "artifacts", 142)
@@ -469,25 +378,25 @@ fn reads_the_members() {{
         built("explicit-target-development", "dev-artifacts", 42, "x86_64-unknown-linux-gnu/debug/smoke-app")
         check("explicit-target-tests", "test")
         configure("locked = true")
-        git("checkout", "--quiet", ".")
+        ws.reset()
 
-        # Kinds of target and of dependency: a test and a bench without the
-        # test harness, an example, a C library, and a git dependency.
-        write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app", "ffi", "gituser"]\nresolver = "2"\n')
-        write("lib/Cargo.toml", library_manifest + '[[test]]\nname = "plain"\nharness = false\n'
-                                                   '[[bench]]\nname = "speed"\nharness = false\n')
+        # Target kinds (harness=false test/bench, example, cdylib/staticlib) and git dependency.
         plain = 'fn main() {\n    assert_eq!(smoke_lib::value(), 40);\n    println!("plain test ran");\n}\n'
-        write("lib/tests/plain.rs", plain)
-        write("lib/benches/speed.rs", 'fn main() {\n    let _ = smoke_lib::value();\n}\n')
         example = 'fn main() {\n    println!("{}", smoke_lib::value());\n}\n'
-        write("app/examples/hello.rs", example)
-        write("ffi/Cargo.toml", '[package]\nname = "smoke-ffi"\nversion = "0.1.0"\nedition = "2021"\n'
-                                '[lib]\ncrate-type = ["cdylib", "staticlib", "rlib"]\n')
-        write("ffi/src/lib.rs", '#[no_mangle]\npub extern "C" fn smoke_ffi_answer() -> u32 {\n    42\n}\n')
-        write("gituser/Cargo.toml", '[package]\nname = "smoke-gituser"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n'
-                                    'itoa = { git = "https://github.com/dtolnay/itoa", rev = "c4bdcb1e7d903a56312ca501109d13621170904d" }\n')
-        write("gituser/src/lib.rs", 'pub fn seven() -> String {\n    itoa::Buffer::new().format(7u32).to_string()\n}\n\n'
-                                    '#[test]\nfn formats() {\n    assert_eq!(seven(), "7");\n}\n')
+        ws.write_files({
+            "Cargo.toml": '[workspace]\nmembers = ["lib", "macro", "app", "ffi", "gituser"]\nresolver = "2"\n',
+            "lib/Cargo.toml": library_manifest + '[[test]]\nname = "plain"\nharness = false\n[[bench]]\nname = "speed"\nharness = false\n',
+            "lib/tests/plain.rs": plain,
+            "lib/benches/speed.rs": 'fn main() {\n    let _ = smoke_lib::value();\n}\n',
+            "app/examples/hello.rs": example,
+            "ffi/Cargo.toml": '[package]\nname = "smoke-ffi"\nversion = "0.1.0"\nedition = "2021"\n[lib]\ncrate-type = ["cdylib", "staticlib", "rlib"]\n',
+            "ffi/src/lib.rs": '#[no_mangle]\npub extern "C" fn smoke_ffi_answer() -> u32 {\n    42\n}\n',
+            "gituser/Cargo.toml": (
+                '[package]\nname = "smoke-gituser"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n'
+                'itoa = { git = "https://github.com/dtolnay/itoa", rev = "c4bdcb1e7d903a56312ca501109d13621170904d" }\n'
+            ),
+            "gituser/src/lib.rs": 'pub fn seven() -> String {\n    itoa::Buffer::new().format(7u32).to_string()\n}\n\n#[test]\nfn formats() {\n    assert_eq!(seven(), "7");\n}\n',
+        })
         configure()
         run("generate-lockfile-for-target-kinds", ["generate", "--rust", "-y"])
         configure("locked = true")
@@ -496,96 +405,74 @@ fn reads_the_members() {{
         assert ctypes.CDLL(str(libraries / "debug/libsmoke_ffi.so")).smoke_ffi_answer() == 42
         assert (libraries / "debug/libsmoke_ffi.a").stat().st_size > 0
         broken("harness-less-test", "test", "lib/tests/plain.rs", plain.replace("value(), 40", "value(), 41"), plain)
-        # Cargo builds examples when it tests, so a broken one fails the tests
-        # and leaves the build alone.
         write("app/examples/hello.rs", example.replace("smoke_lib::value()", "smoke_lib::missing()"))
         check("broken-example-fails-tests", "test", False)
         check("broken-example-passes-build", "build")
         write("app/examples/hello.rs", example)
         check("example-repaired", "test")
-        git("checkout", "--quiet", ".")
-        git("clean", "--quiet", "-fd", "ffi", "gituser", "app/examples", "lib/benches", "lib/tests/plain.rs")
+        ws.reset("ffi", "gituser", "app/examples", "lib/benches", "lib/tests/plain.rs")
         built("development-after-third-reset", "dev-artifacts", 42)
 
-        # A build script can successfully read a stub and emit a wrong value.
-        # Cargo's declared source input requires planning over the real tree.
-        write("lib/src/build_input.rs", "pub const INPUT: u32 = 40;\n")
-        write("lib/build.rs", '''fn main() {
-    println!("cargo:rerun-if-changed=src/build_input.rs");
-    let input = std::fs::read_to_string("src/build_input.rs").unwrap();
-    let value = if input.contains("40") { "40" } else { "0" };
-    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    std::fs::write(out.join("value.rs"), format!("pub const BUILT: u32 = {value};")).unwrap();
-}
-''')
+        # Build script reading a real source file.
+        ws.write_files({
+            "lib/src/build_input.rs": "pub const INPUT: u32 = 40;\n",
+            "lib/build.rs": (
+                'fn main() {\n    println!("cargo:rerun-if-changed=src/build_input.rs");\n'
+                '    let input = std::fs::read_to_string("src/build_input.rs").unwrap();\n'
+                '    let value = if input.contains("40") { "40" } else { "0" };\n'
+                '    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());\n'
+                '    std::fs::write(out.join("value.rs"), format!("pub const BUILT: u32 = {value};")).unwrap();\n}\n'
+            ),
+        })
         built("build-script-reads-source", "artifacts", 42)
         write("lib/src/build_input.rs", "pub const INPUT: u32 = 0;\n")
         built("build-script-source-edited", "artifacts", 2)
-        git("checkout", "--quiet", ".")
-        (project / "lib/src/build_input.rs").unlink()
+        ws.reset()
+        ws.unlink("lib/src/build_input.rs")
 
-        # A build script that depends on a workspace crate needs that
-        # prerequisite's real Rust sources during planning.
-        write("Cargo.toml", '[workspace]\nmembers = ["lib", "macro", "app", "buildhelp"]\nresolver = "2"\n')
-        write("buildhelp/Cargo.toml", '[package]\nname = "smoke-buildhelp"\nversion = "0.1.0"\nedition = "2021"\n')
-        write("buildhelp/src/lib.rs", "pub fn answer() -> u32 {\n    40\n}\n")
-        write("lib/Cargo.toml", library_manifest + '[build-dependencies]\nsmoke-buildhelp = { path = "../buildhelp" }\n')
-        write("lib/build.rs", '''fn main() {
-    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    let value = format!("pub const BUILT: u32 = {};\\n", smoke_buildhelp::answer());
-    std::fs::write(out.join("value.rs"), value).unwrap();
-}
-''')
+        # Build script depending on a workspace crate.
+        ws.write_files({
+            "Cargo.toml": '[workspace]\nmembers = ["lib", "macro", "app", "buildhelp"]\nresolver = "2"\n',
+            "buildhelp/Cargo.toml": '[package]\nname = "smoke-buildhelp"\nversion = "0.1.0"\nedition = "2021"\n',
+            "buildhelp/src/lib.rs": "pub fn answer() -> u32 {\n    40\n}\n",
+            "lib/Cargo.toml": library_manifest + '[build-dependencies]\nsmoke-buildhelp = { path = "../buildhelp" }\n',
+            "lib/build.rs": (
+                'fn main() {\n    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());\n'
+                '    let value = format!("pub const BUILT: u32 = {};\\n", smoke_buildhelp::answer());\n'
+                '    std::fs::write(out.join("value.rs"), value).unwrap();\n}\n'
+            ),
+        })
         configure()
         run("generate-lockfile-for-build-dependency", ["generate", "--rust", "-y"])
         configure("locked = true")
         built("build-script-needs-workspace-crate", "artifacts", 42)
         check("build-script-needs-workspace-crate-tests", "test")
-        git("checkout", "--quiet", ".")
-        git("clean", "--quiet", "-fd", "buildhelp")
+        ws.reset("buildhelp")
         built("development-after-fourth-reset", "dev-artifacts", 42)
 
-        write("app/tests/temporary.rs", '''#[test]
-fn cargo_creates_the_target_tmpdir() {
-    let temp = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
-    std::fs::write(temp.join("fixture"), "present").unwrap();
-}
-''')
+        # Test runtime environment: CARGO_TARGET_TMPDIR, hard-linking current_exe, and Cargo runner.
+        write("app/tests/temporary.rs", '#[test]\nfn cargo_creates_the_target_tmpdir() {\n    let temp = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));\n    std::fs::write(temp.join("fixture"), "present").unwrap();\n}\n')
         check("test-target-temporary-directory", "test")
-        (project / "app/tests/temporary.rs").unlink()
+        ws.unlink("app/tests/temporary.rs")
 
-        # A test binary is a file in its directory, as under Cargo: a test
-        # can link itself beside itself (mise's tests do).
-        write("app/tests/itself.rs", '''#[test]
-fn links_itself_beside_itself() {
-    let exe = std::env::current_exe().unwrap();
-    let link = exe.with_extension("linked");
-    std::fs::hard_link(&exe, &link).unwrap();
-    std::fs::remove_file(link).unwrap();
-}
-''')
+        write("app/tests/itself.rs", '#[test]\nfn links_itself_beside_itself() {\n    let exe = std::env::current_exe().unwrap();\n    let link = exe.with_extension("linked");\n    std::fs::hard_link(&exe, &link).unwrap();\n    std::fs::remove_file(link).unwrap();\n}\n')
         check("test-links-itself", "test")
-        (project / "app/tests/itself.rs").unlink()
+        ws.unlink("app/tests/itself.rs")
 
-        write(".cargo/config.toml", '[target."cfg(all())"]\nrunner = ["env", "CUSTOM_RUNNER=works"]\n')
-        write("app/src/main.rs", APP + '''
-#[test]
-fn uses_cargo_runner() {
-    assert_eq!(std::env::var("CUSTOM_RUNNER").as_deref(), Ok("works"));
-}
-''')
+        ws.write_files({
+            ".cargo/config.toml": '[target."cfg(all())"]\nrunner = ["env", "CUSTOM_RUNNER=works"]\n',
+            "app/src/main.rs": APP + '\n#[test]\nfn uses_cargo_runner() {\n    assert_eq!(std::env::var("CUSTOM_RUNNER").as_deref(), Ok("works"));\n}\n',
+        })
         check("custom-cargo-runner", "test")
-        (project / ".cargo/config.toml").unlink()
-        git("checkout", "--quiet", ".")
+        ws.unlink(".cargo/config.toml")
+        ws.reset()
 
-        # Cargo < 1.91 has no per-unit output directories; the module runs one
-        # Cargo command per action instead.
+        # Cargo < 1.91 fallback and explicit perCrate = false mode.
         write("rust-toolchain.toml", '[toolchain]\nchannel = "1.90.0"\n')
         check("old-cargo-tests", "test")
         built("old-cargo-artifacts", "artifacts", 42)
-        (project / "rust-toolchain.toml").unlink()
+        ws.unlink("rust-toolchain.toml")
 
-        # The same single-command mode, chosen by setting.
         configure("locked = true", "perCrate = false")
         check("whole-workspace-tests", "test")
         fallback = built("whole-workspace-artifacts", "artifacts", 42)
@@ -594,8 +481,7 @@ fn uses_cargo_runner() {
         check("whole-workspace-failing-test", "test", False)
         write("app/src/main.rs", APP)
 
-        # Warnings pass by default and fail with denyWarnings, with the
-        # warning in the output. Changing the setting recompiles nothing.
+        # Warnings pass by default and fail under denyWarnings (including cached crates & Clippy).
         configure("locked = true")
         write("lib/src/lib.rs", LIBRARY + "\nfn unused_helper() {}\n")
         check("warning-passes", "check")
@@ -603,17 +489,13 @@ fn uses_cargo_runner() {
         check("warning-denied", "check", False)
         shown("warning-denied", "unused_helper")
         check("warning-denied-build", "build", False)
-        # A warning in a crate that is not compiled again is still reported:
-        # once committed, the library is unchanged and only the app is built.
-        git("add", "-A", ":!dagger.toml")
-        git("commit", "--quiet", "-m", "a warning")
+        ws.commit("a warning")
         write("app/src/main.rs", APP + "\n// a note\n")
         check("warning-denied-from-cache", "check", False)
         shown("warning-denied-from-cache", "unused_helper")
         configure("locked = true", "perCrate = false", "denyWarnings = true")
         check("warning-denied-whole-workspace", "check", False)
         shown("warning-denied-whole-workspace", "unused_helper")
-        # What only Clippy warns about fails Clippy alone.
         configure("locked = true", "denyWarnings = true")
         write("lib/src/lib.rs", LIBRARY + "\npub fn same(x: u32) -> u32 {\n    return x;\n}\n")
         check("clippy-warning-passes-check", "check")
@@ -621,23 +503,21 @@ fn uses_cargo_runner() {
         shown("clippy-warning-denied", "needless_return")
         write("lib/src/lib.rs", LIBRARY)
         check("warnings-repaired", "clippy")
-        # Clippy reads its configuration from the nearest directory above a
-        # package: the workspace's clippy.toml governs every member.
+
         write("lib/src/lib.rs", LIBRARY + "\npub fn named(zork: u32) -> u32 {\n    zork + 1\n}\n")
         check("clippy-unconfigured", "clippy")
         write("clippy.toml", 'disallowed-names = ["zork"]\n')
         check("clippy-configuration-denied", "clippy", False)
         shown("clippy-configuration-denied", "zork")
-        (project / "clippy.toml").unlink()
+        ws.unlink("clippy.toml")
         write("lib/src/lib.rs", LIBRARY)
         check("clippy-configuration-removed", "clippy")
-        # A package that inherits from the workspace's manifest reads it. A
-        # derive macro looks a dependency's name up there: proc-macro-crate
-        # asks Cargo for the workspace's manifest, as this macro does.
-        write("Cargo.toml", (project / "Cargo.toml").read_text()
-              + '[workspace.package]\nedition = "2021"\n[workspace.metadata.smoke]\nread = true\n')
-        write("app/Cargo.toml", (project / "app/Cargo.toml").read_text().replace('edition = "2021"', "edition.workspace = true"))
-        write("macro/src/lib.rs", '''use proc_macro::TokenStream;
+
+        # Workspace manifest inheritance and proc-macro `cargo locate-project --workspace`.
+        ws.write_files({
+            "Cargo.toml": ws.read("Cargo.toml") + '[workspace.package]\nedition = "2021"\n[workspace.metadata.smoke]\nread = true\n',
+            "app/Cargo.toml": ws.read("app/Cargo.toml").replace('edition = "2021"', "edition.workspace = true"),
+            "macro/src/lib.rs": '''use proc_macro::TokenStream;
 use std::process::Command;
 
 #[proc_macro]
@@ -653,21 +533,16 @@ pub fn two(_: TokenStream) -> TokenStream {
     assert!(text.contains("[workspace.metadata.smoke]"), "not the workspace's manifest: {root}");
     "2".parse().unwrap()
 }
-''')
+''',
+        })
         check("workspace-manifest-read", "build")
-        # Nextest-style per-test-case runner: process isolation, custom
-        # `harness = false` fallback without probing `--list`, substring filter,
-        # per-test flake retries, and per-test process-group timeout.
+
+        # Per-test-case runner: env isolation, custom harness=false, filter, retries, timeout.
         configure("locked = true")
-        write("lib/Cargo.toml", (project / "lib/Cargo.toml").read_text()
-              + '\n[[test]]\nname = "custom_harness"\nharness = false\n')
-        write("lib/tests/custom_harness.rs", '''fn main() {
-    for arg in std::env::args().skip(1) {
-        assert_ne!(arg, "--list", "harness = false binary must not be probed with --list");
-    }
-}
-''')
-        write("lib/src/lib.rs", LIBRARY + '''
+        ws.write_files({
+            "lib/Cargo.toml": ws.read("lib/Cargo.toml") + '\n[[test]]\nname = "custom_harness"\nharness = false\n',
+            "lib/tests/custom_harness.rs": 'fn main() {\n    for arg in std::env::args().skip(1) {\n        assert_ne!(arg, "--list", "harness = false binary must not be probed with --list");\n    }\n}\n',
+            "lib/src/lib.rs": LIBRARY + '''
 #[cfg(test)]
 mod runner_tests {
     #[test]
@@ -675,13 +550,11 @@ mod runner_tests {
         std::env::set_var("DAGGER_NEXTEST_POISON", "1");
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-
     #[test]
     fn observes_clean_env() {
         std::thread::sleep(std::time::Duration::from_millis(15));
         assert!(std::env::var("DAGGER_NEXTEST_POISON").is_err(), "env leaked across tests");
     }
-
     #[test]
     fn flaky_once() {
         let p = "/tmp/dagger-smoke-flaky";
@@ -689,7 +562,6 @@ mod runner_tests {
         std::fs::write(p, n.to_string()).unwrap();
         assert!(n >= 2, "flaky first attempt");
     }
-
     #[test]
     fn hangs_for_timeout() {
         loop {
@@ -697,58 +569,45 @@ mod runner_tests {
         }
     }
 }
-''')
-        # Filtered run executes only env-isolation tests + custom harness.
+''',
+        })
         configure("locked = true", 'testFilter = "env"')
         run("runner-isolation-and-custom-harness", ["check", "--rust", "--rust-crate=smoke-lib"])
-        # Flaky test fails without retries and passes with testRetries = 1.
         configure("locked = true", 'testFilter = "flaky_once"')
         run("runner-flaky-fails-without-retries", ["check", "--rust", "--rust-crate=smoke-lib"], False)
         shown("runner-flaky-fails-without-retries", "flaky first attempt")
         configure("locked = true", 'testFilter = "flaky_once"', "testRetries = 1")
         run("runner-flaky-passes-with-retry", ["check", "--rust", "--rust-crate=smoke-lib"])
-        # Timeout kills the hung test's process group cleanly.
         configure("locked = true", 'testFilter = "hangs_for_timeout"', "testTimeoutSeconds = 1")
         run("runner-timeout-kills-hung-test", ["check", "--rust", "--rust-crate=smoke-lib"], False)
         shown("runner-timeout-kills-hung-test", "timed out after 1s")
 
-        # Fast ELF linker (`mold`) and explicit `extraInputs`.
+        # Fast ELF linker (mold) and explicit extraInputs.
         configure("locked = true", 'linker = "bogus"')
         check("linker-invalid-rejected", "build", False)
         shown("linker-invalid-rejected", "unsupported linker")
         configure("locked = true", 'linker = "mold"')
         mold_out = built("linker-mold-artifacts", "artifacts", 42)
-        mold_bin = (mold_out / "debug/smoke-app").read_bytes()
-        assert b"mold " in mold_bin, "expected mold linker signature in exported binary"
+        assert b"mold " in (mold_out / "debug/smoke-app").read_bytes(), "expected mold linker signature in exported binary"
         print("PASS linker-mold-verified-elf", flush=True)
 
-        # `extraInputs` mounts ONLY the declared root subpath(s) upfront on pass 1
-        # without mounting unrelated root files or triggering the full-workspace fallback.
-        write("shared-fixture.txt", "extra-input-ok\n")
-        write("assets/greeting.txt", "hello-assets\n")
-        write("UNRELATED_ROOT.txt", "do-not-mount\n")
-        write("app/tests/reads_extra.rs", '''#[test]
+        ws.write_files({
+            "shared-fixture.txt": "extra-input-ok\n",
+            "assets/greeting.txt": "hello-assets\n",
+            "UNRELATED_ROOT.txt": "do-not-mount\n",
+            "app/tests/reads_extra.rs": '''#[test]
 fn reads_declared_extra_input() {
-    let text = std::fs::read_to_string("../shared-fixture.txt").expect("shared-fixture.txt");
-    assert_eq!(text.trim(), "extra-input-ok");
-    let asset = std::fs::read_to_string("../assets/greeting.txt").expect("assets/greeting.txt");
-    assert_eq!(asset.trim(), "hello-assets");
-    assert!(
-        !std::path::Path::new("../UNRELATED_ROOT.txt").exists(),
-        "unrelated root file should stay unmounted when extraInputs slices a root subpath"
-    );
-    assert!(
-        !std::path::Path::new("../lib/src/lib.rs").exists(),
-        "undeclared sibling package should stay unmounted (must not fall back to full /src)"
-    );
+    assert_eq!(std::fs::read_to_string("../shared-fixture.txt").unwrap().trim(), "extra-input-ok");
+    assert_eq!(std::fs::read_to_string("../assets/greeting.txt").unwrap().trim(), "hello-assets");
+    assert!(!std::path::Path::new("../UNRELATED_ROOT.txt").exists(), "unrelated root file should stay unmounted");
+    assert!(!std::path::Path::new("../lib/src/lib.rs").exists(), "undeclared sibling package should stay unmounted");
 }
-''')
+''',
+        })
         configure("locked = true", 'extraInputs = ["smoke-app:../shared-fixture.txt", "smoke-app:../assets"]', 'testFilter = "reads_declared_extra_input"')
         run("extra-inputs-narrow-test", ["check", "--rust", "--rust-crate=smoke-app"])
 
-        # `extraInputs` also includes the declared path in narrow planning (`extraPlanGlobs`
-        # must emit `"!"`-prefixed includes so `planFiles` mounts it on pass 1).
-        orig_build_rs_extra = (project / "lib/build.rs").read_text()
+        orig_build_rs_extra = ws.read("lib/build.rs")
         write("lib/build.rs", '''fn main() {
     println!("cargo:rerun-if-changed=../shared-fixture.txt");
     let text = std::fs::read_to_string("../shared-fixture.txt").expect("shared-fixture.txt");
@@ -761,104 +620,69 @@ fn reads_declared_extra_input() {
         built("extra-inputs-narrow-plan-build-script", "artifacts", 42)
         write("lib/build.rs", orig_build_rs_extra)
 
-        # Nested workspace member directories are excluded from their parent
-        # package's mounted sources (e.g. `app/sub` excluded when compiling/testing `app`).
-        orig_root_toml = (project / "Cargo.toml").read_text()
-        orig_lock = (project / "Cargo.lock").read_text()
-        write("Cargo.toml", orig_root_toml.replace('members = ["lib", "macro", "app"]', 'members = ["lib", "macro", "app", "app/sub"]'))
-        write("app/sub/Cargo.toml", '[package]\nname = "smoke-sub"\nversion = "0.1.0"\nedition = "2021"\n')
-        write("app/sub/src/lib.rs", "pub fn sub_val() -> u32 { 7 }\n#[test]\nfn sub_ok() { assert_eq!(sub_val(), 7); }\n")
-        write("app/tests/nested_excluded.rs", '''#[test]
-fn excludes_nested_workspace_member() {
-    assert!(
-        !std::path::Path::new("sub/src/lib.rs").exists(),
-        "nested workspace member app/sub should be excluded from app packageSources"
-    );
-}
-''')
+        # Nested workspace member directories excluded from parent packageSources.
+        orig_root_toml, orig_lock = ws.read("Cargo.toml"), ws.read("Cargo.lock")
+        ws.write_files({
+            "Cargo.toml": orig_root_toml.replace('members = ["lib", "macro", "app"]', 'members = ["lib", "macro", "app", "app/sub"]'),
+            "app/sub/Cargo.toml": '[package]\nname = "smoke-sub"\nversion = "0.1.0"\nedition = "2021"\n',
+            "app/sub/src/lib.rs": "pub fn sub_val() -> u32 { 7 }\n#[test]\nfn sub_ok() { assert_eq!(sub_val(), 7); }\n",
+            "app/tests/nested_excluded.rs": '#[test]\nfn excludes_nested_workspace_member() {\n    assert!(!std::path::Path::new("sub/src/lib.rs").exists(), "nested member should be excluded");\n}\n',
+        })
         configure('testFilter = "excludes_nested_workspace_member"')
         run("nested-member-excluded-from-parent", ["check", "--rust", "--rust-crate=smoke-app"])
         configure()
         run("nested-member-tests-pass", ["check", "--rust", "--rust-crate=smoke-sub"])
-        write("Cargo.toml", orig_root_toml)
-        write("Cargo.lock", orig_lock)
-        (project / "app/tests/nested_excluded.rs").unlink()
-        subprocess.run(["rm", "-rf", str(project / "app/sub")], check=True)
+        ws.write_files({"Cargo.toml": orig_root_toml, "Cargo.lock": orig_lock})
+        ws.unlink("app/tests/nested_excluded.rs")
+        shutil.rmtree(project / "app/sub")
 
-        # `rust-embed` support: both static `#[folder = "..."]` detection in
-        # `declaredExtras` (narrow root subpath mount, pass 1) AND `settledUnits`
-        # recovery on `folder '...' does not exist` when not statically declared.
-        orig_macro_rs = (project / "macro/src/lib.rs").read_text()
-        write("dynamic-assets/token.txt", "dyn-ok\n")
-        write("macro/src/lib.rs", orig_macro_rs + '''
+        # rust-embed static #[folder = "..."] slicing and settledUnits recovery.
+        orig_macro_rs = ws.read("macro/src/lib.rs")
+        ws.write_files({
+            "dynamic-assets/token.txt": "dyn-ok\n",
+            "macro/src/lib.rs": orig_macro_rs + '''
 #[proc_macro_derive(EmbedFolder, attributes(folder))]
 pub fn embed_folder(input: TokenStream) -> TokenStream {
     let text = input.to_string();
     let needle = "folder = \\"";
     let start = text.find(needle).expect("folder attr") + needle.len();
     let end = text[start..].find('"').expect("closing quote");
-    let rel = &text[start..start + end];
-    let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(rel);
-    if !dir.exists() {
-        panic!("#[derive(RustEmbed)] folder '{}' does not exist", dir.display());
-    }
+    let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(&text[start..start + end]);
+    if !dir.exists() { panic!("#[derive(RustEmbed)] folder '{}' does not exist", dir.display()); }
     let _ = std::fs::read_to_string(dir.join("greeting.txt")).expect("greeting.txt");
-    assert!(
-        !dir.parent().unwrap().join("UNRELATED_ROOT.txt").exists(),
-        "#[folder = ...] should slice only the target root subpath, not whole root"
-    );
+    assert!(!dir.parent().unwrap().join("UNRELATED_ROOT.txt").exists(), "#[folder] should slice only target root subpath");
     "".parse().unwrap()
 }
 
 #[proc_macro]
 pub fn check_dynamic_folder(_: TokenStream) -> TokenStream {
     let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../dynamic-assets");
-    if !dir.exists() {
-        panic!("#[derive(RustEmbed)] folder '{}' does not exist", dir.display());
-    }
+    if !dir.exists() { panic!("#[derive(RustEmbed)] folder '{}' does not exist", dir.display()); }
     let _ = std::fs::read_to_string(dir.join("token.txt")).expect("token.txt");
     "true".parse().unwrap()
 }
-''')
-        write("app/src/main.rs", '''#[derive(smoke_macro::EmbedFolder)]
-#[folder = "../assets"]
-struct AppAssets;
-
-fn main() {
-    let _ = AppAssets;
-    println!("embed-static-ok");
-}
-''')
+''',
+            "app/src/main.rs": '#[derive(smoke_macro::EmbedFolder)]\n#[folder = "../assets"]\nstruct AppAssets;\n\nfn main() {\n    let _ = AppAssets;\n    println!("embed-static-ok");\n}\n',
+        })
         configure("locked = true")
         built("rust-embed-static-folder", "artifacts", "embed-static-ok")
-        write("app/src/main.rs", '''fn main() {
-    assert!(smoke_macro::check_dynamic_folder!());
-    println!("embed-settled-ok");
-}
-''')
+        write("app/src/main.rs", 'fn main() {\n    assert!(smoke_macro::check_dynamic_folder!());\n    println!("embed-settled-ok");\n}\n')
         built("rust-embed-settled-recovery", "artifacts", "embed-settled-ok")
         write("macro/src/lib.rs", orig_macro_rs)
 
-        # Per-package scoped env (`packageEnv`) reaches `option_env!()`, overrides
-        # stale plan-time `spec.env` values (e.g. from `.cargo/config.toml` `[env]`),
-        # and applies to external crates without breaking detached compilation.
-        write(".cargo/config.toml", '[env]\nSMOKE_TAG = "stale-plan-time"\n')
-        write("app/src/main.rs", '''fn main() {
-    println!("{}", option_env!("SMOKE_TAG").unwrap_or("unset"));
-}
-''')
+        # Per-package scoped env overrides plan-time [env] and applies to external crates.
+        ws.write_files({
+            ".cargo/config.toml": '[env]\nSMOKE_TAG = "stale-plan-time"\n',
+            "app/src/main.rs": 'fn main() {\n    println!("{}", option_env!("SMOKE_TAG").unwrap_or("unset"));\n}\n',
+        })
         configure("locked = true")
         built("package-env-plan-time-default", "artifacts", "stale-plan-time")
         configure("locked = true", 'packageEnv = ["smoke-app:SMOKE_TAG=scoped-ok", "itoa:SMOKE_EXT_TAG=ext-ok"]')
         built("package-env-scoped-artifacts", "artifacts", "scoped-ok")
-        (project / ".cargo/config.toml").unlink()
+        ws.unlink(".cargo/config.toml")
 
-        # `binary` exports one executable and `run` executes it with args.
-        write("app/src/main.rs", '''fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    println!("{}:{}", smoke_lib::value(), args.join(","));
-}
-''')
+        # binary, run, doc, bench, and audit entrypoints.
+        write("app/src/main.rs", 'fn main() {\n    let args: Vec<String> = std::env::args().skip(1).collect();\n    println!("{}:{}", smoke_lib::value(), args.join(","));\n}\n')
         configure("locked = true")
         bin_export = args.output / "single-bin-smoke-app"
         run("binary-export", ["api", "call", "rust", "binary", "--name", "smoke-app", "export", "--path", str(bin_export)])
@@ -867,7 +691,6 @@ fn main() {
         run("run-binary-with-args", ["api", "call", "rust", "run", "--name", "smoke-app", "--args", "alpha,beta"])
         shown("run-binary-with-args", "40:alpha,beta")
 
-        # `doc` builds workspace docs and respects `denyWarnings`.
         run("doc-passes", ["api", "call", "rust", "doc"])
         write("lib/src/lib.rs", LIBRARY + "\n/// Broken [`NoSuchType`] link.\npub fn documented() {}\n")
         configure("locked = true", "denyWarnings = true")
@@ -875,17 +698,16 @@ fn main() {
         write("lib/src/lib.rs", LIBRARY)
         configure("locked = true")
 
-        # `bench` compiles and runs workspace `[[bench]]` targets.
-        write("app/Cargo.toml", (project / "app/Cargo.toml").read_text()
-              + '\n[[bench]]\nname = "smoke_bench"\nharness = false\n')
-        write("app/benches/smoke_bench.rs", 'fn main() { println!("bench-ok"); }\n')
+        ws.write_files({
+            "app/Cargo.toml": ws.read("app/Cargo.toml") + '\n[[bench]]\nname = "smoke_bench"\nharness = false\n',
+            "app/benches/smoke_bench.rs": 'fn main() { println!("bench-ok"); }\n',
+        })
         run("bench-no-run", ["api", "call", "rust", "bench", "--no-run"])
         run("bench-run", ["api", "call", "rust", "bench"])
 
-        # `audit` passes on deterministic builds and fails on timestamp non-determinism.
         run("audit-deterministic-passes", ["api", "call", "rust", "audit"])
         shown("audit-deterministic-passes", "deterministic:")
-        orig_build_rs = (project / "lib/build.rs").read_text()
+        orig_build_rs = ws.read("lib/build.rs")
         write("lib/build.rs", '''use std::time::{SystemTime, UNIX_EPOCH};
 fn main() {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();

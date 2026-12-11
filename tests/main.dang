@@ -10,7 +10,7 @@ type Tests {
   """Check the pure-Rust planner and unit-runner tests without compiling a project."""
   pub planning(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!compiler", "!compiler/planner", "!compiler/planner/*.rs", "!compiler/unit", "!compiler/unit/*.rs", "!tests", "!tests/planning.py", "!tests/trace_steps.py"]),
+      @ignorePatterns(patterns: ["**", "!compiler", "!compiler/planner", "!compiler/planner/*.rs", "!compiler/unit", "!compiler/unit/*.rs", "!tests", "!tests/harness.py", "!tests/planning.py", "!tests/trace_steps.py"]),
   ): Void @check {
     let rustImage = "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86"
     container.from(rustImage).withMountedDirectory("/module", repo)
@@ -79,7 +79,7 @@ type Tests {
   """Compare the opted-in Rust checks, target coverage and cache scope with fresh Cargo."""
   pub cacheContract(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
   ): Void @check {
     runCacheContract(repo, false)
   }
@@ -89,7 +89,7 @@ type Tests {
     toolchain: String!,
     expect: String! = "auto",
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
   ): Void {
     runCacheContract(repo, false, toolchain, expect)
   }
@@ -100,7 +100,7 @@ type Tests {
   """
   pub cacheContractMutations(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/cache_contract.py", "!tests/cargo_plan.py", "!tests/trace_steps.py"]),
   ): Void @check {
     runCacheContract(repo, true)
   }
@@ -115,7 +115,7 @@ type Tests {
   """
   pub smoke(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/smoke.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/smoke.py"]),
   ): Void @check {
     client(repo, "smoke")
       .withExec(["sh", "-c", "exec python3 /module/tests/smoke.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/smoke 2>&1"])
@@ -130,7 +130,7 @@ type Tests {
   """
   pub soundness(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/soundness.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/soundness.py"]),
   ): Void @check {
     client(repo, "soundness")
       .withExec(["sh", "-c", "exec python3 /module/tests/soundness.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/soundness --steps 25 2>&1"])
@@ -144,7 +144,7 @@ type Tests {
     steps: Int! = 5,
     seed: Int! = 1,
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/soundness.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/soundness.py"]),
   ): String! {
     client(repo, "compare-project")
       .withMountedDirectory("/project", project)
@@ -163,7 +163,7 @@ type Tests {
   """
   pub impact(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/impact.py", "!tests/trace_steps.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/impact.py", "!tests/trace_steps.py"]),
   ): Void @check {
     impactRun(repo).sync
     null
@@ -175,7 +175,7 @@ type Tests {
   """
   pub impactReport(
     repo: Directory! @defaultPath(path: "/")
-      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/impact.py", "!tests/trace_steps.py"]),
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/impact.py", "!tests/trace_steps.py"]),
   ): String! {
     impactRun(repo).stdout
   }
