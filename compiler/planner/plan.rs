@@ -1359,6 +1359,28 @@ fn script_reads(
             }
         }
     }
+    // External `[build-dependencies]` compiled into `build_script_*` may embed
+    // `env!("CARGO_MANIFEST_DIR")` (or read their own `OUT_DIR`) at script runtime,
+    // such as `*-src` crates bundling C sources without a `build.rs` of their own.
+    let compiled = run.compiled();
+    for dep in graph::closure([compiled.clone()], outputs)? {
+        if dep == compiled {
+            continue;
+        }
+        if let Some(dep_cmd) = outputs.get(&dep) {
+            if dep_cmd.external(&env_cfg.source) {
+                roots.insert(registry_root(
+                    &dep_cmd.package_dir()?,
+                    &env_cfg.cargo_home,
+                )?);
+            }
+            if let Some(fed) = dep_cmd.spec.env.get("OUT_DIR") {
+                if !fed.is_empty() && fed != run_out && pinned.prebuilt.contains_key(fed) {
+                    reads.insert(fed.clone());
+                }
+            }
+        }
+    }
     for (k, v) in &run.command.spec.env {
         if k.starts_with("DEP_") {
             let p = Path::new(v);

@@ -1087,3 +1087,497 @@ source = "git+https://github.com/example-org/bad.git#not-a-sha"
         Some(checkout.to_string_lossy().as_ref())
     );
 }
+
+#[test]
+fn test_script_reads_includes_external_build_dependency_sources() {
+    let tmp = TempDir::new("build-dep-sources");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let answers = tmp.path().join("answers");
+    let cargo_home = tmp.path().join("cargo");
+    let reg = cargo_home.join("registry/src/index.crates.io-abc");
+    let foo_sys_pkg = reg.join("foo-sys-1.0.0");
+    let c_src_pkg = reg.join("c-src-1.0.0");
+    let c_headers_pkg = reg.join("c-headers-0.2.0");
+    let gen_dep_pkg = reg.join("gen-dep-1.0.0");
+    let git_pkg = cargo_home.join("git/checkouts/extra-src-abc/0123456");
+
+    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&boot).unwrap();
+    fs::create_dir_all(&answers).unwrap();
+    write_file(&boot.join("launcher-readers"), "");
+    write_file(&foo_sys_pkg.join("build.rs"), "fn main() {}\n");
+    write_file(&c_src_pkg.join("src/lib.rs"), "");
+    write_file(&c_src_pkg.join("native/c_src.c"), "int x = 1;\n");
+    write_file(&c_headers_pkg.join("src/lib.rs"), "");
+    write_file(&c_headers_pkg.join("include/h.h"), "#define H 1\n");
+    write_file(&gen_dep_pkg.join("src/lib.rs"), "");
+    write_file(&git_pkg.join("src/lib.rs"), "");
+    write_file(&git_pkg.join("extra.c"), "int y = 2;\n");
+
+    let lock = r#"
+version = 4
+
+[[package]]
+name = "foo-sys"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[[package]]
+name = "c-src"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[[package]]
+name = "c-headers"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3333333333333333333333333333333333333333333333333333333333333333"
+
+[[package]]
+name = "gen-dep"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4444444444444444444444444444444444444444444444444444444444444444"
+"#;
+    write_file(&source.join("Cargo.lock"), lock);
+
+    let c_headers_out = target.join("debug/build/c-headers-1/out");
+    let c_src_out = target.join("debug/build/c-src-1/out");
+    let gen_dep_script_out = target.join("debug/build/gen-dep-script/out");
+    let gen_dep_run_out = target.join("debug/build/gen-dep-run/out");
+    let gen_dep_out = target.join("debug/build/gen-dep-1/out");
+    let git_out = target.join("debug/build/extra-src-1/out");
+    let foo_script_out = target.join("debug/build/foo-sys-script/out");
+    let foo_run_out = target.join("debug/build/foo-sys-run/out");
+
+    for (dir, file) in [
+        (&c_headers_out, "libc_headers.rlib"),
+        (&c_src_out, "libc_src.rlib"),
+        (&gen_dep_script_out, "build_script_build"),
+        (&gen_dep_out, "libgen_dep.rlib"),
+        (&git_out, "libextra_src.rlib"),
+        (&foo_script_out, "build_script_build"),
+    ] {
+        write_file(&dir.join(file), "");
+    }
+    fs::create_dir_all(&gen_dep_run_out).unwrap();
+    fs::create_dir_all(&foo_run_out).unwrap();
+
+    let write_cmd = |name: &str, spec: ActionSpec| {
+        write_file(
+            &records.join(name),
+            &format!("{}\n", spec.to_canonical_json()),
+        );
+    };
+
+    write_cmd(
+        "c-headers.json",
+        make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "c_headers",
+                "--emit=dep-info,metadata,link",
+                "--crate-type",
+                "lib",
+                "--out-dir",
+                &c_headers_out.to_string_lossy(),
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &c_headers_pkg.to_string_lossy()),
+                ("CARGO_PKG_NAME", "c-headers"),
+            ],
+        ),
+    );
+    write_cmd(
+        "c-src.json",
+        make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "c_src",
+                "--emit=dep-info,metadata,link",
+                "--crate-type",
+                "lib",
+                "--out-dir",
+                &c_src_out.to_string_lossy(),
+                "--extern",
+                &format!("c_headers={}/libc_headers.rlib", c_headers_out.display()),
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &c_src_pkg.to_string_lossy()),
+                ("CARGO_PKG_NAME", "c-src"),
+            ],
+        ),
+    );
+    write_cmd(
+        "gen-dep-script.json",
+        make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "build_script_build",
+                "--emit=dep-info,link",
+                "--crate-type",
+                "bin",
+                "--out-dir",
+                &gen_dep_script_out.to_string_lossy(),
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &gen_dep_pkg.to_string_lossy()),
+                ("CARGO_PKG_NAME", "gen-dep"),
+            ],
+        ),
+    );
+    let gen_run_spec = make_action_spec(
+        "script",
+        &gen_dep_pkg.to_string_lossy(),
+        &gen_dep_script_out
+            .join("build_script_build")
+            .to_string_lossy(),
+        &[],
+        &[
+            ("CARGO_MANIFEST_DIR", &gen_dep_pkg.to_string_lossy()),
+            ("CARGO_PKG_NAME", "gen-dep"),
+            ("OUT_DIR", &gen_dep_run_out.to_string_lossy()),
+        ],
+    );
+    write_file(
+        &records.join("scripts/gen-dep-run.json"),
+        &format!("{}\n", gen_run_spec.to_canonical_json()),
+    );
+    write_file(&records.join("scripts/gen-dep-run.json.key"), "genkey123\n");
+    // Mark gen-dep's build script as already answered so its OUT_DIR is in prebuilt.
+    write_file(&answers.join("genkey123"), "");
+
+    write_cmd(
+        "gen-dep.json",
+        make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "gen_dep",
+                "--emit=dep-info,metadata,link",
+                "--crate-type",
+                "lib",
+                "--out-dir",
+                &gen_dep_out.to_string_lossy(),
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &gen_dep_pkg.to_string_lossy()),
+                ("CARGO_PKG_NAME", "gen-dep"),
+                ("OUT_DIR", &gen_dep_run_out.to_string_lossy()),
+            ],
+        ),
+    );
+    write_cmd(
+        "extra-src.json",
+        make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "extra_src",
+                "--emit=dep-info,metadata,link",
+                "--crate-type",
+                "lib",
+                "--out-dir",
+                &git_out.to_string_lossy(),
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &git_pkg.to_string_lossy()),
+                ("CARGO_PKG_NAME", "extra-src"),
+            ],
+        ),
+    );
+    write_cmd(
+        "foo-sys-script.json",
+        make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "build_script_build",
+                "--emit=dep-info,link",
+                "--crate-type",
+                "bin",
+                "--out-dir",
+                &foo_script_out.to_string_lossy(),
+                "--extern",
+                &format!("c_src={}/libc_src.rlib", c_src_out.display()),
+                "--extern",
+                &format!("gen_dep={}/libgen_dep.rlib", gen_dep_out.display()),
+                "--extern",
+                &format!("extra_src={}/libextra_src.rlib", git_out.display()),
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &foo_sys_pkg.to_string_lossy()),
+                ("CARGO_PKG_NAME", "foo-sys"),
+            ],
+        ),
+    );
+    let foo_run_spec = make_action_spec(
+        "script",
+        &foo_sys_pkg.to_string_lossy(),
+        &foo_script_out.join("build_script_build").to_string_lossy(),
+        &[],
+        &[
+            ("CARGO_MANIFEST_DIR", &foo_sys_pkg.to_string_lossy()),
+            ("CARGO_PKG_NAME", "foo-sys"),
+            ("OUT_DIR", &foo_run_out.to_string_lossy()),
+        ],
+    );
+    write_file(
+        &records.join("scripts/foo-sys-run.json"),
+        &format!("{}\n", foo_run_spec.to_canonical_json()),
+    );
+    write_file(&records.join("scripts/foo-sys-run.json.key"), "fookey456\n");
+    write_file(&records.join("cargo.jsonl"), "");
+
+    let env_cfg = PlanEnv {
+        target,
+        source,
+        cargo_home,
+        boot,
+        answers,
+        git_archives: tmp.path().join("git-archives"),
+    };
+
+    plan::run_wave(&records, true, &env_cfg).unwrap();
+    let wave_val = json::parse(&fs::read_to_string(records.join("wave.json")).unwrap()).unwrap();
+    assert_eq!(wave_val.get("supported").and_then(Value::as_bool), Some(true));
+
+    let scripts = wave_val.get("scripts").and_then(Value::as_array).unwrap();
+    assert_eq!(scripts.len(), 1);
+    let script = &scripts[0];
+    assert_eq!(script.get("external").and_then(Value::as_bool), Some(true));
+
+    let sources: BTreeSet<&str> = script
+        .get("sources")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let expected_sources: BTreeSet<String> = [
+        foo_sys_pkg.to_string_lossy().into_owned(),
+        c_src_pkg.to_string_lossy().into_owned(),
+        c_headers_pkg.to_string_lossy().into_owned(),
+        gen_dep_pkg.to_string_lossy().into_owned(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        sources.into_iter().map(str::to_string).collect::<BTreeSet<_>>(),
+        expected_sources
+    );
+
+    let script_prebuilt: Vec<&str> = script
+        .get("prebuilt")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(script_prebuilt, vec![gen_dep_run_out.to_string_lossy().as_ref()]);
+
+    let wave_prebuilt = wave_val.get("prebuilt").and_then(Value::as_array).unwrap();
+    assert!(wave_prebuilt.iter().any(|p| {
+        p.get("path").and_then(Value::as_str) == Some(gen_dep_run_out.to_string_lossy().as_ref())
+            && p.get("archive").and_then(Value::as_str) == Some("genkey123.tar")
+    }));
+
+    let view_path = script.get("view").and_then(Value::as_str).unwrap();
+    assert!(!view_path.is_empty(), "unpinned git build-dep must be archived into script.view");
+    let tar_bytes = fs::read(view_path).unwrap();
+    assert!(record::contains(
+        &tar_bytes,
+        git_pkg.join("extra.c").to_string_lossy().trim_start_matches('/').as_bytes()
+    ));
+
+    let crates = wave_val.get("crates").and_then(Value::as_array).unwrap();
+    let crate_names: BTreeSet<&str> = crates
+        .iter()
+        .filter_map(|c| c.get("name").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        crate_names,
+        BTreeSet::from(["c-headers", "c-src", "foo-sys", "gen-dep"])
+    );
+}
+
+#[test]
+fn test_workspace_script_mounts_only_external_build_dependency_sources() {
+    let tmp = TempDir::new("ws-build-dep-sources");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let answers = tmp.path().join("answers");
+    let cargo_home = tmp.path().join("cargo");
+    let c_src_pkg = cargo_home.join("registry/src/index.crates.io-abc/c-src-1.0.0");
+    let ws_helper_pkg = source.join("ws-helper");
+    let app_pkg = source.join("app");
+
+    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&boot).unwrap();
+    fs::create_dir_all(&answers).unwrap();
+    write_file(&boot.join("launcher-readers"), "");
+    write_file(&c_src_pkg.join("src/lib.rs"), "");
+    write_file(&ws_helper_pkg.join("src/lib.rs"), "");
+    write_file(&app_pkg.join("build.rs"), "fn main() {}\n");
+
+    let lock = r#"
+version = 4
+
+[[package]]
+name = "c-src"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2222222222222222222222222222222222222222222222222222222222222222"
+"#;
+    write_file(&source.join("Cargo.lock"), lock);
+
+    let c_src_out = target.join("debug/build/c-src-1/out");
+    let ws_helper_out = target.join("debug/build/ws-helper-1/out");
+    let app_script_out = target.join("debug/build/app-script/out");
+    let app_run_out = target.join("debug/build/app-run/out");
+    write_file(&c_src_out.join("libc_src.rlib"), "");
+    write_file(&ws_helper_out.join("libws_helper.rlib"), "");
+    write_file(&app_script_out.join("build_script_build"), "");
+    fs::create_dir_all(&app_run_out).unwrap();
+
+    for (name, spec) in [
+        (
+            "c-src.json",
+            make_action_spec(
+                "rustc",
+                &source.to_string_lossy(),
+                "rustc",
+                &[
+                    "--crate-name",
+                    "c_src",
+                    "--emit=dep-info,metadata,link",
+                    "--crate-type",
+                    "lib",
+                    "--out-dir",
+                    &c_src_out.to_string_lossy(),
+                ],
+                &[
+                    ("CARGO_MANIFEST_DIR", &c_src_pkg.to_string_lossy()),
+                    ("CARGO_PKG_NAME", "c-src"),
+                ],
+            ),
+        ),
+        (
+            "ws-helper.json",
+            make_action_spec(
+                "rustc",
+                &source.to_string_lossy(),
+                "rustc",
+                &[
+                    "--crate-name",
+                    "ws_helper",
+                    "--emit=dep-info,metadata,link",
+                    "--crate-type",
+                    "lib",
+                    "--out-dir",
+                    &ws_helper_out.to_string_lossy(),
+                    "ws-helper/src/lib.rs",
+                ],
+                &[
+                    ("CARGO_MANIFEST_DIR", &ws_helper_pkg.to_string_lossy()),
+                    ("CARGO_PKG_NAME", "ws-helper"),
+                ],
+            ),
+        ),
+        (
+            "app-script.json",
+            make_action_spec(
+                "rustc",
+                &source.to_string_lossy(),
+                "rustc",
+                &[
+                    "--crate-name",
+                    "build_script_build",
+                    "--emit=dep-info,link",
+                    "--crate-type",
+                    "bin",
+                    "--out-dir",
+                    &app_script_out.to_string_lossy(),
+                    "--extern",
+                    &format!("c_src={}/libc_src.rlib", c_src_out.display()),
+                    "--extern",
+                    &format!("ws_helper={}/libws_helper.rlib", ws_helper_out.display()),
+                    "app/build.rs",
+                ],
+                &[
+                    ("CARGO_MANIFEST_DIR", &app_pkg.to_string_lossy()),
+                    ("CARGO_PKG_NAME", "app"),
+                ],
+            ),
+        ),
+    ] {
+        write_file(&records.join(name), &format!("{}\n", spec.to_canonical_json()));
+    }
+    let app_run_spec = make_action_spec(
+        "script",
+        &app_pkg.to_string_lossy(),
+        &app_script_out.join("build_script_build").to_string_lossy(),
+        &[],
+        &[
+            ("CARGO_MANIFEST_DIR", &app_pkg.to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+            ("OUT_DIR", &app_run_out.to_string_lossy()),
+        ],
+    );
+    write_file(
+        &records.join("scripts/app-run.json"),
+        &format!("{}\n", app_run_spec.to_canonical_json()),
+    );
+    write_file(&records.join("scripts/app-run.json.key"), "appkey789\n");
+    write_file(&records.join("cargo.jsonl"), "");
+
+    let env_cfg = PlanEnv {
+        target,
+        source,
+        cargo_home,
+        boot,
+        answers,
+        git_archives: tmp.path().join("git-archives"),
+    };
+
+    plan::run_wave(&records, false, &env_cfg).unwrap();
+    let wave_val = json::parse(&fs::read_to_string(records.join("wave.json")).unwrap()).unwrap();
+    let scripts = wave_val.get("scripts").and_then(Value::as_array).unwrap();
+    assert_eq!(scripts.len(), 1);
+    let script = &scripts[0];
+    assert_eq!(script.get("external").and_then(Value::as_bool), Some(false));
+    let sources: Vec<&str> = script
+        .get("sources")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(sources, vec![c_src_pkg.to_string_lossy().as_ref()]);
+    assert_eq!(script.get("view").and_then(Value::as_str), Some(""));
+    let crates = wave_val.get("crates").and_then(Value::as_array).unwrap();
+    assert_eq!(crates.len(), 1);
+    assert_eq!(crates[0].get("name").and_then(Value::as_str), Some("c-src"));
+}
