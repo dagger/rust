@@ -25,7 +25,8 @@ type Replay struct { // replay (../../:0:0)
 	// field again.
 	refetchID bool
 
-	id *ID
+	id                     *ID
+	supportsReleaseBuckets *bool
 }
 
 func (r *Replay) WithGraphQLQuery(q *querybuilder.Selection) *Replay {
@@ -42,6 +43,8 @@ type ReplayCompileDependenciesOpts struct {
 	ScopedPackages []string
 
 	ScopedContainers []*Container
+
+	NativeReleaseDeps bool
 }
 
 func (r *Replay) CompileDependencies(toolchain *Container, archives *Directory, plan *File, opts ...ReplayCompileDependenciesOpts) *ReplayCompiledDependencies {
@@ -57,6 +60,10 @@ func (r *Replay) CompileDependencies(toolchain *Container, archives *Directory, 
 		// `scopedContainers` optional argument
 		if !querybuilder.IsZeroValue(opts[i].ScopedContainers) {
 			q = q.Arg("scopedContainers", opts[i].ScopedContainers)
+		}
+		// `nativeReleaseDeps` optional argument
+		if !querybuilder.IsZeroValue(opts[i].NativeReleaseDeps) {
+			q = q.Arg("nativeReleaseDeps", opts[i].NativeReleaseDeps)
 		}
 	}
 	q = q.Arg("toolchain", toolchain)
@@ -74,6 +81,8 @@ type ReplayCompileWorkspaceOpts struct {
 	Dependencies *ReplayCompiledDependencies
 
 	Runners []*Container
+
+	Toolchain *Container
 }
 
 func (r *Replay) CompileWorkspace(planner *Container, bases []*Container, sources *ReplayUnpackedSources, request string, opts ...ReplayCompileWorkspaceOpts) *ReplayWorkspaceBuild {
@@ -88,6 +97,10 @@ func (r *Replay) CompileWorkspace(planner *Container, bases []*Container, source
 		// `runners` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Runners) {
 			q = q.Arg("runners", opts[i].Runners)
+		}
+		// `toolchain` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Toolchain) {
+			q = q.Arg("toolchain", opts[i].Toolchain)
 		}
 	}
 	q = q.Arg("planner", planner)
@@ -265,6 +278,25 @@ func (r *Replay) RunTests(containers []*Container, ids []string, opts ...ReplayR
 	q = q.Arg("ids", ids)
 
 	return new(Directory).WithGraphQLQuery(q)
+}
+
+// SupportsReleaseBuckets reports whether the given toolchain and compiled plan
+// can safely use per-module release buckets for workspace crates and native
+// object archives for external release dependencies.
+func (r *Replay) SupportsReleaseBuckets(ctx context.Context, toolchain *Container, planner *Container) (bool, error) {
+	assertNotNil("toolchain", toolchain)
+	assertNotNil("planner", planner)
+	if r.supportsReleaseBuckets != nil {
+		return *r.supportsReleaseBuckets, nil
+	}
+	q := r.query.Select("supportsReleaseBuckets")
+	q = q.Arg("toolchain", toolchain)
+	q = q.Arg("planner", planner)
+
+	var response bool
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
 }
 
 // ReplayUnpackSourcesOpts contains options for Replay.UnpackSources

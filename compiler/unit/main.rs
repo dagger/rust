@@ -1,4 +1,5 @@
 mod json;
+mod release_buckets;
 mod runner;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,15 +24,32 @@ extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CompileMode {
+    Normal,
+    MetaOnly,
+    BucketLib,
+    BucketBin,
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
-    let result = match args.get(1).map(String::as_str) {
-        Some("compile") => cmd_compile(false, &args[2..]),
-        Some("meta" | "--meta") => cmd_compile(true, &args[2..]),
-        Some("run") => cmd_run(&args[2..]),
-        Some("script-run") => cmd_script_run(&args[2..]),
-        Some("links") => cmd_links(),
-        _ => cmd_compile(false, &args[1..]),
+    let result = if let Some(shim_res) = release_buckets::maybe_run_capture_shim(&args) {
+        shim_res
+    } else {
+        match args.get(1).map(String::as_str) {
+            Some("compile") => cmd_compile(CompileMode::Normal, &args[2..]),
+            Some("compile-bucket-lib") => cmd_compile(CompileMode::BucketLib, &args[2..]),
+            Some("compile-bucket-bin") => cmd_compile(CompileMode::BucketBin, &args[2..]),
+            Some("meta" | "--meta") => cmd_compile(CompileMode::MetaOnly, &args[2..]),
+            Some("run") => cmd_run(&args[2..]),
+            Some("script-run") => cmd_script_run(&args[2..]),
+            Some("links") => cmd_links(),
+            Some("bucket-compile") => release_buckets::cmd_bucket_compile(&args[2..]),
+            Some("bucket-pack") => release_buckets::cmd_bucket_pack(&args[2..]),
+            Some("bucket-link") => release_buckets::cmd_bucket_link(&args[2..]),
+            _ => cmd_compile(CompileMode::Normal, &args[1..]),
+        }
     };
     match result {
         Ok(code) => exit(code),
@@ -42,12 +60,12 @@ fn main() {
     }
 }
 
-fn mkdir_all(path: impl AsRef<Path>) -> Result<(), String> {
+pub(crate) fn mkdir_all(path: impl AsRef<Path>) -> Result<(), String> {
     let p = path.as_ref();
     fs::create_dir_all(p).map_err(|e| format!("mkdir {}: {e}", p.display()))
 }
 
-fn write_file(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), String> {
     let p = path.as_ref();
     fs::write(p, bytes).map_err(|e| format!("write {}: {e}", p.display()))
 }
@@ -72,11 +90,12 @@ fn load_action_spec(script: &str, apply_pkg_env: bool) -> Result<json::ActionSpe
     Ok(spec)
 }
 
-fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
+fn cmd_compile(mode: CompileMode, args: &[String]) -> Result<i32, String> {
     if args.len() < 6 {
-        eprintln!("usage: unit compile|meta <script> <out> <tolerate> <listed> <own> <state> [deps...]");
+        eprintln!("usage: unit compile|compile-bucket-lib|compile-bucket-bin|meta <script> <out> <tolerate> <listed> <own> <state> [deps...]");
         return Ok(2);
     }
+    let meta_only = mode == CompileMode::MetaOnly;
     let script = &args[0];
     let out = &args[1];
     let tolerate = args[2] == "1";
@@ -101,6 +120,13 @@ fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
     install_reads_symlinks(script)?;
 
     let spec = load_action_spec(script, true)?;
+    let stateless_incr = spec.argv.iter().any(|a| {
+        a == release_buckets::STATELESS_INCR_ARG || a == release_buckets::STATELESS_INCR_FLAG
+    });
+    if stateless_incr {
+        let _ = fs::remove_dir_all(release_buckets::STATELESS_INCR_DIR);
+        mkdir_all(release_buckets::STATELESS_INCR_DIR)?;
+    }
     let mut cmd = Command::new(&spec.argv[0]);
     cmd.args(&spec.argv[1..])
         .current_dir(&spec.cwd)
@@ -108,6 +134,12 @@ fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
         .env_remove(PACKAGE_ENV_KEYS_VAR)
         .env_remove(TOOL_ENV_KEYS_VAR)
         .env_remove(TOOL_PATHS_VAR);
+    if mode == CompileMode::BucketBin {
+        release_buckets::setup_capture_shims()?;
+        cmd.env(release_buckets::CAPTURE_DIR_VAR, format!("{out}/bucket-capture"))
+            .env(release_buckets::CAPTURE_LD_DIR_VAR, release_buckets::CAPTURE_LD_DIR)
+            .env(release_buckets::UNIT_OUT_VAR, out);
+    }
     if !meta_only && state != "-" {
         cmd.arg("-C").arg(format!("incremental={state}"));
     }
@@ -123,8 +155,22 @@ fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
         (output.status.code().unwrap_or(1), output.stderr)
     };
 
-    if code == 0 && !meta_only && state != "-" {
-        normalize_rlibs_in(Path::new(out))?;
+    if stateless_incr {
+        let _ = fs::remove_dir_all(release_buckets::STATELESS_INCR_DIR);
+    }
+
+    let mut buckets_inlined = false;
+    if code == 0 {
+        match mode {
+            CompileMode::BucketLib => {
+                buckets_inlined = release_buckets::finalize_bucket_lib(Path::new(out), &spec.argv)?;
+            }
+            CompileMode::BucketBin => {
+                release_buckets::finalize_bucket_bin(Path::new(out), &spec.argv, &spec.cwd)?;
+            }
+            CompileMode::Normal if state != "-" => normalize_rlibs_in(Path::new(out))?,
+            _ => {}
+        }
     }
 
     let stderr_str = String::from_utf8_lossy(&stderr_bytes);
@@ -150,7 +196,12 @@ fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
         let _ = io::stderr().write_all(rendered_log.as_bytes());
     }
     if is_workspace {
-        write_file(&status_path, format!("warnings={warnings}\n").as_bytes())?;
+        let body = if buckets_inlined {
+            format!("warnings={warnings}\nbuckets=inline\n")
+        } else {
+            format!("warnings={warnings}\n")
+        };
+        write_file(&status_path, body.as_bytes())?;
     } else {
         write_file(&status_path, b"")?;
     }
@@ -158,7 +209,11 @@ fn cmd_compile(meta_only: bool, args: &[String]) -> Result<i32, String> {
 }
 
 fn install_reads_symlinks(script: &str) -> Result<(), String> {
-    let Ok(reads) = fs::read_to_string(format!("{script}.reads")) else {
+    install_reads_symlinks_path(Path::new(&format!("{script}.reads")))
+}
+
+pub(crate) fn install_reads_symlinks_path(path: &Path) -> Result<(), String> {
+    let Ok(reads) = fs::read_to_string(path) else {
         return Ok(());
     };
     for line in reads.lines() {
@@ -543,7 +598,7 @@ fn unit_id_from_script<'a>(script: &'a str, fallback: &'a str) -> &'a str {
         .unwrap_or(file_name)
 }
 
-fn unpack_view_tar() -> Result<(), String> {
+pub(crate) fn unpack_view_tar() -> Result<(), String> {
     if !Path::new("/view/inputs.tar").is_file() {
         return Ok(());
     }

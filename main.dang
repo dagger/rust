@@ -58,6 +58,13 @@ type Rust {
   """
   pub incremental: Boolean! = true
 
+  """
+  Accelerate optimized workspace release builds by caching per-module codegen
+  buckets across commits without mutable cache volumes. Turn off to compile
+  workspace release crates monolithically with rustc.
+  """
+  pub fastRelease: Boolean! = true
+
   pub cargoProfile: String
   pub target: String
   pub features: [String!]! = []
@@ -173,6 +180,7 @@ type Rust {
       extraPackages: extraPackages,
       perCrate: perCrate,
       incremental: incremental,
+      fastRelease: fastRelease,
       cargoProfile: cargoProfile,
       target: target,
       features: features,
@@ -556,7 +564,7 @@ type Rust {
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
       workspaceMembers: members, inheriting: inherit, extraInputs: extraInputs, packageEnv: packageEnv,
       packageApt: packageApt, packageTools: packageTools,
-      activeProfile: activeProfile, incremental: incremental, toolchainKey: toolchainKey)
+      activeProfile: activeProfile, incremental: incremental, fastRelease: fastRelease, toolchainKey: toolchainKey)
   }
 
   let everyPackage(packages: [String!]!, crates: [CargoPackage!]!): [String!]! {

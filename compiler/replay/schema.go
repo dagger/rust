@@ -167,6 +167,7 @@ type compileRequest struct {
 	Tests       []string     `json:"tests"`
 	Tolerate    bool         `json:"tolerate"`
 	Incremental bool         `json:"incremental"`
+	FastRelease bool         `json:"fastRelease"`
 	Toolchain   string       `json:"toolchain"`
 }
 
