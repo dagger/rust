@@ -1,0 +1,706 @@
+{
+  "schema_version": 1,
+  "benchmark": "dagger_fastc_pure_dag_5commit_adversarial",
+  "timestamp_unix": 1796984916,
+  "host": {
+    "cpus": 8,
+    "loadavg_start": "4.56 4.84 5.39 1/1284 1740425",
+    "host_rustc_vv": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: x86_64-unknown-linux-gnu\nrelease: 1.98.1\nLLVM version: 22.1.8",
+    "dagger_rust_image": "rust:1.100.1-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86",
+    "dagger_engine_image": "dagger-engine-volatile:beta31",
+    "module_dir": "/home/dagger/dagger-rust-fastc",
+    "module_branch": "experiment/dagger-fastc-pure-dag",
+    "module_commit": "d6643bfe5a6c4f88d50afb1a87edd2b06c127d8b"
+  },
+  "zero_cache_volume_audit": {
+    "zero_cache_volumes_verified": true,
+    "files_scanned": [
+      "main.dang",
+      "compiler/main.dang",
+      "compiler/replay/dagger.dispatch.gen.go",
+      "compiler/replay/dagger.gen.go",
+      "compiler/replay/fastc.go",
+      "compiler/replay/fastc_test.go",
+      "compiler/replay/main.go"
+    ],
+    "matches": []
+  },
+  "commits": [
+    {
+      "label": "C0",
+      "rev": "5302ffa",
+      "desc": "feat: add --max-bytes flag (cold base)"
+    },
+    {
+      "label": "C1",
+      "rev": "f831189",
+      "desc": "feat: add --in/--in0 flags (crates/core/flags/*)"
+    },
+    {
+      "label": "C2",
+      "rev": "9c49a25",
+      "desc": "fix: MAX_LOOK_AHEAD (crates/printer/src/util.rs)"
+    },
+    {
+      "label": "C3",
+      "rev": "b674410",
+      "desc": "feat: RIPGREP_THREADS (crates/core/flags/{defs,hiargs}.rs)"
+    },
+    {
+      "label": "C4",
+      "rev": "3e85c6c",
+      "desc": "fix: trailing backgrounds (crosses 16.0.0 bump + dep update)"
+    }
+  ],
+  "tracks": [
+    {
+      "track_id": "stock_dagger_thinlto",
+      "fast_release": false,
+      "commits": [
+        {
+          "commit_label": "C0",
+          "rev": "5302ffa",
+          "desc": "feat: add --max-bytes flag (cold base)",
+          "seconds": 59.8985,
+          "ok": true,
+          "stripped_bytes": 5000776,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C1",
+          "rev": "f831189",
+          "desc": "feat: add --in/--in0 flags (crates/core/flags/*)",
+          "seconds": 13.293,
+          "ok": true,
+          "stripped_bytes": 5024672,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C2",
+          "rev": "9c49a25",
+          "desc": "fix: MAX_LOOK_AHEAD (crates/printer/src/util.rs)",
+          "seconds": 14.2193,
+          "ok": true,
+          "stripped_bytes": 5025424,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C3",
+          "rev": "b674410",
+          "desc": "feat: RIPGREP_THREADS (crates/core/flags/{defs,hiargs}.rs)",
+          "seconds": 13.5422,
+          "ok": true,
+          "stripped_bytes": 5031720,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C4",
+          "rev": "3e85c6c",
+          "desc": "fix: trailing backgrounds (crosses 16.0.0 bump + dep update)",
+          "seconds": 19.5815,
+          "ok": true,
+          "stripped_bytes": 5033360,
+          "rg_version": "ripgrep 16.0.0"
+        }
+      ],
+      "c4_noop_s": 1.1203
+    },
+    {
+      "track_id": "pure_dag_dagger_fastc",
+      "fast_release": true,
+      "commits": [
+        {
+          "commit_label": "C0",
+          "rev": "5302ffa",
+          "desc": "feat: add --max-bytes flag (cold base)",
+          "seconds": 31.2049,
+          "ok": true,
+          "stripped_bytes": 4998528,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C1",
+          "rev": "f831189",
+          "desc": "feat: add --in/--in0 flags (crates/core/flags/*)",
+          "seconds": 7.3801,
+          "ok": true,
+          "stripped_bytes": 5025936,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C2",
+          "rev": "9c49a25",
+          "desc": "fix: MAX_LOOK_AHEAD (crates/printer/src/util.rs)",
+          "seconds": 4.4225,
+          "ok": true,
+          "stripped_bytes": 5028432,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C3",
+          "rev": "b674410",
+          "desc": "feat: RIPGREP_THREADS (crates/core/flags/{defs,hiargs}.rs)",
+          "seconds": 7.134,
+          "ok": true,
+          "stripped_bytes": 5035216,
+          "rg_version": "ripgrep 15.2.0"
+        },
+        {
+          "commit_label": "C4",
+          "rev": "3e85c6c",
+          "desc": "fix: trailing backgrounds (crosses 16.0.0 bump + dep update)",
+          "seconds": 18.9828,
+          "ok": true,
+          "stripped_bytes": 5037448,
+          "rg_version": "ripgrep 16.0.0"
+        }
+      ],
+      "c4_noop_s": 0.9306
+    },
+    {
+      "track_id": "host_cargo_thinlto_incr0",
+      "incremental": 0,
+      "commits": [
+        {
+          "commit_label": "C0",
+          "rev": "5302ffa",
+          "desc": "feat: add --max-bytes flag (cold base)",
+          "seconds": 19.8645,
+          "ok": true,
+          "stripped_bytes": 5411728,
+          "rg_version": "ripgrep 15.2.0 (rev 95379df820)"
+        },
+        {
+          "commit_label": "C1",
+          "rev": "f831189",
+          "desc": "feat: add --in/--in0 flags (crates/core/flags/*)",
+          "seconds": 11.9096,
+          "ok": true,
+          "stripped_bytes": 5455048,
+          "rg_version": "ripgrep 15.2.0 (rev ca692423d4)"
+        },
+        {
+          "commit_label": "C2",
+          "rev": "9c49a25",
+          "desc": "fix: MAX_LOOK_AHEAD (crates/printer/src/util.rs)",
+          "seconds": 12.6802,
+          "ok": true,
+          "stripped_bytes": 5455800,
+          "rg_version": "ripgrep 15.2.0 (rev cbca06f1ca)"
+        },
+        {
+          "commit_label": "C3",
+          "rev": "b674410",
+          "desc": "feat: RIPGREP_THREADS (crates/core/flags/{defs,hiargs}.rs)",
+          "seconds": 12.0964,
+          "ok": true,
+          "stripped_bytes": 5449424,
+          "rg_version": "ripgrep 15.2.0 (rev d935c81759)"
+        },
+        {
+          "commit_label": "C4",
+          "rev": "3e85c6c",
+          "desc": "fix: trailing backgrounds (crosses 16.0.0 bump + dep update)",
+          "seconds": 14.063,
+          "ok": true,
+          "stripped_bytes": 5452824,
+          "rg_version": "ripgrep 16.0.0 (rev 67119861f0)"
+        }
+      ],
+      "c4_noop_s": 0.0466
+    },
+    {
+      "track_id": "host_cargo_thinlto_incr1",
+      "incremental": 1,
+      "commits": [
+        {
+          "commit_label": "C0",
+          "rev": "5302ffa",
+          "desc": "feat: add --max-bytes flag (cold base)",
+          "seconds": 21.2136,
+          "ok": true,
+          "stripped_bytes": 5019488,
+          "rg_version": "ripgrep 15.2.0 (rev 974e0f5903)"
+        },
+        {
+          "commit_label": "C1",
+          "rev": "f831189",
+          "desc": "feat: add --in/--in0 flags (crates/core/flags/*)",
+          "seconds": 12.0986,
+          "ok": true,
+          "stripped_bytes": 5044056,
+          "rg_version": "ripgrep 15.2.0 (rev 90115150d7)"
+        },
+        {
+          "commit_label": "C2",
+          "rev": "9c49a25",
+          "desc": "fix: MAX_LOOK_AHEAD (crates/printer/src/util.rs)",
+          "seconds": 8.8515,
+          "ok": true,
+          "stripped_bytes": 5044808,
+          "rg_version": "ripgrep 15.2.0 (rev 802ce37a6e)"
+        },
+        {
+          "commit_label": "C3",
+          "rev": "b674410",
+          "desc": "feat: RIPGREP_THREADS (crates/core/flags/{defs,hiargs}.rs)",
+          "seconds": 11.3977,
+          "ok": true,
+          "stripped_bytes": 5050896,
+          "rg_version": "ripgrep 15.2.0 (rev f9b13b0ec9)"
+        },
+        {
+          "commit_label": "C4",
+          "rev": "3e85c6c",
+          "desc": "fix: trailing backgrounds (crosses 16.0.0 bump + dep update)",
+          "seconds": 15.1452,
+          "ok": true,
+          "stripped_bytes": 5053784,
+          "rg_version": "ripgrep 16.0.0 (rev e5dda7ca05)"
+        }
+      ],
+      "c4_noop_s": 0.0516
+    }
+  ],
+  "runtime_parity": [
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_1t",
+      "track_id": "stock_dagger_thinlto",
+      "median_ms": 23.678,
+      "min_ms": 23.576,
+      "max_ms": 23.99,
+      "samples_ms": [
+        23.576,
+        23.678,
+        23.655,
+        23.844,
+        23.99
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 0.0,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_1t",
+      "track_id": "pure_dag_dagger_fastc",
+      "median_ms": 23.859,
+      "min_ms": 23.851,
+      "max_ms": 24.004,
+      "samples_ms": [
+        24.004,
+        23.851,
+        23.854,
+        23.859,
+        23.925
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 0.764,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_1t",
+      "track_id": "host_cargo_thinlto_incr0",
+      "median_ms": 23.944,
+      "min_ms": 23.544,
+      "max_ms": 24.065,
+      "samples_ms": [
+        24.065,
+        23.544,
+        23.947,
+        23.846,
+        23.944
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 1.123,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_1t",
+      "track_id": "host_cargo_thinlto_incr1",
+      "median_ms": 23.87,
+      "min_ms": 23.823,
+      "max_ms": 23.927,
+      "samples_ms": [
+        23.927,
+        23.897,
+        23.839,
+        23.823,
+        23.87
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 0.811,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_mt",
+      "track_id": "stock_dagger_thinlto",
+      "median_ms": 11.067,
+      "min_ms": 9.894,
+      "max_ms": 11.203,
+      "samples_ms": [
+        9.992,
+        11.203,
+        9.894,
+        11.166,
+        11.067
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 0.0,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_mt",
+      "track_id": "pure_dag_dagger_fastc",
+      "median_ms": 11.041,
+      "min_ms": 9.971,
+      "max_ms": 11.3,
+      "samples_ms": [
+        9.991,
+        11.125,
+        11.041,
+        9.971,
+        11.3
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -0.235,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_mt",
+      "track_id": "host_cargo_thinlto_incr0",
+      "median_ms": 9.978,
+      "min_ms": 9.864,
+      "max_ms": 9.995,
+      "samples_ms": [
+        9.995,
+        9.978,
+        9.981,
+        9.864,
+        9.955
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -9.84,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_regex_mt",
+      "track_id": "host_cargo_thinlto_incr1",
+      "median_ms": 11.201,
+      "min_ms": 10.37,
+      "max_ms": 11.578,
+      "samples_ms": [
+        11.201,
+        11.504,
+        11.578,
+        10.37,
+        10.939
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 1.211,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_literal_1t",
+      "track_id": "stock_dagger_thinlto",
+      "median_ms": 24.065,
+      "min_ms": 24.051,
+      "max_ms": 24.356,
+      "samples_ms": [
+        24.051,
+        24.356,
+        24.059,
+        24.065,
+        24.162
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": 0.0,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_literal_1t",
+      "track_id": "pure_dag_dagger_fastc",
+      "median_ms": 24.16,
+      "min_ms": 24.141,
+      "max_ms": 25.042,
+      "samples_ms": [
+        24.16,
+        24.504,
+        25.042,
+        24.15,
+        24.141
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": 0.395,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_literal_1t",
+      "track_id": "host_cargo_thinlto_incr0",
+      "median_ms": 24.14,
+      "min_ms": 24.01,
+      "max_ms": 24.244,
+      "samples_ms": [
+        24.01,
+        24.1,
+        24.14,
+        24.244,
+        24.144
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": 0.312,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C3",
+      "workload": "rg_literal_1t",
+      "track_id": "host_cargo_thinlto_incr1",
+      "median_ms": 24.192,
+      "min_ms": 24.036,
+      "max_ms": 24.405,
+      "samples_ms": [
+        24.235,
+        24.405,
+        24.185,
+        24.036,
+        24.192
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": 0.528,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_1t",
+      "track_id": "stock_dagger_thinlto",
+      "median_ms": 23.991,
+      "min_ms": 23.674,
+      "max_ms": 24.284,
+      "samples_ms": [
+        24.284,
+        23.954,
+        24.017,
+        23.674,
+        23.991
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 0.0,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_1t",
+      "track_id": "pure_dag_dagger_fastc",
+      "median_ms": 23.908,
+      "min_ms": 23.881,
+      "max_ms": 23.976,
+      "samples_ms": [
+        23.976,
+        23.908,
+        23.93,
+        23.904,
+        23.881
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -0.346,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_1t",
+      "track_id": "host_cargo_thinlto_incr0",
+      "median_ms": 23.761,
+      "min_ms": 23.726,
+      "max_ms": 23.93,
+      "samples_ms": [
+        23.93,
+        23.831,
+        23.752,
+        23.761,
+        23.726
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -0.959,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_1t",
+      "track_id": "host_cargo_thinlto_incr1",
+      "median_ms": 23.731,
+      "min_ms": 23.433,
+      "max_ms": 23.908,
+      "samples_ms": [
+        23.908,
+        23.511,
+        23.433,
+        23.829,
+        23.731
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -1.084,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_mt",
+      "track_id": "stock_dagger_thinlto",
+      "median_ms": 11.245,
+      "min_ms": 10.062,
+      "max_ms": 12.382,
+      "samples_ms": [
+        12.382,
+        11.245,
+        10.062,
+        11.89,
+        10.964
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": 0.0,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_mt",
+      "track_id": "pure_dag_dagger_fastc",
+      "median_ms": 10.196,
+      "min_ms": 10.033,
+      "max_ms": 11.83,
+      "samples_ms": [
+        11.83,
+        10.158,
+        10.196,
+        11.363,
+        10.033
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -9.329,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_mt",
+      "track_id": "host_cargo_thinlto_incr0",
+      "median_ms": 10.494,
+      "min_ms": 10.106,
+      "max_ms": 17.791,
+      "samples_ms": [
+        17.791,
+        10.106,
+        11.904,
+        10.494,
+        10.236
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -6.679,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_regex_mt",
+      "track_id": "host_cargo_thinlto_incr1",
+      "median_ms": 11.042,
+      "min_ms": 10.088,
+      "max_ms": 18.605,
+      "samples_ms": [
+        12.755,
+        10.088,
+        18.605,
+        10.924,
+        11.042
+      ],
+      "match_count": 1600,
+      "delta_pct_vs_stock_dagger": -1.805,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_literal_1t",
+      "track_id": "stock_dagger_thinlto",
+      "median_ms": 24.372,
+      "min_ms": 24.061,
+      "max_ms": 24.703,
+      "samples_ms": [
+        24.441,
+        24.703,
+        24.061,
+        24.243,
+        24.372
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": 0.0,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_literal_1t",
+      "track_id": "pure_dag_dagger_fastc",
+      "median_ms": 24.33,
+      "min_ms": 24.045,
+      "max_ms": 24.758,
+      "samples_ms": [
+        24.418,
+        24.33,
+        24.244,
+        24.758,
+        24.045
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": -0.172,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_literal_1t",
+      "track_id": "host_cargo_thinlto_incr0",
+      "median_ms": 24.188,
+      "min_ms": 23.893,
+      "max_ms": 24.58,
+      "samples_ms": [
+        24.58,
+        24.073,
+        23.893,
+        24.222,
+        24.188
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": -0.755,
+      "parity_ok": true
+    },
+    {
+      "commit_label": "C4",
+      "workload": "rg_literal_1t",
+      "track_id": "host_cargo_thinlto_incr1",
+      "median_ms": 24.326,
+      "min_ms": 24.156,
+      "max_ms": 24.497,
+      "samples_ms": [
+        24.203,
+        24.374,
+        24.497,
+        24.326,
+        24.156
+      ],
+      "match_count": 2080,
+      "delta_pct_vs_stock_dagger": -0.189,
+      "parity_ok": true
+    }
+  ],
+  "verdict": {
+    "zero_cache_volumes": true,
+    "all_builds_succeeded": true,
+    "exact_rg_output_parity": true,
+    "fastc_max_runtime_delta_pct_vs_stock_dagger": 0.764,
+    "runtime_parity_within_2pct": true
+  }
+}
