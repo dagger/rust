@@ -7,6 +7,9 @@ type RustUnit {
   out: String!
   kind: String!
   deps: [String!]!
+  sources: [String!]!
+  prebuilt: [String!]!
+  runtimePrebuilt: [String!]!
   external: Boolean!
   clippy: Boolean!
   detached: Boolean!
@@ -525,23 +528,40 @@ type Compiler {
     }
   }
 
-  let sourcesOf(plan: RustPlan!): ReplaySources! {
-    replay.sources(toolchain: toolchain, crates: JSON.encode(plan.crates) :: String!,
-      archives: archives, prebuilt: JSON.encode(plan.prebuilt) :: String!)
+  let sourcesOf(plan: RustPlan!, units: [RustUnit!]!): ReplayUnpackedSources! {
+    let neededCrates: Map[Boolean!]! = [:]
+    let neededPrebuilt: Map[Boolean!]! = [:]
+    units.each { u =>
+      u.sources.each { p => neededCrates = neededCrates.with(p, true) }
+      u.prebuilt.each { p => neededPrebuilt = neededPrebuilt.with(p, true) }
+      u.runtimePrebuilt.each { p => neededPrebuilt = neededPrebuilt.with(p, true) }
+    }
+    let crates = plan.crates.filter { c => neededCrates.get(c.path) ?? false }
+    let prebuilt = plan.prebuilt.filter { p => neededPrebuilt.get(p.path) ?? false }
+    if (prebuilt.isEmpty) {
+      replay.unpackSources(toolchain: toolchain, crates: JSON.encode(crates) :: String!)
+    } else {
+      replay.unpackSources(
+        toolchain: toolchain,
+        crates: JSON.encode(crates) :: String!,
+        archives: archives,
+        prebuilt: JSON.encode(prebuilt) :: String!,
+      )
+    }
   }
 
-  let detachedUnits(plan: RustPlan!, scoped: Map[Container!]!): ReplayDetached {
+  let compileDependencies(plan: RustPlan!, scoped: Map[Container!]!): ReplayCompiledDependencies {
     if (plan.units.any { u => u.detached }) {
-      let detPkgs = plan.units.filter { u => u.detached }.map { u => u.package }.uniq
+      let depPkgs = plan.units.filter { u => u.detached }.map { u => u.package }.uniq
         .filter { pkg => scoped.get(pkg) != null }
-      let units = if (detPkgs.isEmpty) {
-        replay.detached(toolchain: toolchain, archives: archives,
+      let units = if (depPkgs.isEmpty) {
+        replay.compileDependencies(toolchain: toolchain, archives: archives,
           plan: built.file("/rec/actions/detached.json").sync(keyByContent: true))
       } else {
-        replay.detached(toolchain: toolchain, archives: archives,
+        replay.compileDependencies(toolchain: toolchain, archives: archives,
           plan: built.file("/rec/actions/detached.json").sync(keyByContent: true),
-          scopedPackages: detPkgs,
-          scopedContainers: detPkgs.map { pkg => scoped.get(pkg)! })
+          scopedPackages: depPkgs,
+          scopedContainers: depPkgs.map { pkg => scoped.get(pkg)! })
       }
       if (units.outside) { null } else { units }
     } else {
@@ -595,7 +615,7 @@ type Compiler {
     tolerate: Boolean!,
     only: [String!]!,
     targets: [RustUnit!]!,
-  ): ReplayBuild! {
+  ): ReplayWorkspaceBuild! {
     let members = memberDirs(plan)
     let noExtras: [String!]! = []
     let aliases: [PackageAlias!]! = if (packageApt.isEmpty and packageTools.isEmpty) {
@@ -611,9 +631,9 @@ type Compiler {
       emptyMap
     }
     let compiles = requiredUnits(plan, only).filter { u => u.kind != "doctest" }
-    let detachedAffected = !packageEnv.isEmpty and compiles.any { u => u.detached and !matchingPackageEnv(u).isEmpty }
-    let detached = if (detachedAffected) { null } else { detachedUnits(plan, scopedToolchain) }
-    let scheduled = if (detached == null) { compiles } else { compiles.filter { u => !u.detached } }
+    let depsAffected = !packageEnv.isEmpty and compiles.any { u => u.detached and !matchingPackageEnv(u).isEmpty }
+    let dependencies = if (depsAffected) { null } else { compileDependencies(plan, scopedToolchain) }
+    let scheduled = if (dependencies == null) { compiles } else { compiles.filter { u => !u.detached } }
     let inherit = inheriting
     let rootManifest = manifests.filter(include: ["Cargo.toml"])
     let lintConfig = if (clippyToolchain != null) { nonRust.filter(include: ["**/clippy.toml", "**/.clippy.toml"]) } else { null }
@@ -642,7 +662,14 @@ type Compiler {
       incremental: incremental,
       toolchain: toolchainKey,
     }}) :: String!
-    replay.schedule(planner: built, bases: prepared.map { p => p.base }, sources: sourcesOf(plan), detached: detached, runners: runners, request: request)
+    replay.compileWorkspace(
+      planner: built,
+      bases: prepared.map { p => p.base },
+      sources: sourcesOf(plan, scheduled + targets),
+      dependencies: dependencies,
+      runners: runners,
+      request: request,
+    )
   }
 
   let withExtra(extras: Map[[String!]!]!, reader: String!, from: String!, whole: Boolean! = false): Map[[String!]!]! {
@@ -698,7 +725,7 @@ type Compiler {
     tolerate: Boolean!,
     only: [String!]!,
     targets: [RustUnit!]!,
-  ): ReplayBuild! {
+  ): ReplayWorkspaceBuild! {
     let build = buildUnits(plan, source, extras, tolerate, only, targets)
     let found = if (tolerate) { build.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
     if (found.length == 0) {
@@ -723,7 +750,7 @@ type Compiler {
     }
   }
 
-  let unitsOf(only: [String!]! = [], tests: Boolean! = false): {{plan: RustPlan!, build: ReplayBuild!}}! {
+  let unitsOf(only: [String!]! = [], tests: Boolean! = false): {{plan: RustPlan!, build: ReplayWorkspaceBuild!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
     # Scan non-Rust symlinks upfront so fixtures/configs stay cached across .rs edits;
     # any broken .rs symlink is caught and settled by /w/unit (tolerate=1).

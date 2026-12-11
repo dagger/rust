@@ -37,25 +37,18 @@ func (r *Replay) WithGraphQLQuery(q *querybuilder.Selection) *Replay {
 	}
 }
 
-func (r *Replay) Archives(crates string) *Directory {
-	q := r.query.Select("archives")
-	q = q.Arg("crates", crates)
-
-	return new(Directory).WithGraphQLQuery(q)
-}
-
-// ReplayDetachedOpts contains options for Replay.Detached
-type ReplayDetachedOpts struct {
+// ReplayCompileDependenciesOpts contains options for Replay.CompileDependencies
+type ReplayCompileDependenciesOpts struct {
 	ScopedPackages []string
 
 	ScopedContainers []*Container
 }
 
-func (r *Replay) Detached(toolchain *Container, archives *Directory, plan *File, opts ...ReplayDetachedOpts) *ReplayDetached {
+func (r *Replay) CompileDependencies(toolchain *Container, archives *Directory, plan *File, opts ...ReplayCompileDependenciesOpts) *ReplayCompiledDependencies {
 	assertNotNil("toolchain", toolchain)
 	assertNotNil("archives", archives)
 	assertNotNil("plan", plan)
-	q := r.query.Select("detached")
+	q := r.query.Select("compileDependencies")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `scopedPackages` optional argument
 		if !querybuilder.IsZeroValue(opts[i].ScopedPackages) {
@@ -70,10 +63,49 @@ func (r *Replay) Detached(toolchain *Container, archives *Directory, plan *File,
 	q = q.Arg("archives", archives)
 	q = q.Arg("plan", plan)
 
-	return &ReplayDetached{
+	return &ReplayCompiledDependencies{
 		query:     q,
 		refetchID: r.refetchID,
 	}
+}
+
+// ReplayCompileWorkspaceOpts contains options for Replay.CompileWorkspace
+type ReplayCompileWorkspaceOpts struct {
+	Dependencies *ReplayCompiledDependencies
+
+	Runners []*Container
+}
+
+func (r *Replay) CompileWorkspace(planner *Container, bases []*Container, sources *ReplayUnpackedSources, request string, opts ...ReplayCompileWorkspaceOpts) *ReplayWorkspaceBuild {
+	assertNotNil("planner", planner)
+	assertNotNil("sources", sources)
+	q := r.query.Select("compileWorkspace")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `dependencies` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Dependencies) {
+			q = q.Arg("dependencies", opts[i].Dependencies)
+		}
+		// `runners` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Runners) {
+			q = q.Arg("runners", opts[i].Runners)
+		}
+	}
+	q = q.Arg("planner", planner)
+	q = q.Arg("bases", bases)
+	q = q.Arg("sources", sources)
+	q = q.Arg("request", request)
+
+	return &ReplayWorkspaceBuild{
+		query:     q,
+		refetchID: r.refetchID,
+	}
+}
+
+func (r *Replay) FetchCrates(crates string) *Directory {
+	q := r.query.Select("fetchCrates")
+	q = q.Arg("crates", crates)
+
+	return new(Directory).WithGraphQLQuery(q)
 }
 
 // A unique identifier for this Replay.
@@ -131,93 +163,13 @@ func (r *Replay) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-// ReplayRunTestsOpts contains options for Replay.RunTests
-type ReplayRunTestsOpts struct {
-	ExpectSuccess bool
-}
-
-func (r *Replay) RunTests(containers []*Container, ids []string, opts ...ReplayRunTestsOpts) *Directory {
-	q := r.query.Select("runTests")
-	for i := len(opts) - 1; i >= 0; i-- {
-		// `expectSuccess` optional argument
-		if !querybuilder.IsZeroValue(opts[i].ExpectSuccess) {
-			q = q.Arg("expectSuccess", opts[i].ExpectSuccess)
-		}
-	}
-	q = q.Arg("containers", containers)
-	q = q.Arg("ids", ids)
-
-	return new(Directory).WithGraphQLQuery(q)
-}
-
-// ReplayScheduleOpts contains options for Replay.Schedule
-type ReplayScheduleOpts struct {
-	Detached *ReplayDetached
-
-	Runners []*Container
-}
-
-func (r *Replay) Schedule(planner *Container, bases []*Container, sources *ReplaySources, request string, opts ...ReplayScheduleOpts) *ReplayBuild {
-	assertNotNil("planner", planner)
-	assertNotNil("sources", sources)
-	q := r.query.Select("schedule")
-	for i := len(opts) - 1; i >= 0; i-- {
-		// `detached` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Detached) {
-			q = q.Arg("detached", opts[i].Detached)
-		}
-		// `runners` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Runners) {
-			q = q.Arg("runners", opts[i].Runners)
-		}
-	}
-	q = q.Arg("planner", planner)
-	q = q.Arg("bases", bases)
-	q = q.Arg("sources", sources)
-	q = q.Arg("request", request)
-
-	return &ReplayBuild{
-		query:     q,
-		refetchID: r.refetchID,
-	}
-}
-
-// ReplaySourcesOpts contains options for Replay.Sources
-type ReplaySourcesOpts struct {
-	Archives *Directory
-
-	Prebuilt string
-}
-
-func (r *Replay) Sources(toolchain *Container, crates string, opts ...ReplaySourcesOpts) *ReplaySources {
-	assertNotNil("toolchain", toolchain)
-	q := r.query.Select("sources")
-	for i := len(opts) - 1; i >= 0; i-- {
-		// `archives` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Archives) {
-			q = q.Arg("archives", opts[i].Archives)
-		}
-		// `prebuilt` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Prebuilt) {
-			q = q.Arg("prebuilt", opts[i].Prebuilt)
-		}
-	}
-	q = q.Arg("toolchain", toolchain)
-	q = q.Arg("crates", crates)
-
-	return &ReplaySources{
-		query:     q,
-		refetchID: r.refetchID,
-	}
-}
-
-// ReplayWavesOpts contains options for Replay.Waves
-type ReplayWavesOpts struct {
+// ReplayResolveBuildScriptsOpts contains options for Replay.ResolveBuildScripts
+type ReplayResolveBuildScriptsOpts struct {
 	Answers *Directory
 
 	Archives *Directory
 
-	Prebuilt *ReplayDetached
+	Prebuilt *ReplayCompiledDependencies
 
 	ClippyToolchain *Container
 
@@ -236,10 +188,10 @@ type ReplayWavesOpts struct {
 	ScopedClippyContainers []*Container
 }
 
-func (r *Replay) Waves(toolchain *Container, planner *Container, command []string, opts ...ReplayWavesOpts) *ReplayWaves {
+func (r *Replay) ResolveBuildScripts(toolchain *Container, planner *Container, command []string, opts ...ReplayResolveBuildScriptsOpts) *ReplayResolvedBuildScripts {
 	assertNotNil("toolchain", toolchain)
 	assertNotNil("planner", planner)
-	q := r.query.Select("waves")
+	q := r.query.Select("resolveBuildScripts")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `answers` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Answers) {
@@ -290,158 +242,61 @@ func (r *Replay) Waves(toolchain *Container, planner *Container, command []strin
 	q = q.Arg("planner", planner)
 	q = q.Arg("command", command)
 
-	return &ReplayWaves{
+	return &ReplayResolvedBuildScripts{
 		query:     q,
 		refetchID: r.refetchID,
 	}
 }
 
-type ReplayBuild struct { // replay (../../:0:0)
-	query *querybuilder.Selection
-	// refetchID is set when this object is built through a field marked
-	// @reevaluate: it fetches its ID on every use, so each use evaluates that
-	// field again.
-	refetchID bool
-
-	hasFinals *bool
-	id        *ID
+// ReplayRunTestsOpts contains options for Replay.RunTests
+type ReplayRunTestsOpts struct {
+	ExpectSuccess bool
 }
 
-func (r *ReplayBuild) WithGraphQLQuery(q *querybuilder.Selection) *ReplayBuild {
-	return &ReplayBuild{
-		query: q,
-		// The query's origin is unknown: it may go through a field that
-		// must be reevaluated.
-		refetchID: true,
-	}
-}
-
-func (r *ReplayBuild) Finals() *Directory {
-	q := r.query.Select("finals")
-
-	return new(Directory).WithGraphQLQuery(q)
-}
-
-func (r *ReplayBuild) HasFinals(ctx context.Context) (bool, error) {
-	if r.hasFinals != nil {
-		return *r.hasFinals, nil
-	}
-	q := r.query.Select("hasFinals")
-
-	var response bool
-
-	q = q.Bind(&response)
-	return response, q.Execute(ctx)
-}
-
-// A unique identifier for this ReplayBuild.
-func (r *ReplayBuild) ID(ctx context.Context) (ID, error) {
-	if r.id != nil {
-		return *r.id, nil
-	}
-	q := r.query.Select("id")
-
-	var response ID
-
-	q = q.Bind(&response)
-	if r.refetchID {
-		return response, q.Execute(ctx)
-	}
-	return memoizedID(ctx, r.query, func() (ID, error) {
-		err := q.Execute(ctx)
-		return response, err
-	})
-}
-
-// XXX_GraphQLType is an internal function. It returns the native GraphQL type name
-func (r *ReplayBuild) XXX_GraphQLType() string {
-	return "ReplayBuild"
-}
-
-// XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
-func (r *ReplayBuild) XXX_GraphQLIDType() string {
-	return "ID"
-}
-
-// XXX_GraphQLID is an internal function. It returns the underlying type ID
-func (r *ReplayBuild) XXX_GraphQLID(ctx context.Context) (string, error) {
-	id, err := r.ID(ctx)
-	if err != nil {
-		return "", err
-	}
-	return string(id), nil
-}
-
-func (r *ReplayBuild) MarshalJSON() ([]byte, error) {
-	id, err := r.ID(marshalCtx)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(id)
-}
-func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
-	var id string
-	err := json.Unmarshal(bs, &id)
-	if err != nil {
-		return err
-	}
-	*r = ReplayBuild{query: selectNode(Connect().QueryBuilder(), id, "ReplayBuild")}
-	return nil
-}
-
-func (r *ReplayBuild) Logs() *Directory {
-	q := r.query.Select("logs")
-
-	return new(Directory).WithGraphQLQuery(q)
-}
-
-func (r *ReplayBuild) Marks() *Directory {
-	q := r.query.Select("marks")
-
-	return new(Directory).WithGraphQLQuery(q)
-}
-
-func (r *ReplayBuild) RunnerCommands(ctx context.Context) ([]string, error) {
-	q := r.query.Select("runnerCommands")
-
-	var response []string
-
-	q = q.Bind(&response)
-	return response, q.Execute(ctx)
-}
-
-func (r *ReplayBuild) Runners(ctx context.Context) ([]Container, error) {
-	q := r.query.Select("runners")
-
-	q = q.Select("id")
-
-	type runners struct {
-		Id ID
-	}
-
-	convert := func(fields []runners) []Container {
-		out := []Container{}
-
-		for i := range fields {
-			val := *loaded[*Container](q, fields[i].Id)
-			out = append(out, val)
+func (r *Replay) RunTests(containers []*Container, ids []string, opts ...ReplayRunTestsOpts) *Directory {
+	q := r.query.Select("runTests")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `expectSuccess` optional argument
+		if !querybuilder.IsZeroValue(opts[i].ExpectSuccess) {
+			q = q.Arg("expectSuccess", opts[i].ExpectSuccess)
 		}
-
-		return out
 	}
-	var response []runners
+	q = q.Arg("containers", containers)
+	q = q.Arg("ids", ids)
 
-	q = q.Bind(&response)
-
-	err := q.Execute(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return convert(response), nil
+	return new(Directory).WithGraphQLQuery(q)
 }
 
-type ReplayDetached struct { // replay (../../:0:0)
+// ReplayUnpackSourcesOpts contains options for Replay.UnpackSources
+type ReplayUnpackSourcesOpts struct {
+	Archives *Directory
+
+	Prebuilt string
+}
+
+func (r *Replay) UnpackSources(toolchain *Container, crates string, opts ...ReplayUnpackSourcesOpts) *ReplayUnpackedSources {
+	assertNotNil("toolchain", toolchain)
+	q := r.query.Select("unpackSources")
+	for i := len(opts) - 1; i >= 0; i-- {
+		// `archives` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Archives) {
+			q = q.Arg("archives", opts[i].Archives)
+		}
+		// `prebuilt` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Prebuilt) {
+			q = q.Arg("prebuilt", opts[i].Prebuilt)
+		}
+	}
+	q = q.Arg("toolchain", toolchain)
+	q = q.Arg("crates", crates)
+
+	return &ReplayUnpackedSources{
+		query:     q,
+		refetchID: r.refetchID,
+	}
+}
+
+type ReplayCompiledDependencies struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
 	// @reevaluate: it fetches its ID on every use, so each use evaluates that
@@ -452,8 +307,8 @@ type ReplayDetached struct { // replay (../../:0:0)
 	outside *bool
 }
 
-func (r *ReplayDetached) WithGraphQLQuery(q *querybuilder.Selection) *ReplayDetached {
-	return &ReplayDetached{
+func (r *ReplayCompiledDependencies) WithGraphQLQuery(q *querybuilder.Selection) *ReplayCompiledDependencies {
+	return &ReplayCompiledDependencies{
 		query: q,
 		// The query's origin is unknown: it may go through a field that
 		// must be reevaluated.
@@ -461,7 +316,7 @@ func (r *ReplayDetached) WithGraphQLQuery(q *querybuilder.Selection) *ReplayDeta
 	}
 }
 
-func (r *ReplayDetached) Directories(ctx context.Context) ([]Directory, error) {
+func (r *ReplayCompiledDependencies) Directories(ctx context.Context) ([]Directory, error) {
 	q := r.query.Select("directories")
 
 	q = q.Select("id")
@@ -492,7 +347,7 @@ func (r *ReplayDetached) Directories(ctx context.Context) ([]Directory, error) {
 	return convert(response), nil
 }
 
-func (r *ReplayDetached) Files(ctx context.Context) ([]File, error) {
+func (r *ReplayCompiledDependencies) Files(ctx context.Context) ([]File, error) {
 	q := r.query.Select("files")
 
 	q = q.Select("id")
@@ -523,8 +378,8 @@ func (r *ReplayDetached) Files(ctx context.Context) ([]File, error) {
 	return convert(response), nil
 }
 
-// A unique identifier for this ReplayDetached.
-func (r *ReplayDetached) ID(ctx context.Context) (ID, error) {
+// A unique identifier for this ReplayCompiledDependencies.
+func (r *ReplayCompiledDependencies) ID(ctx context.Context) (ID, error) {
 	if r.id != nil {
 		return *r.id, nil
 	}
@@ -543,17 +398,17 @@ func (r *ReplayDetached) ID(ctx context.Context) (ID, error) {
 }
 
 // XXX_GraphQLType is an internal function. It returns the native GraphQL type name
-func (r *ReplayDetached) XXX_GraphQLType() string {
-	return "ReplayDetached"
+func (r *ReplayCompiledDependencies) XXX_GraphQLType() string {
+	return "ReplayCompiledDependencies"
 }
 
 // XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
-func (r *ReplayDetached) XXX_GraphQLIDType() string {
+func (r *ReplayCompiledDependencies) XXX_GraphQLIDType() string {
 	return "ID"
 }
 
 // XXX_GraphQLID is an internal function. It returns the underlying type ID
-func (r *ReplayDetached) XXX_GraphQLID(ctx context.Context) (string, error) {
+func (r *ReplayCompiledDependencies) XXX_GraphQLID(ctx context.Context) (string, error) {
 	id, err := r.ID(ctx)
 	if err != nil {
 		return "", err
@@ -561,30 +416,30 @@ func (r *ReplayDetached) XXX_GraphQLID(ctx context.Context) (string, error) {
 	return string(id), nil
 }
 
-func (r *ReplayDetached) MarshalJSON() ([]byte, error) {
+func (r *ReplayCompiledDependencies) MarshalJSON() ([]byte, error) {
 	id, err := r.ID(marshalCtx)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(id)
 }
-func (r *ReplayDetached) UnmarshalJSON(bs []byte) error {
+func (r *ReplayCompiledDependencies) UnmarshalJSON(bs []byte) error {
 	var id string
 	err := json.Unmarshal(bs, &id)
 	if err != nil {
 		return err
 	}
-	*r = ReplayDetached{query: selectNode(Connect().QueryBuilder(), id, "ReplayDetached")}
+	*r = ReplayCompiledDependencies{query: selectNode(Connect().QueryBuilder(), id, "ReplayCompiledDependencies")}
 	return nil
 }
 
-func (r *ReplayDetached) Marks() *Directory {
+func (r *ReplayCompiledDependencies) Marks() *Directory {
 	q := r.query.Select("marks")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-func (r *ReplayDetached) Outputs(ctx context.Context) ([]string, error) {
+func (r *ReplayCompiledDependencies) Outputs(ctx context.Context) ([]string, error) {
 	q := r.query.Select("outputs")
 
 	var response []string
@@ -593,7 +448,7 @@ func (r *ReplayDetached) Outputs(ctx context.Context) ([]string, error) {
 	return response, q.Execute(ctx)
 }
 
-func (r *ReplayDetached) Outside(ctx context.Context) (bool, error) {
+func (r *ReplayCompiledDependencies) Outside(ctx context.Context) (bool, error) {
 	if r.outside != nil {
 		return *r.outside, nil
 	}
@@ -605,7 +460,7 @@ func (r *ReplayDetached) Outside(ctx context.Context) (bool, error) {
 	return response, q.Execute(ctx)
 }
 
-func (r *ReplayDetached) Paths(ctx context.Context) ([]string, error) {
+func (r *ReplayCompiledDependencies) Paths(ctx context.Context) ([]string, error) {
 	q := r.query.Select("paths")
 
 	var response []string
@@ -614,7 +469,121 @@ func (r *ReplayDetached) Paths(ctx context.Context) ([]string, error) {
 	return response, q.Execute(ctx)
 }
 
-type ReplaySources struct { // replay (../../:0:0)
+type ReplayResolvedBuildScripts struct { // replay (../../:0:0)
+	query *querybuilder.Selection
+	// refetchID is set when this object is built through a field marked
+	// @reevaluate: it fetches its ID on every use, so each use evaluates that
+	// field again.
+	refetchID bool
+
+	id   *ID
+	more *bool
+}
+
+func (r *ReplayResolvedBuildScripts) WithGraphQLQuery(q *querybuilder.Selection) *ReplayResolvedBuildScripts {
+	return &ReplayResolvedBuildScripts{
+		query: q,
+		// The query's origin is unknown: it may go through a field that
+		// must be reevaluated.
+		refetchID: true,
+	}
+}
+
+func (r *ReplayResolvedBuildScripts) Answers() *Directory {
+	q := r.query.Select("answers")
+
+	return new(Directory).WithGraphQLQuery(q)
+}
+
+func (r *ReplayResolvedBuildScripts) Archives() *Directory {
+	q := r.query.Select("archives")
+
+	return new(Directory).WithGraphQLQuery(q)
+}
+
+func (r *ReplayResolvedBuildScripts) Built() *ReplayCompiledDependencies {
+	q := r.query.Select("built")
+
+	return &ReplayCompiledDependencies{
+		query:     q,
+		refetchID: r.refetchID,
+	}
+}
+
+// A unique identifier for this ReplayResolvedBuildScripts.
+func (r *ReplayResolvedBuildScripts) ID(ctx context.Context) (ID, error) {
+	if r.id != nil {
+		return *r.id, nil
+	}
+	q := r.query.Select("id")
+
+	var response ID
+
+	q = q.Bind(&response)
+	if r.refetchID {
+		return response, q.Execute(ctx)
+	}
+	return memoizedID(ctx, r.query, func() (ID, error) {
+		err := q.Execute(ctx)
+		return response, err
+	})
+}
+
+// XXX_GraphQLType is an internal function. It returns the native GraphQL type name
+func (r *ReplayResolvedBuildScripts) XXX_GraphQLType() string {
+	return "ReplayResolvedBuildScripts"
+}
+
+// XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
+func (r *ReplayResolvedBuildScripts) XXX_GraphQLIDType() string {
+	return "ID"
+}
+
+// XXX_GraphQLID is an internal function. It returns the underlying type ID
+func (r *ReplayResolvedBuildScripts) XXX_GraphQLID(ctx context.Context) (string, error) {
+	id, err := r.ID(ctx)
+	if err != nil {
+		return "", err
+	}
+	return string(id), nil
+}
+
+func (r *ReplayResolvedBuildScripts) MarshalJSON() ([]byte, error) {
+	id, err := r.ID(marshalCtx)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(id)
+}
+func (r *ReplayResolvedBuildScripts) UnmarshalJSON(bs []byte) error {
+	var id string
+	err := json.Unmarshal(bs, &id)
+	if err != nil {
+		return err
+	}
+	*r = ReplayResolvedBuildScripts{query: selectNode(Connect().QueryBuilder(), id, "ReplayResolvedBuildScripts")}
+	return nil
+}
+
+func (r *ReplayResolvedBuildScripts) More(ctx context.Context) (bool, error) {
+	if r.more != nil {
+		return *r.more, nil
+	}
+	q := r.query.Select("more")
+
+	var response bool
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
+}
+
+func (r *ReplayResolvedBuildScripts) Pass() *Container {
+	q := r.query.Select("pass")
+
+	return new(Container).WithGraphQLQuery(q)
+}
+
+type ReplayUnpackedSources struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
 	// @reevaluate: it fetches its ID on every use, so each use evaluates that
@@ -624,8 +593,8 @@ type ReplaySources struct { // replay (../../:0:0)
 	id *ID
 }
 
-func (r *ReplaySources) WithGraphQLQuery(q *querybuilder.Selection) *ReplaySources {
-	return &ReplaySources{
+func (r *ReplayUnpackedSources) WithGraphQLQuery(q *querybuilder.Selection) *ReplayUnpackedSources {
+	return &ReplayUnpackedSources{
 		query: q,
 		// The query's origin is unknown: it may go through a field that
 		// must be reevaluated.
@@ -633,7 +602,16 @@ func (r *ReplaySources) WithGraphQLQuery(q *querybuilder.Selection) *ReplaySourc
 	}
 }
 
-func (r *ReplaySources) Directories(ctx context.Context) ([]Directory, error) {
+func (r *ReplayUnpackedSources) CrateDirs(ctx context.Context) ([]string, error) {
+	q := r.query.Select("crateDirs")
+
+	var response []string
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
+}
+
+func (r *ReplayUnpackedSources) Directories(ctx context.Context) ([]Directory, error) {
 	q := r.query.Select("directories")
 
 	q = q.Select("id")
@@ -664,8 +642,8 @@ func (r *ReplaySources) Directories(ctx context.Context) ([]Directory, error) {
 	return convert(response), nil
 }
 
-// A unique identifier for this ReplaySources.
-func (r *ReplaySources) ID(ctx context.Context) (ID, error) {
+// A unique identifier for this ReplayUnpackedSources.
+func (r *ReplayUnpackedSources) ID(ctx context.Context) (ID, error) {
 	if r.id != nil {
 		return *r.id, nil
 	}
@@ -684,17 +662,17 @@ func (r *ReplaySources) ID(ctx context.Context) (ID, error) {
 }
 
 // XXX_GraphQLType is an internal function. It returns the native GraphQL type name
-func (r *ReplaySources) XXX_GraphQLType() string {
-	return "ReplaySources"
+func (r *ReplayUnpackedSources) XXX_GraphQLType() string {
+	return "ReplayUnpackedSources"
 }
 
 // XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
-func (r *ReplaySources) XXX_GraphQLIDType() string {
+func (r *ReplayUnpackedSources) XXX_GraphQLIDType() string {
 	return "ID"
 }
 
 // XXX_GraphQLID is an internal function. It returns the underlying type ID
-func (r *ReplaySources) XXX_GraphQLID(ctx context.Context) (string, error) {
+func (r *ReplayUnpackedSources) XXX_GraphQLID(ctx context.Context) (string, error) {
 	id, err := r.ID(ctx)
 	if err != nil {
 		return "", err
@@ -702,24 +680,24 @@ func (r *ReplaySources) XXX_GraphQLID(ctx context.Context) (string, error) {
 	return string(id), nil
 }
 
-func (r *ReplaySources) MarshalJSON() ([]byte, error) {
+func (r *ReplayUnpackedSources) MarshalJSON() ([]byte, error) {
 	id, err := r.ID(marshalCtx)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(id)
 }
-func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
+func (r *ReplayUnpackedSources) UnmarshalJSON(bs []byte) error {
 	var id string
 	err := json.Unmarshal(bs, &id)
 	if err != nil {
 		return err
 	}
-	*r = ReplaySources{query: selectNode(Connect().QueryBuilder(), id, "ReplaySources")}
+	*r = ReplayUnpackedSources{query: selectNode(Connect().QueryBuilder(), id, "ReplayUnpackedSources")}
 	return nil
 }
 
-func (r *ReplaySources) Prebuilt(ctx context.Context) ([]Directory, error) {
+func (r *ReplayUnpackedSources) Prebuilt(ctx context.Context) ([]Directory, error) {
 	q := r.query.Select("prebuilt")
 
 	q = q.Select("id")
@@ -750,19 +728,28 @@ func (r *ReplaySources) Prebuilt(ctx context.Context) ([]Directory, error) {
 	return convert(response), nil
 }
 
-type ReplayWaves struct { // replay (../../:0:0)
+func (r *ReplayUnpackedSources) PrebuiltDirs(ctx context.Context) ([]string, error) {
+	q := r.query.Select("prebuiltDirs")
+
+	var response []string
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
+}
+
+type ReplayWorkspaceBuild struct { // replay (../../:0:0)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
 	// @reevaluate: it fetches its ID on every use, so each use evaluates that
 	// field again.
 	refetchID bool
 
-	id   *ID
-	more *bool
+	hasFinals *bool
+	id        *ID
 }
 
-func (r *ReplayWaves) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWaves {
-	return &ReplayWaves{
+func (r *ReplayWorkspaceBuild) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWorkspaceBuild {
+	return &ReplayWorkspaceBuild{
 		query: q,
 		// The query's origin is unknown: it may go through a field that
 		// must be reevaluated.
@@ -770,29 +757,26 @@ func (r *ReplayWaves) WithGraphQLQuery(q *querybuilder.Selection) *ReplayWaves {
 	}
 }
 
-func (r *ReplayWaves) Answers() *Directory {
-	q := r.query.Select("answers")
+func (r *ReplayWorkspaceBuild) Finals() *Directory {
+	q := r.query.Select("finals")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
-func (r *ReplayWaves) Archives() *Directory {
-	q := r.query.Select("archives")
-
-	return new(Directory).WithGraphQLQuery(q)
-}
-
-func (r *ReplayWaves) Built() *ReplayDetached {
-	q := r.query.Select("built")
-
-	return &ReplayDetached{
-		query:     q,
-		refetchID: r.refetchID,
+func (r *ReplayWorkspaceBuild) HasFinals(ctx context.Context) (bool, error) {
+	if r.hasFinals != nil {
+		return *r.hasFinals, nil
 	}
+	q := r.query.Select("hasFinals")
+
+	var response bool
+
+	q = q.Bind(&response)
+	return response, q.Execute(ctx)
 }
 
-// A unique identifier for this ReplayWaves.
-func (r *ReplayWaves) ID(ctx context.Context) (ID, error) {
+// A unique identifier for this ReplayWorkspaceBuild.
+func (r *ReplayWorkspaceBuild) ID(ctx context.Context) (ID, error) {
 	if r.id != nil {
 		return *r.id, nil
 	}
@@ -811,17 +795,17 @@ func (r *ReplayWaves) ID(ctx context.Context) (ID, error) {
 }
 
 // XXX_GraphQLType is an internal function. It returns the native GraphQL type name
-func (r *ReplayWaves) XXX_GraphQLType() string {
-	return "ReplayWaves"
+func (r *ReplayWorkspaceBuild) XXX_GraphQLType() string {
+	return "ReplayWorkspaceBuild"
 }
 
 // XXX_GraphQLIDType is an internal function. It returns the native GraphQL type name for the ID of this object
-func (r *ReplayWaves) XXX_GraphQLIDType() string {
+func (r *ReplayWorkspaceBuild) XXX_GraphQLIDType() string {
 	return "ID"
 }
 
 // XXX_GraphQLID is an internal function. It returns the underlying type ID
-func (r *ReplayWaves) XXX_GraphQLID(ctx context.Context) (string, error) {
+func (r *ReplayWorkspaceBuild) XXX_GraphQLID(ctx context.Context) (string, error) {
 	id, err := r.ID(ctx)
 	if err != nil {
 		return "", err
@@ -829,37 +813,71 @@ func (r *ReplayWaves) XXX_GraphQLID(ctx context.Context) (string, error) {
 	return string(id), nil
 }
 
-func (r *ReplayWaves) MarshalJSON() ([]byte, error) {
+func (r *ReplayWorkspaceBuild) MarshalJSON() ([]byte, error) {
 	id, err := r.ID(marshalCtx)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(id)
 }
-func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
+func (r *ReplayWorkspaceBuild) UnmarshalJSON(bs []byte) error {
 	var id string
 	err := json.Unmarshal(bs, &id)
 	if err != nil {
 		return err
 	}
-	*r = ReplayWaves{query: selectNode(Connect().QueryBuilder(), id, "ReplayWaves")}
+	*r = ReplayWorkspaceBuild{query: selectNode(Connect().QueryBuilder(), id, "ReplayWorkspaceBuild")}
 	return nil
 }
 
-func (r *ReplayWaves) More(ctx context.Context) (bool, error) {
-	if r.more != nil {
-		return *r.more, nil
-	}
-	q := r.query.Select("more")
+func (r *ReplayWorkspaceBuild) Logs() *Directory {
+	q := r.query.Select("logs")
 
-	var response bool
+	return new(Directory).WithGraphQLQuery(q)
+}
+
+func (r *ReplayWorkspaceBuild) Marks() *Directory {
+	q := r.query.Select("marks")
+
+	return new(Directory).WithGraphQLQuery(q)
+}
+
+func (r *ReplayWorkspaceBuild) RunnerCommands(ctx context.Context) ([]string, error) {
+	q := r.query.Select("runnerCommands")
+
+	var response []string
 
 	q = q.Bind(&response)
 	return response, q.Execute(ctx)
 }
 
-func (r *ReplayWaves) Pass() *Container {
-	q := r.query.Select("pass")
+func (r *ReplayWorkspaceBuild) Runners(ctx context.Context) ([]Container, error) {
+	q := r.query.Select("runners")
 
-	return new(Container).WithGraphQLQuery(q)
+	q = q.Select("id")
+
+	type runners struct {
+		Id ID
+	}
+
+	convert := func(fields []runners) []Container {
+		out := []Container{}
+
+		for i := range fields {
+			val := *loaded[*Container](q, fields[i].Id)
+			out = append(out, val)
+		}
+
+		return out
+	}
+	var response []runners
+
+	q = q.Bind(&response)
+
+	err := q.Execute(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return convert(response), nil
 }

@@ -61,7 +61,7 @@ func (r *Replay) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-func (r ReplayDetached) MarshalJSON() ([]byte, error) {
+func (r CompiledDependencies) MarshalJSON() ([]byte, error) {
 	var concrete struct {
 		Outputs     []string
 		Directories []*dagger.Directory
@@ -79,7 +79,7 @@ func (r ReplayDetached) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&concrete)
 }
 
-func (r *ReplayDetached) UnmarshalJSON(bs []byte) error {
+func (r *CompiledDependencies) UnmarshalJSON(bs []byte) error {
 	var concrete struct {
 		Outputs     []string
 		Directories []*dagger.Directory
@@ -101,7 +101,7 @@ func (r *ReplayDetached) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-func (r ReplayBuild) MarshalJSON() ([]byte, error) {
+func (r WorkspaceBuild) MarshalJSON() ([]byte, error) {
 	var concrete struct {
 		Marks          *dagger.Directory
 		Logs           *dagger.Directory
@@ -119,7 +119,7 @@ func (r ReplayBuild) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&concrete)
 }
 
-func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
+func (r *WorkspaceBuild) UnmarshalJSON(bs []byte) error {
 	var concrete struct {
 		Marks          *dagger.Directory
 		Logs           *dagger.Directory
@@ -141,37 +141,45 @@ func (r *ReplayBuild) UnmarshalJSON(bs []byte) error {
 	return nil
 }
 
-func (r ReplaySources) MarshalJSON() ([]byte, error) {
+func (r UnpackedSources) MarshalJSON() ([]byte, error) {
 	var concrete struct {
-		Directories []*dagger.Directory
-		Prebuilt    []*dagger.Directory
+		CrateDirs    []string
+		Directories  []*dagger.Directory
+		PrebuiltDirs []string
+		Prebuilt     []*dagger.Directory
 	}
+	concrete.CrateDirs = r.CrateDirs
 	concrete.Directories = r.Directories
+	concrete.PrebuiltDirs = r.PrebuiltDirs
 	concrete.Prebuilt = r.Prebuilt
 	return json.Marshal(&concrete)
 }
 
-func (r *ReplaySources) UnmarshalJSON(bs []byte) error {
+func (r *UnpackedSources) UnmarshalJSON(bs []byte) error {
 	var concrete struct {
-		Directories []*dagger.Directory
-		Prebuilt    []*dagger.Directory
+		CrateDirs    []string
+		Directories  []*dagger.Directory
+		PrebuiltDirs []string
+		Prebuilt     []*dagger.Directory
 	}
 	err := json.Unmarshal(bs, &concrete)
 	if err != nil {
 		return err
 	}
+	r.CrateDirs = concrete.CrateDirs
 	r.Directories = concrete.Directories
+	r.PrebuiltDirs = concrete.PrebuiltDirs
 	r.Prebuilt = concrete.Prebuilt
 	return nil
 }
 
-func (r ReplayWaves) MarshalJSON() ([]byte, error) {
+func (r ResolvedBuildScripts) MarshalJSON() ([]byte, error) {
 	var concrete struct {
 		Pass     *dagger.Container
 		Archives *dagger.Directory
 		Answers  *dagger.Directory
 		More     bool
-		Built    *ReplayDetached
+		Built    *CompiledDependencies
 	}
 	concrete.Pass = r.Pass
 	concrete.Archives = r.Archives
@@ -181,13 +189,13 @@ func (r ReplayWaves) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&concrete)
 }
 
-func (r *ReplayWaves) UnmarshalJSON(bs []byte) error {
+func (r *ResolvedBuildScripts) UnmarshalJSON(bs []byte) error {
 	var concrete struct {
 		Pass     *dagger.Container
 		Archives *dagger.Directory
 		Answers  *dagger.Directory
 		More     bool
-		Built    *ReplayDetached
+		Built    *CompiledDependencies
 	}
 	err := json.Unmarshal(bs, &concrete)
 	if err != nil {
@@ -206,24 +214,34 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 	_ = inputArgs
 	if parentName == "" {
 		switch fnName {
+		case "CompiledDependencies", "compiledDependencies":
+			parentName = "CompiledDependencies"
+			fnName = ""
 		case "Replay", "replay":
 			parentName = "Replay"
 			fnName = ""
-		case "ReplayBuild", "replayBuild":
-			parentName = "ReplayBuild"
+		case "ResolvedBuildScripts", "resolvedBuildScripts":
+			parentName = "ResolvedBuildScripts"
 			fnName = ""
-		case "ReplayDetached", "replayDetached":
-			parentName = "ReplayDetached"
+		case "UnpackedSources", "unpackedSources":
+			parentName = "UnpackedSources"
 			fnName = ""
-		case "ReplaySources", "replaySources":
-			parentName = "ReplaySources"
-			fnName = ""
-		case "ReplayWaves", "replayWaves":
-			parentName = "ReplayWaves"
+		case "WorkspaceBuild", "workspaceBuild":
+			parentName = "WorkspaceBuild"
 			fnName = ""
 		}
 	}
 	switch parentName {
+	case "CompiledDependencies":
+		if fnName == "New" {
+			fnName = ""
+		}
+		switch fnName {
+		case "":
+			return &CompiledDependencies{}, nil
+		default:
+			return nil, fmt.Errorf("unknown function %s", fnName)
+		}
 	case "Replay":
 		if fnName == "New" {
 			fnName = ""
@@ -231,21 +249,7 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 		switch fnName {
 		case "":
 			return &Replay{}, nil
-		case "Archives":
-			var parent Replay
-			err = json.Unmarshal(parentJSON, &parent)
-			if err != nil {
-				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
-			}
-			var crates string
-			if inputArgs["crates"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["crates"]), &crates)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg crates", err))
-				}
-			}
-			return (*Replay).Archives(&parent, crates)
-		case "Detached":
+		case "CompileDependencies":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
 			if err != nil {
@@ -286,36 +290,8 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedContainers", err))
 				}
 			}
-			return (*Replay).Detached(&parent, ctx, toolchain, archives, plan, scopedPackages, scopedContainers)
-		case "RunTests":
-			var parent Replay
-			err = json.Unmarshal(parentJSON, &parent)
-			if err != nil {
-				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
-			}
-			var containers []*core.Container
-			if inputArgs["containers"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["containers"]), &containers)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg containers", err))
-				}
-			}
-			var ids []string
-			if inputArgs["ids"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["ids"]), &ids)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg ids", err))
-				}
-			}
-			var expectSuccess bool
-			if inputArgs["expectSuccess"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["expectSuccess"]), &expectSuccess)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg expectSuccess", err))
-				}
-			}
-			return (*Replay).RunTests(&parent, ctx, containers, ids, expectSuccess)
-		case "Schedule":
+			return (*Replay).CompileDependencies(&parent, ctx, toolchain, archives, plan, scopedPackages, scopedContainers)
+		case "CompileWorkspace":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
 			if err != nil {
@@ -335,18 +311,18 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg bases", err))
 				}
 			}
-			var sources *ReplaySources
+			var sources *UnpackedSources
 			if inputArgs["sources"] != nil {
 				err = json.Unmarshal([]byte(inputArgs["sources"]), &sources)
 				if err != nil {
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg sources", err))
 				}
 			}
-			var detached *ReplayDetached
-			if inputArgs["detached"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["detached"]), &detached)
+			var dependencies *CompiledDependencies
+			if inputArgs["dependencies"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["dependencies"]), &dependencies)
 				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg detached", err))
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg dependencies", err))
 				}
 			}
 			var runners []*core.Container
@@ -363,19 +339,12 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg request", err))
 				}
 			}
-			return (*Replay).Schedule(&parent, ctx, planner, bases, sources, detached, runners, request)
-		case "Sources":
+			return (*Replay).CompileWorkspace(&parent, ctx, planner, bases, sources, dependencies, runners, request)
+		case "FetchCrates":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
 			if err != nil {
 				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
-			}
-			var toolchain *core.Container
-			if inputArgs["toolchain"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["toolchain"]), &toolchain)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg toolchain", err))
-				}
 			}
 			var crates string
 			if inputArgs["crates"] != nil {
@@ -384,22 +353,8 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg crates", err))
 				}
 			}
-			var archives *core.Directory
-			if inputArgs["archives"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["archives"]), &archives)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg archives", err))
-				}
-			}
-			var prebuilt string
-			if inputArgs["prebuilt"] != nil {
-				err = json.Unmarshal([]byte(inputArgs["prebuilt"]), &prebuilt)
-				if err != nil {
-					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg prebuilt", err))
-				}
-			}
-			return (*Replay).Sources(&parent, ctx, toolchain, crates, archives, prebuilt)
-		case "Waves":
+			return (*Replay).FetchCrates(&parent, crates)
+		case "ResolveBuildScripts":
 			var parent Replay
 			err = json.Unmarshal(parentJSON, &parent)
 			if err != nil {
@@ -440,7 +395,7 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg archives", err))
 				}
 			}
-			var prebuilt *ReplayDetached
+			var prebuilt *CompiledDependencies
 			if inputArgs["prebuilt"] != nil {
 				err = json.Unmarshal([]byte(inputArgs["prebuilt"]), &prebuilt)
 				if err != nil {
@@ -503,47 +458,100 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg scopedClippyContainers", err))
 				}
 			}
-			return (*Replay).Waves(&parent, ctx, toolchain, planner, command, answers, archives, prebuilt, clippyToolchain, source, nonRust, manifests, workspace, scopedPackages, scopedContainers, scopedClippyContainers)
+			return (*Replay).ResolveBuildScripts(&parent, ctx, toolchain, planner, command, answers, archives, prebuilt, clippyToolchain, source, nonRust, manifests, workspace, scopedPackages, scopedContainers, scopedClippyContainers)
+		case "RunTests":
+			var parent Replay
+			err = json.Unmarshal(parentJSON, &parent)
+			if err != nil {
+				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
+			}
+			var containers []*core.Container
+			if inputArgs["containers"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["containers"]), &containers)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg containers", err))
+				}
+			}
+			var ids []string
+			if inputArgs["ids"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["ids"]), &ids)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg ids", err))
+				}
+			}
+			var expectSuccess bool
+			if inputArgs["expectSuccess"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["expectSuccess"]), &expectSuccess)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg expectSuccess", err))
+				}
+			}
+			return (*Replay).RunTests(&parent, ctx, containers, ids, expectSuccess)
+		case "UnpackSources":
+			var parent Replay
+			err = json.Unmarshal(parentJSON, &parent)
+			if err != nil {
+				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
+			}
+			var toolchain *core.Container
+			if inputArgs["toolchain"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["toolchain"]), &toolchain)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg toolchain", err))
+				}
+			}
+			var crates string
+			if inputArgs["crates"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["crates"]), &crates)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg crates", err))
+				}
+			}
+			var archives *core.Directory
+			if inputArgs["archives"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["archives"]), &archives)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg archives", err))
+				}
+			}
+			var prebuilt string
+			if inputArgs["prebuilt"] != nil {
+				err = json.Unmarshal([]byte(inputArgs["prebuilt"]), &prebuilt)
+				if err != nil {
+					panic(fmt.Errorf("%s: %w", "failed to unmarshal input arg prebuilt", err))
+				}
+			}
+			return (*Replay).UnpackSources(&parent, ctx, toolchain, crates, archives, prebuilt)
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}
-	case "ReplayBuild":
+	case "ResolvedBuildScripts":
 		if fnName == "New" {
 			fnName = ""
 		}
 		switch fnName {
 		case "":
-			return &ReplayBuild{}, nil
+			return &ResolvedBuildScripts{}, nil
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}
-	case "ReplayDetached":
+	case "UnpackedSources":
 		if fnName == "New" {
 			fnName = ""
 		}
 		switch fnName {
 		case "":
-			return &ReplayDetached{}, nil
+			return &UnpackedSources{}, nil
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}
-	case "ReplaySources":
+	case "WorkspaceBuild":
 		if fnName == "New" {
 			fnName = ""
 		}
 		switch fnName {
 		case "":
-			return &ReplaySources{}, nil
-		default:
-			return nil, fmt.Errorf("unknown function %s", fnName)
-		}
-	case "ReplayWaves":
-		if fnName == "New" {
-			fnName = ""
-		}
-		switch fnName {
-		case "":
-			return &ReplayWaves{}, nil
+			return &WorkspaceBuild{}, nil
 		default:
 			return nil, fmt.Errorf("unknown function %s", fnName)
 		}

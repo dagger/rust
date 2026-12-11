@@ -49,7 +49,7 @@ def trace_steps(log, *, require_steps=True):
             step[span] = ("deps", None, None)
     # Require at least one module step or cached Replay call so an empty trace never masks misses.
     saw_replay = any(
-        ("Replay.waves(" in call or "Replay.schedule(" in call) and status.get(span) in {"DONE", "CACHED"}
+        ("Replay.resolveBuildScripts(" in call or "Replay.compileWorkspace(" in call) and status.get(span) in {"DONE", "CACHED"}
         for span, call in text.items()
     )
     if require_steps and not step and not saw_replay:
@@ -61,7 +61,7 @@ def trace_steps(log, *, require_steps=True):
         "planned_tests": set(), "counts": Counter(), "plan_compiled": set(), "plan_ran": set(),
         "visited": set(), "repeated": set(),
         "preparations": sum(
-            ("Replay.schedule(" in call or "Compiler.prepareTests(" in call) and status.get(span) == "DONE"
+            ("Replay.compileWorkspace(" in call or "Compiler.prepareTests(" in call) and status.get(span) == "DONE"
             for span, call in text.items()
         ),
     }
