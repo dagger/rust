@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::json::Value;
+use crate::json::JsonWriter;
 use crate::toml::{self, TomlValue};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,13 +52,8 @@ where
 {
     vars.into_iter().any(|k| {
         let k = k.as_ref();
-        if DISALLOWED_ENV_PREFIXES.iter().any(|p| k.starts_with(p)) {
-            return true;
-        }
-        if k.starts_with("CARGO_NET_") && !ALLOWED_NET_ENV_VARS.contains(&k) {
-            return true;
-        }
-        false
+        DISALLOWED_ENV_PREFIXES.iter().any(|p| k.starts_with(p))
+            || (k.starts_with("CARGO_NET_") && !ALLOWED_NET_ENV_VARS.contains(&k))
     })
 }
 
@@ -128,17 +123,16 @@ pub fn locked_crates_in(source: &Path, cargo_home: &Path) -> Vec<LockedCrate> {
 }
 
 pub fn print_locked_crates_json() {
-    let items: Vec<Value> = locked_crates()
-        .into_iter()
-        .map(|c| {
-            let mut m = BTreeMap::new();
-            m.insert("checksum".to_string(), Value::Str(c.checksum));
-            m.insert("name".to_string(), Value::Str(c.name));
-            m.insert("version".to_string(), Value::Str(c.version));
-            Value::Object(m)
-        })
-        .collect();
-    println!("{}", Value::Array(items).to_json_string());
+    let crates = locked_crates();
+    let mut w = JsonWriter::new();
+    w.write_array(&crates, |w, c| {
+        w.write_object(|o| {
+            o.field_str("checksum", &c.checksum);
+            o.field_str("name", &c.name);
+            o.field_str("version", &c.version);
+        });
+    });
+    println!("{}", w.into_string());
 }
 
 fn is_valid_name(s: &str) -> bool {

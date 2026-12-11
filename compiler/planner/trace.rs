@@ -1,14 +1,11 @@
-//! Trace filesystem accesses under /src by a workspace build script and all
-//! of its child processes during Cargo planning (plan.sh partial).
+//! Trace filesystem accesses under `/src` by a workspace build script and its
+//! child processes via Linux `ptrace` (`planner trace <program> [args...]`).
 //!
-//!   trace-script <real-binary> [args...]
-//!
-//! When TRACE_SCRIPTS_OUT is unset or empty, execs <real-binary> directly with
-//! zero overhead. Otherwise traces path-taking and directory-reading syscalls
-//! via ptrace and appends deduplicated records to TRACE_SCRIPTS_OUT:
-//!   DIR\t/src/...       (directory opened with O_DIRECTORY or read via getdents)
-//!   PATH\t/src/...      (path probed/opened/statted/readlinked/executed)
-//!   UNSUPPORTED         (ptrace unavailable or unsupported arch -> fall back)
+//! When `TRACE_SCRIPTS_OUT` is unset or empty, execs `<program>` directly.
+//! Otherwise appends deduplicated records:
+//!   `DIR\t/src/...`  — directory opened with `O_DIRECTORY` or read via `getdents*`
+//!   `PATH\t/src/...` — path probed/opened/statted/readlinked/executed
+//!   `UNSUPPORTED`    — `ptrace` unavailable or unsupported arch (triggers full fallback)
 
 use std::collections::{BTreeSet, HashMap};
 use std::env;

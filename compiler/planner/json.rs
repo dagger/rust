@@ -1,8 +1,7 @@
-//! Minimal RFC-8259 JSON parser, canonical serializer, and ActionSpec (zero external crates).
+//! Minimal RFC-8259 JSON parser, streaming canonical serializer, and ActionSpec.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
+use std::fmt::Write as _;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -47,49 +46,93 @@ impl Value {
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.as_object()?.get(key)
     }
+}
 
-    pub fn to_json_string(&self) -> String {
-        let mut out = String::new();
-        self.write_to(&mut out);
-        out
+pub struct JsonWriter {
+    buf: String,
+}
+
+impl JsonWriter {
+    pub fn new() -> Self {
+        Self { buf: String::new() }
     }
 
-    pub fn write_to(&self, out: &mut String) {
-        match self {
-            Value::Null => out.push_str("null"),
-            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            Value::Int(n) => out.push_str(&n.to_string()),
-            Value::Float(f) => {
-                if f.is_finite() {
-                    out.push_str(&f.to_string());
-                } else {
-                    out.push_str("null");
-                }
+    pub fn into_string(self) -> String {
+        self.buf
+    }
+
+    pub fn write_str(&mut self, s: &str) {
+        write_json_str(s, &mut self.buf);
+    }
+
+    pub fn write_bool(&mut self, b: bool) {
+        self.buf.push_str(if b { "true" } else { "false" });
+    }
+
+    pub fn write_object(&mut self, f: impl FnOnce(&mut JsonObject<'_>)) {
+        self.buf.push('{');
+        let mut obj = JsonObject {
+            writer: self,
+            first: true,
+        };
+        f(&mut obj);
+        self.buf.push('}');
+    }
+
+    pub fn write_array<T>(&mut self, items: &[T], mut f: impl FnMut(&mut JsonWriter, &T)) {
+        self.buf.push('[');
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                self.buf.push(',');
             }
-            Value::Str(s) => write_json_str(s, out),
-            Value::Array(items) => {
-                out.push('[');
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    item.write_to(out);
-                }
-                out.push(']');
-            }
-            Value::Object(map) => {
-                out.push('{');
-                for (i, (k, v)) in map.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    write_json_str(k, out);
-                    out.push(':');
-                    v.write_to(out);
-                }
-                out.push('}');
-            }
+            f(self, item);
         }
+        self.buf.push(']');
+    }
+
+    pub fn write_str_array(&mut self, items: &[String]) {
+        self.write_array(items, |w, s| w.write_str(s));
+    }
+}
+
+pub struct JsonObject<'a> {
+    writer: &'a mut JsonWriter,
+    first: bool,
+}
+
+impl JsonObject<'_> {
+    fn write_key(&mut self, key: &str) {
+        if !self.first {
+            self.writer.buf.push(',');
+        }
+        self.first = false;
+        self.writer.write_str(key);
+        self.writer.buf.push(':');
+    }
+
+    pub fn field_str(&mut self, key: &str, val: &str) {
+        self.write_key(key);
+        self.writer.write_str(val);
+    }
+
+    pub fn field_bool(&mut self, key: &str, val: bool) {
+        self.write_key(key);
+        self.writer.write_bool(val);
+    }
+
+    pub fn field_str_array(&mut self, key: &str, items: &[String]) {
+        self.write_key(key);
+        self.writer.write_str_array(items);
+    }
+
+    pub fn field_array<T>(&mut self, key: &str, items: &[T], f: impl FnMut(&mut JsonWriter, &T)) {
+        self.write_key(key);
+        self.writer.write_array(items, f);
+    }
+
+    pub fn field_with(&mut self, key: &str, f: impl FnOnce(&mut JsonWriter)) {
+        self.write_key(key);
+        f(self.writer);
     }
 }
 
@@ -105,7 +148,6 @@ pub fn write_json_str(s: &str, out: &mut String) {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 => {
-                use std::fmt::Write as _;
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c => out.push(c),
@@ -114,7 +156,6 @@ pub fn write_json_str(s: &str, out: &mut String) {
     out.push('"');
 }
 
-/// A recorded command invocation serialized as canonical sorted JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionSpec {
     pub kind: String,
@@ -125,28 +166,20 @@ pub struct ActionSpec {
 
 impl ActionSpec {
     pub fn to_canonical_json(&self) -> String {
-        let mut obj = BTreeMap::new();
-        obj.insert(
-            "argv".to_string(),
-            Value::Array(self.argv.iter().cloned().map(Value::Str).collect()),
-        );
-        obj.insert("cwd".to_string(), Value::Str(self.cwd.clone()));
-        let env_map: BTreeMap<String, Value> = self
-            .env
-            .iter()
-            .map(|(k, v)| (k.clone(), Value::Str(v.clone())))
-            .collect();
-        obj.insert("env".to_string(), Value::Object(env_map));
-        obj.insert("kind".to_string(), Value::Str(self.kind.clone()));
-        Value::Object(obj).to_json_string()
-    }
-
-    #[allow(dead_code)]
-    pub fn read(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path)
-            .map_err(|e| format!("read action spec {}: {e}", path.display()))?;
-        Self::from_json_str(&text)
-            .map_err(|e| format!("parse action spec {}: {e}", path.display()))
+        let mut w = JsonWriter::new();
+        w.write_object(|o| {
+            o.field_str_array("argv", &self.argv);
+            o.field_str("cwd", &self.cwd);
+            o.field_with("env", |w| {
+                w.write_object(|eo| {
+                    for (k, v) in &self.env {
+                        eo.field_str(k, v);
+                    }
+                });
+            });
+            o.field_str("kind", &self.kind);
+        });
+        w.into_string()
     }
 
     pub fn from_json_str(text: &str) -> Result<Self, String> {
@@ -205,7 +238,7 @@ struct Parser<'a> {
     pos: usize,
 }
 
-impl<'a> Parser<'a> {
+impl Parser<'_> {
     fn skip_ws(&mut self) {
         while self.pos < self.bytes.len() {
             match self.bytes[self.pos] {

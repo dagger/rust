@@ -1,11 +1,12 @@
 //! Comprehensive unit tests for the pure-Rust planner (zero external crates).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::graph;
 use crate::json::{self, ActionSpec, Value};
 use crate::package_files;
 use crate::plan::{self, CommandRecord, PlanEnv};
@@ -13,7 +14,7 @@ use crate::plan_inputs::Paths;
 use crate::record;
 use crate::registry;
 use crate::script_cache;
-use crate::sha256;
+use crate::sha256::{self, Sha256};
 use crate::tar;
 use crate::toml::{self, TomlValue};
 use crate::trace::{self, TraceState};
@@ -612,4 +613,207 @@ fn test_record_contains_empty_needle() {
     assert!(record::contains(b"hello world", b"world"));
     assert!(!record::contains(b"hello", b"world"));
     assert!(!record::contains(b"hi", b"longer"));
+}
+
+#[test]
+fn test_command_hash_canonical_format() {
+    let spec = make_action_spec(
+        "rustc",
+        "/src",
+        "rustc",
+        &["--crate-name", "demo", "-C", "opt-level=2"],
+        &[("Z_KEY", "last"), ("A_KEY", "first")],
+    );
+    let expected_payload =
+        b"dir\0/src/crates/demo\0out\0/t/debug/deps/out\0argv\0rustc\0--crate-name\0demo\0-C\0opt-level=2\0env\0A_KEY=first\0Z_KEY=last";
+    let expected = sha256::hex(expected_payload);
+    let actual = plan::command_hash("/src/crates/demo", "/t/debug/deps/out", &spec);
+    assert_eq!(actual, expected);
+    assert_eq!(actual.len(), 64);
+
+    // Changing dir, out, argv, or env must change the hash.
+    assert_ne!(
+        actual,
+        plan::command_hash("/src/crates/other", "/t/debug/deps/out", &spec)
+    );
+    assert_ne!(
+        actual,
+        plan::command_hash("/src/crates/demo", "/t/release/deps/out", &spec)
+    );
+
+    // Empty env still terminates cleanly with "\0env\0".
+    let empty_env_spec = make_action_spec("rustc", "/src", "rustc", &["--version"], &[]);
+    assert_eq!(
+        plan::command_hash("/src", "", &empty_env_spec),
+        sha256::hex(b"dir\0/src\0out\0\0argv\0rustc\0--version\0env\0")
+    );
+
+    // Streaming Sha256 matches one-shot across chunk boundaries.
+    let data: Vec<u8> = (0..257u16).map(|i| (i & 0xff) as u8).collect();
+    let mut h = Sha256::new();
+    for chunk in data.chunks(17) {
+        h.update(chunk);
+    }
+    assert_eq!(h.finish_hex(), sha256::hex(&data));
+}
+
+#[test]
+fn test_extract_opt_level_all_levels_and_last_wins() {
+    let argv = |args: &[&str]| -> Vec<String> {
+        let mut v = vec!["rustc".to_string()];
+        v.extend(args.iter().map(|s| (*s).to_string()));
+        v
+    };
+
+    assert_eq!(plan::extract_opt_level(&argv(&["--crate-name", "a"])), "");
+    for level in ["0", "1", "2", "3", "s", "z"] {
+        assert_eq!(
+            plan::extract_opt_level(&argv(&["-C", &format!("opt-level={level}")])),
+            level
+        );
+        assert_eq!(
+            plan::extract_opt_level(&argv(&[&format!("-Copt-level={level}")])),
+            level
+        );
+        assert_eq!(
+            plan::extract_opt_level(&argv(&[&format!("--codegen=opt-level={level}")])),
+            level
+        );
+    }
+
+    // Last flag wins regardless of spelling.
+    assert_eq!(
+        plan::extract_opt_level(&argv(&[
+            "-C",
+            "opt-level=3",
+            "-Copt-level=0",
+            "-C",
+            "debuginfo=2",
+        ])),
+        "0"
+    );
+    assert_eq!(
+        plan::extract_opt_level(&argv(&["-Copt-level=2", "-C", "opt-level=z"])),
+        "z"
+    );
+}
+
+#[test]
+fn test_extract_lto_modes_and_overrides() {
+    let argv = |args: &[&str]| -> Vec<String> {
+        let mut v = vec!["rustc".to_string()];
+        v.extend(args.iter().map(|s| (*s).to_string()));
+        v
+    };
+
+    assert!(!plan::extract_lto(&argv(&["--crate-name", "a"])));
+    assert!(plan::extract_lto(&argv(&["-Clto"])));
+    assert!(plan::extract_lto(&argv(&["-C", "lto"])));
+    for on in ["fat", "thin", "yes", "true", "y"] {
+        assert!(
+            plan::extract_lto(&argv(&[&format!("-Clto={on}")])),
+            "expected -Clto={on} => true"
+        );
+        assert!(
+            plan::extract_lto(&argv(&["-C", &format!("lto={on}")])),
+            "expected -C lto={on} => true"
+        );
+    }
+    for off in ["off", "no", "false", "n"] {
+        assert!(
+            !plan::extract_lto(&argv(&["-Clto=thin", "-C", &format!("lto={off}")])),
+            "expected override lto={off} => false"
+        );
+        assert!(
+            !plan::extract_lto(&argv(&["-Clto", &format!("-Clto={off}")])),
+            "expected override -Clto={off} => false"
+        );
+    }
+    // Re-enabling after an off flag wins.
+    assert!(plan::extract_lto(&argv(&["-Clto=off", "-C", "lto=thin"])));
+}
+
+#[test]
+fn test_final_plan_emits_command_hash_opt_level_and_lto() {
+    let tmp = TempDir::new("plan-fields");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let cargo_home = tmp.path().join("cargo");
+    let pkg_dir = source.join("app");
+    let out_dir = target.join("release/build/app-1/out");
+    fs::create_dir_all(&pkg_dir).unwrap();
+    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&boot).unwrap();
+    fs::create_dir_all(&out_dir).unwrap();
+    write_file(&boot.join("launcher-readers"), "");
+    write_file(&pkg_dir.join("src/lib.rs"), "pub fn f() {}\n");
+    write_file(&out_dir.join("libapp.rlib"), "");
+
+    let spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "app",
+            "--emit=dep-info,metadata,link",
+            "--crate-type",
+            "lib",
+            "-C",
+            "opt-level=3",
+            "-Clto=thin",
+            "--out-dir",
+            &out_dir.to_string_lossy(),
+            "app/src/lib.rs",
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &pkg_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+        ],
+    );
+    write_file(
+        &records.join("app-1.json"),
+        &format!("{}\n", spec.to_canonical_json()),
+    );
+    write_file(&records.join("cargo.jsonl"), "");
+
+    let env_cfg = PlanEnv {
+        target,
+        source,
+        view: tmp.path().join("view"),
+        cargo_home,
+        boot,
+        answers: tmp.path().join("answers"),
+        built: tmp.path().join("built"),
+    };
+    let cmds = plan::load_commands(&records).unwrap();
+    plan::final_plan(&records, &cmds, &[], &env_cfg).unwrap();
+
+    let plan_val = json::parse(&fs::read_to_string(records.join("plan.json")).unwrap()).unwrap();
+    let unit = &plan_val.get("units").and_then(Value::as_array).unwrap()[0];
+    assert_eq!(unit.get("optLevel").and_then(Value::as_str), Some("3"));
+    assert_eq!(unit.get("lto").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        unit.get("commandHash").and_then(Value::as_str),
+        Some(
+            plan::command_hash(&pkg_dir.to_string_lossy(), &out_dir.to_string_lossy(), &spec)
+                .as_str()
+        )
+    );
+}
+
+#[test]
+fn test_graph_topo_sort_order_and_cycle_detection() {
+    let mut deps = BTreeMap::new();
+    deps.insert("c".to_string(), BTreeSet::from(["b".to_string()]));
+    deps.insert("b".to_string(), BTreeSet::from(["a".to_string()]));
+    deps.insert("a".to_string(), BTreeSet::new());
+    assert_eq!(graph::topo_sort(&deps).unwrap(), vec!["a", "b", "c"]);
+
+    let mut cyc = BTreeMap::new();
+    cyc.insert("a".to_string(), BTreeSet::from(["b".to_string()]));
+    cyc.insert("b".to_string(), BTreeSet::from(["a".to_string()]));
+    assert!(graph::topo_sort(&cyc).is_err());
 }

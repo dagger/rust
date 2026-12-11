@@ -1,9 +1,4 @@
-//! Cargo runs this while it plans, in place of the compiler (RUSTC_WRAPPER),
-//! of rustdoc, of a test runner and of a build script: the name it is run
-//! under says which. It writes the exact invocation (working directory,
-//! Cargo's environment, arguments) as a canonical JSON action spec, and leaves
-//! what Cargo expects in return: placeholders for a compiler's outputs, or
-//! what a build script printed when it ran in a step of its own.
+//! Cargo invocation recorder for `RUSTC_WRAPPER`, `RUSTDOC`, test runners, and build scripts.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -19,30 +14,37 @@ use std::process::{exit, Command};
 use crate::json::ActionSpec;
 use crate::sha256;
 
-/// What belongs to this recording, to the shell and the job server of the
-/// moment, or to the engine's tracing of this one step. Everything else
-/// Cargo passes is kept, including variables a build script sets with
-/// cargo:rustc-env.
 const OWN: &[&str] = &[
-    "CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "RUSTC_WRAPPER", "RUSTDOC", "REC", "TRACE_SCRIPTS_OUT", "PWD", "OLDPWD",
-    "SHLVL", "_", "HOSTNAME", "TRACEPARENT", "TRACESTATE", "BAGGAGE",
+    "CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS", "MAKELEVEL",
+    "RUSTC_WRAPPER", "RUSTDOC", "REC", "TRACE_SCRIPTS_OUT",
+    "PWD", "OLDPWD", "SHLVL", "_", "HOSTNAME",
+    "TRACEPARENT", "TRACESTATE", "BAGGAGE",
 ];
 const OWN_PREFIXES: &[&str] = &["OTEL_", "DAGGER_", "_DAGGER_"];
-
-/// What rustup and Clippy's launcher add to the environment (plan.rs).
-const LAUNCHER: &[&str] = &["CLIPPY_ARGS", "RUSTC_WORKSPACE_WRAPPER", "RUSTUP_TOOLCHAIN_SOURCE", "RUST_RECURSION_COUNT"];
+const LAUNCHER: &[&str] = &[
+    "CLIPPY_ARGS",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTUP_TOOLCHAIN_SOURCE",
+    "RUST_RECURSION_COUNT",
+];
 
 pub fn entry() {
     let mut args: Vec<OsString> = env::args_os().collect();
-    let name = Path::new(&args.remove(0)).file_name().map(|n| n.to_owned()).unwrap_or_default();
-    match name.to_str() {
-        // Cargo also passes the probe runner to rustdoc. The default runner
-        // replays the command, as Cargo would use without the recording.
+    let argv0 = args.remove(0);
+    let name = Path::new(&argv0)
+        .file_name()
+        .map(OsStr::to_owned)
+        .unwrap_or_default();
+    let res = match name.to_str() {
+        // Cargo passes our probe runner to rustdoc via `--test-runtool`; strip it
+        // so replayed doctests use the default runner.
         Some("record-rustdoc") => {
             let mut kept = Vec::new();
             let mut i = 0;
             while i < args.len() {
-                if args[i] == "--test-runtool" && args.get(i + 1).is_some_and(|a| a == "/tmp/record-runner") {
+                if args[i] == "--test-runtool"
+                    && args.get(i + 1).is_some_and(|a| a == "/tmp/record-runner")
+                {
                     i += 2;
                 } else {
                     kept.push(args[i].clone());
@@ -63,20 +65,37 @@ pub fn entry() {
             let program = args.remove(0);
             compiler("rustc", program, args)
         }
+    };
+    match res {
+        Ok(code) => exit(code),
+        Err(err) => {
+            eprintln!("record: {err}");
+            exit(1);
+        }
     }
 }
 
-/// Record a compiler, rustdoc or test runner invocation.
-fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
-    let records = PathBuf::from(env::var_os("REC").expect("REC is not set"));
-    let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> Result<i32, String> {
+    let records = PathBuf::from(env::var_os("REC").ok_or("REC is not set")?);
+    let after = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     let mut name = after("--crate-name").unwrap_or_default();
     let out = after("--out-dir").map(PathBuf::from);
     if kind == "rustc" && !args.iter().any(|a| a.as_bytes().starts_with(b"--json=")) {
         name = OsString::new();
     }
     let stem = match (kind, name.is_empty(), &out) {
-        ("run", _, _) => join(&[b"run-", Path::new(&program).file_name().unwrap_or_default().as_bytes()]),
+        ("run", _, _) => join(&[
+            b"run-",
+            Path::new(&program)
+                .file_name()
+                .unwrap_or_default()
+                .as_bytes(),
+        ]),
         ("rustdoc", false, _) => join(&[name.as_bytes(), b"-doctest"]),
         (_, false, Some(out)) => {
             let unit = out.parent().and_then(Path::file_name).unwrap_or_default();
@@ -84,13 +103,13 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
         }
         _ => run(&program, &args),
     };
-    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&records).map_err(|e| format!("mkdir {}: {e}", records.display()))?;
     let file = records.join(OsStr::from_bytes(&join(&[&stem, b".json"])));
-    let recorded_bytes = record(&file, kind, &program, &args, &[]);
+    let recorded_bytes = record(&file, kind, &program, &args, &[])?;
     if kind != "rustc" {
-        exit(0);
+        return Ok(0);
     }
-    let out = out.unwrap();
+    let out = out.ok_or("rustc invocation missing --out-dir")?;
     let built = Path::new("/built").join(OsStr::from_bytes(&stem));
     let given = fs::read("/built/sums").is_ok_and(|sums| {
         let sum_hex = sha256::hex(&recorded_bytes);
@@ -98,73 +117,90 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
             .filter_map(|line| line.strip_prefix(&stem[..])?.strip_prefix(b" "))
             .any(|sum| sum == sum_hex.as_bytes())
     });
+
     if !given
-        && fs::read("/boot/required")
-            .is_ok_and(|list| list.split(|b| *b == b'\n').any(|line| line == out.as_os_str().as_bytes()))
+        && fs::read("/boot/required").is_ok_and(|list| {
+            list.split(|b| *b == b'\n')
+                .any(|line| line == out.as_os_str().as_bytes())
+        })
     {
-        fs::write(with_suffix(&file, ".real"), b"").unwrap();
-        let status = Command::new(&program).args(&args).status();
-        if status.as_ref().is_ok_and(|status| status.success()) {
-            if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/planner").is_file() {
-                let mut extra = Vec::new();
-                let mut prev: &[u8] = b"";
-                for arg in &args {
-                    let a = arg.as_bytes();
-                    if prev == b"-C" {
-                        if let Some(value) = a.strip_prefix(b"extra-filename=") {
-                            extra = value.to_vec();
-                        }
-                    }
-                    prev = a;
-                }
-                let bin = out.join(OsStr::from_bytes(&join(&[name.as_bytes(), &extra])));
-                let real_bin = PathBuf::from(OsString::from_vec(join(&[
-                    bin.as_os_str().as_bytes(),
-                    b".real-bin",
-                ])));
-                let _ = fs::remove_file(&real_bin);
-                if bin.is_file() && fs::rename(&bin, &real_bin).is_ok() {
-                    let wrapper = join(&[
-                        b"#!/bin/sh\nexec /w/planner trace ",
-                        &sh_quote(real_bin.as_os_str().as_bytes()),
-                        b" \"$@\"\n",
-                    ]);
-                    let _ = fs::write(&bin, wrapper);
-                    let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
-                }
-            }
-            exit(0);
-        }
-        fs::write(with_suffix(&file, ".failed"), b"").unwrap();
-        exit(status.ok().and_then(|status| status.code()).unwrap_or(1));
+        return compile_real(&file, &out, &name, &program, &args);
     }
 
-    let mut extra = Vec::new();
+    emit_placeholders(&file, &out, &built, &name, &args, given)
+}
+
+fn compile_real(
+    file: &Path,
+    out: &Path,
+    name: &OsStr,
+    program: &OsStr,
+    args: &[OsString],
+) -> Result<i32, String> {
+    let real_marker = with_suffix(file, ".real");
+    fs::write(&real_marker, b"").map_err(|e| format!("write {}: {e}", real_marker.display()))?;
+    let status = Command::new(program).args(args).status();
+    if status.as_ref().is_ok_and(|s| s.success()) {
+        if name.as_bytes().starts_with(b"build_script_") && Path::new("/w/planner").is_file() {
+            wrap_traced_build_script(out, name, args);
+        }
+        return Ok(0);
+    }
+    let failed_marker = with_suffix(file, ".failed");
+    fs::write(&failed_marker, b"")
+        .map_err(|e| format!("write {}: {e}", failed_marker.display()))?;
+    Ok(status.ok().and_then(|s| s.code()).unwrap_or(1))
+}
+
+fn wrap_traced_build_script(out: &Path, name: &OsStr, args: &[OsString]) {
+    let extra = extra_filename(args);
+    let bin = out.join(OsStr::from_bytes(&join(&[name.as_bytes(), &extra])));
+    let real_bin = PathBuf::from(OsString::from_vec(join(&[
+        bin.as_os_str().as_bytes(),
+        b".real-bin",
+    ])));
+    let _ = fs::remove_file(&real_bin);
+    if bin.is_file() && fs::rename(&bin, &real_bin).is_ok() {
+        let wrapper = join(&[
+            b"#!/bin/sh\nexec /w/planner trace ",
+            &sh_quote(real_bin.as_os_str().as_bytes()),
+            b" \"$@\"\n",
+        ]);
+        let _ = fs::write(&bin, wrapper);
+        let _ = fs::set_permissions(&bin, fs::Permissions::from_mode(0o755));
+    }
+}
+
+fn emit_placeholders(
+    file: &Path,
+    out: &Path,
+    built: &Path,
+    name: &OsStr,
+    args: &[OsString],
+    given: bool,
+) -> Result<i32, String> {
+    let extra = extra_filename(args);
     let mut emit: &[u8] = b"";
     let mut types: Vec<&[u8]> = Vec::new();
     let mut harness = false;
     let mut root: Option<PathBuf> = None;
     let mut previous: &[u8] = b"";
-    for arg in &args {
+    let cwd = env::current_dir().map_err(|e| format!("current_dir: {e}"))?;
+    for arg in args {
         let a = arg.as_bytes();
         if let Some(modes) = a.strip_prefix(b"--emit=") {
             emit = modes;
         }
         harness |= a == b"--test";
         if root.is_none() && a.ends_with(b".rs") && Path::new(arg).is_file() {
-            root = Some(env::current_dir().unwrap().join(arg));
+            root = Some(cwd.join(arg));
         }
-        match previous {
-            b"-C" => {
-                if let Some(value) = a.strip_prefix(b"extra-filename=") {
-                    extra = value.to_vec();
-                }
-            }
-            b"--crate-type" => types.push(a),
-            _ => {}
+        if previous == b"--crate-type" {
+            types.push(a);
         }
         previous = a;
     }
+
     let named = |prefix: &str, suffix: &str| {
         out.join(OsStr::from_bytes(&join(&[
             prefix.as_bytes(),
@@ -173,7 +209,7 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
             suffix.as_bytes(),
         ])))
     };
-    fs::create_dir_all(&out).unwrap();
+    fs::create_dir_all(out).map_err(|e| format!("mkdir {}: {e}", out.display()))?;
     let root = root.unwrap_or_default();
     let dep_info = named("", ".d");
     fs::write(
@@ -187,23 +223,29 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
             b":\n",
         ]),
     )
-    .unwrap();
+    .map_err(|e| format!("write {}: {e}", dep_info.display()))?;
+
     if given {
-        for entry in fs::read_dir(&built).unwrap() {
-            let entry = entry.unwrap();
+        let rd = fs::read_dir(built).map_err(|e| format!("read_dir {}: {e}", built.display()))?;
+        for entry in rd {
+            let entry = entry.map_err(|e| format!("read_dir entry: {e}"))?;
             if entry.file_name().as_bytes().ends_with(b".d") {
                 continue;
             }
             let link = out.join(entry.file_name());
             let _ = fs::remove_file(&link);
-            symlink(entry.path(), &link).unwrap();
+            symlink(entry.path(), &link)
+                .map_err(|e| format!("symlink {}: {e}", link.display()))?;
         }
-        fs::write(with_suffix(&file, ".served"), b"").unwrap();
-        exit(0);
+        let served = with_suffix(file, ".served");
+        fs::write(&served, b"").map_err(|e| format!("write {}: {e}", served.display()))?;
+        return Ok(0);
     }
+
     let emits = |mode: &[u8]| emit.split(|b| *b == b',').any(|m| m == mode);
     if emits(b"metadata") {
-        fs::write(named("lib", ".rmeta"), b"").unwrap();
+        let p = named("lib", ".rmeta");
+        fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
     }
     if emits(b"link") {
         if harness || types.is_empty() {
@@ -218,34 +260,46 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> ! {
                     } else {
                         b"#!/bin/sh\nexit 0\n"
                     };
-                    fs::write(&program, stub).unwrap();
-                    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+                    fs::write(&program, stub)
+                        .map_err(|e| format!("write {}: {e}", program.display()))?;
+                    fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
+                        .map_err(|e| format!("chmod {}: {e}", program.display()))?;
                 }
-                b"lib" | b"rlib" => fs::write(named("lib", ".rlib"), b"").unwrap(),
-                b"proc-macro" | b"dylib" | b"cdylib" => fs::write(named("lib", ".so"), b"").unwrap(),
-                b"staticlib" => fs::write(named("lib", ".a"), b"").unwrap(),
+                b"lib" | b"rlib" => {
+                    let p = named("lib", ".rlib");
+                    fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
+                }
+                b"proc-macro" | b"dylib" | b"cdylib" => {
+                    let p = named("lib", ".so");
+                    fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
+                }
+                b"staticlib" => {
+                    let p = named("lib", ".a");
+                    fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
+                }
                 _ => {}
             }
         }
     }
-    exit(0)
+    Ok(0)
 }
 
-/// Stand in for a build script: record how Cargo started it, and print what
-/// the script printed when it ran in a step of its own, if it has.
-fn script(program: OsString, args: Vec<OsString>) -> ! {
-    let records = PathBuf::from(env::var_os("REC").expect("REC is not set")).join("scripts");
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is not set"));
-    let unit = out.parent().unwrap();
+fn script(program: OsString, args: Vec<OsString>) -> Result<i32, String> {
+    let records = PathBuf::from(env::var_os("REC").ok_or("REC is not set")?).join("scripts");
+    let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
+    let unit = out.parent().ok_or("OUT_DIR has no parent")?;
     let package = unit.parent().and_then(Path::file_name).unwrap_or_default();
     let stem = join(&[
         package.as_bytes(),
         b"-",
         unit.file_name().unwrap_or_default().as_bytes(),
     ]);
-    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&records).map_err(|e| format!("mkdir {}: {e}", records.display()))?;
     let file = records.join(OsStr::from_bytes(&join(&[&stem, b".json"])));
-    let mut directory = env::current_dir().unwrap().into_os_string().into_vec();
+    let mut directory = env::current_dir()
+        .map_err(|e| format!("current_dir: {e}"))?
+        .into_os_string()
+        .into_vec();
     directory.push(b'/');
     let reads_launcher = directory.starts_with(b"/src/")
         || fs::read("/boot/launcher-readers").is_ok_and(|readers| contains(&readers, &directory));
@@ -267,25 +321,37 @@ fn script(program: OsString, args: Vec<OsString>) -> ! {
             _ => env::remove_var("LD_LIBRARY_PATH"),
         }
     }
-    let recorded_bytes = record(&file, "script", &program, &args, &dropped);
+    let recorded_bytes = record(&file, "script", &program, &args, &dropped)?;
     let key = &sha256::hex(&recorded_bytes)[..32];
-    fs::write(with_suffix(&file, ".key"), format!("{key}\n")).unwrap();
+    let key_file = with_suffix(&file, ".key");
+    fs::write(&key_file, format!("{key}\n"))
+        .map_err(|e| format!("write {}: {e}", key_file.display()))?;
     let served = with_suffix(&file, ".served");
     match fs::read(Path::new("/answers").join(key)) {
         Ok(answer) => {
-            fs::write(&served, b"").unwrap();
-            std::io::stdout().write_all(&answer).unwrap();
+            fs::write(&served, b"").map_err(|e| format!("write {}: {e}", served.display()))?;
+            std::io::stdout()
+                .write_all(&answer)
+                .map_err(|e| format!("write answer stdout: {e}"))?;
         }
         Err(_) => {
             let _ = fs::remove_file(&served);
         }
     }
-    exit(0)
+    Ok(0)
 }
 
-/// Write an invocation as a canonical JSON action spec and return its bytes.
-fn record(file: &Path, kind: &str, program: &OsStr, args: &[OsString], dropped: &[&str]) -> Vec<u8> {
-    let cwd = env::current_dir().unwrap().to_string_lossy().into_owned();
+fn record(
+    file: &Path,
+    kind: &str,
+    program: &OsStr,
+    args: &[OsString],
+    dropped: &[&str],
+) -> Result<Vec<u8>, String> {
+    let cwd = env::current_dir()
+        .map_err(|e| format!("current_dir: {e}"))?
+        .to_string_lossy()
+        .into_owned();
     let mut env_map = BTreeMap::new();
     for (name, value) in env::vars_os() {
         let k = name.to_string_lossy().into_owned();
@@ -311,24 +377,38 @@ fn record(file: &Path, kind: &str, program: &OsStr, args: &[OsString], dropped: 
     let mut json = spec.to_canonical_json();
     json.push('\n');
     let bytes = json.into_bytes();
-    fs::write(file, &bytes).unwrap();
-    bytes
+    fs::write(file, &bytes).map_err(|e| format!("write {}: {e}", file.display()))?;
+    Ok(bytes)
+}
+
+fn extra_filename(args: &[OsString]) -> Vec<u8> {
+    let mut extra = Vec::new();
+    let mut prev: &[u8] = b"";
+    for arg in args {
+        let a = arg.as_bytes();
+        if prev == b"-C" {
+            if let Some(value) = a.strip_prefix(b"extra-filename=") {
+                extra = value.to_vec();
+            }
+        }
+        prev = a;
+    }
+    extra
 }
 
 fn sh_quote(word: &[u8]) -> Vec<u8> {
     let mut out = vec![b'\''];
-    for b in word {
-        if *b == b'\'' {
+    for &b in word {
+        if b == b'\'' {
             out.extend_from_slice(b"'\\''");
         } else {
-            out.push(*b);
+            out.push(b);
         }
     }
     out.push(b'\'');
     out
 }
 
-/// Run the real program in place of this one.
 fn run(program: &OsStr, args: &[OsString]) -> ! {
     let error = Command::new(program).args(args).exec();
     eprintln!("{}: {error}", Path::new(program).display());
