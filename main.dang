@@ -661,7 +661,7 @@ type Rust {
   }
 
   """Build the workspace (`cargo build`); nothing is written to the project."""
-  pub build(ws: Workspace!): Void @check {
+  pub build(ws: Workspace!): Void {
     action(ws, "build")
   }
 

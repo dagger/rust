@@ -13,7 +13,7 @@ Run these from the Cargo workspace root.
 | `dagger check rust/fmt/stale` | Check formatting staleness against `cargo fmt --all`. |
 | `dagger check --rust --check=test` | Run workspace unit tests, integration tests and doctests. |
 | `dagger check --rust --rust-crate=NAME` | Test one package. Repeat the flag to test several. |
-| `dagger check --rust --check=build` | Build the workspace in the engine. |
+| `dagger api call rust build` | Build the workspace in the engine (`cargo build`, discarding outputs). |
 | `dagger generate --rust -y` | Format Rust sources (`cargo fmt --all`) and update `Cargo.lock`. |
 | `dagger generate --rust --generator=fmt -y` | Format Rust sources in-place without touching `Cargo.lock`. |
 | `dagger generate --rust --generator=lockfile -y` | Write or update `Cargo.lock` alone. |

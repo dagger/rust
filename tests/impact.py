@@ -101,6 +101,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     def trace(check, packages=()):
         selectors = [f"--rust-crate={name}" for name in packages]
         command = (["api", "call", "rust", "dev-artifacts", "sync"] if check == "dev-artifacts"
+                   else ["api", "call", "rust", "build"] if check == "build"
                    else ["check", f"rust/{check}"] if "/" in check
                    else ["check", "--rust", f"--check={check}", *selectors])
         return trace_command(f"check {check}", command)
