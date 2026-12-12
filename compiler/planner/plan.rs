@@ -918,7 +918,7 @@ fn collect_runners(commands: &[CommandRecord]) -> BTreeMap<String, &CommandRecor
     runners
 }
 
-fn collect_published_finals(
+pub(crate) fn collect_published_finals(
     cmd: &CommandRecord,
     out: &str,
     out_files: &BTreeSet<String>,
@@ -937,15 +937,17 @@ fn collect_published_finals(
         if file.ends_with(".rmeta") || (!file.contains(&dash_stamp) && any_stamped) {
             continue;
         }
-        let mut published = top.join(file.replacen(&dash_stamp, "", 1));
-        if !file.contains('.') && !published.is_file() {
-            let bin_name = cmd
-                .spec
-                .env
-                .get("CARGO_BIN_NAME")
-                .map_or(file.as_str(), String::as_str);
-            published = top.join(bin_name);
+        let mut filename = file.replacen(&dash_stamp, "", 1);
+        // Cargo restores hyphens in the binary name but keeps rustc's target suffix.
+        if let (Some(bin), Some(name)) = (
+            cmd.spec.env.get("CARGO_BIN_NAME"),
+            cmd.values("--crate-name").first(),
+        ) {
+            if let Some(suffix) = filename.strip_prefix(name) {
+                filename = format!("{bin}{suffix}");
+            }
         }
+        let published = top.join(filename);
         if published.is_file() {
             let pub_str = published.to_string_lossy().into_owned();
             finals.push(ArtifactFile {

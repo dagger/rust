@@ -110,13 +110,19 @@ fn compiler(kind: &str, program: OsString, args: Vec<OsString>) -> Result<i32, S
         return Ok(0);
     }
     let out = out.ok_or("rustc invocation missing --out-dir")?;
-    emit_placeholders(&out, &name, &args)
+    emit_placeholders(&program, &out, &name, &args)
 }
 
-fn emit_placeholders(out: &Path, name: &OsStr, args: &[OsString]) -> Result<i32, String> {
+pub(crate) fn emit_placeholders(
+    compiler: &OsStr,
+    out: &Path,
+    name: &OsStr,
+    args: &[OsString],
+) -> Result<i32, String> {
     let extra = extra_filename(args);
     let mut emit: &[u8] = b"";
     let mut types: Vec<&[u8]> = Vec::new();
+    let mut has_target = false;
     let mut harness = false;
     let mut root: Option<PathBuf> = None;
     let mut previous: &[u8] = b"";
@@ -127,11 +133,14 @@ fn emit_placeholders(out: &Path, name: &OsStr, args: &[OsString]) -> Result<i32,
             emit = modes;
         }
         harness |= a == b"--test";
+        has_target |= a == b"--target" || a.starts_with(b"--target=");
         if root.is_none() && a.ends_with(b".rs") && Path::new(arg).is_file() {
             root = Some(cwd.join(arg));
         }
         if previous == b"--crate-type" {
-            types.push(a);
+            types.extend(a.split(|b| *b == b','));
+        } else if let Some(kinds) = a.strip_prefix(b"--crate-type=") {
+            types.extend(kinds.split(|b| *b == b','));
         }
         previous = a;
     }
@@ -166,40 +175,74 @@ fn emit_placeholders(out: &Path, name: &OsStr, args: &[OsString]) -> Result<i32,
         fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
     }
     if emits(b"link") {
-        if harness || types.is_empty() {
-            types = vec![b"bin"];
-        }
-        for kind in types {
-            match kind {
-                b"bin" => {
-                    let program = named("", "");
-                    let stub: &[u8] = if name.as_bytes().starts_with(b"build_script_") {
-                        b"#!/bin/sh\nexec /tmp/record-script \"$0\" \"$@\"\n"
-                    } else {
-                        b"#!/bin/sh\nexit 0\n"
-                    };
-                    fs::write(&program, stub)
-                        .map_err(|e| format!("write {}: {e}", program.display()))?;
-                    fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
-                        .map_err(|e| format!("chmod {}: {e}", program.display()))?;
-                }
-                b"lib" | b"rlib" => {
-                    let p = named("lib", ".rlib");
-                    fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
-                }
-                b"proc-macro" | b"dylib" | b"cdylib" => {
-                    let p = named("lib", ".so");
-                    fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
-                }
-                b"staticlib" => {
-                    let p = named("lib", ".a");
-                    fs::write(&p, b"").map_err(|e| format!("write {}: {e}", p.display()))?;
-                }
-                _ => {}
+        let binary = harness || types.is_empty() || types.contains(&b"bin".as_slice());
+        let target_dependent_library = types
+            .iter()
+            .any(|kind| matches!(*kind, b"cdylib" | b"dylib" | b"staticlib"));
+        // Ask rustc once per target-sensitive invocation, keeping implicit host builds
+        // and ordinary rlibs free of extra compiler processes.
+        let paths = if has_target && (binary || target_dependent_library) {
+            target_link_paths(compiler, args, out)?
+        } else if binary {
+            vec![named("", "")]
+        } else {
+            types
+                .into_iter()
+                .filter_map(|kind| match kind {
+                    b"lib" | b"rlib" => Some(named("lib", ".rlib")),
+                    b"proc-macro" | b"dylib" | b"cdylib" => Some(named("lib", ".so")),
+                    b"staticlib" => Some(named("lib", ".a")),
+                    _ => None,
+                })
+                .collect()
+        };
+        for path in paths {
+            if binary {
+                let stub: &[u8] = if name.as_bytes().starts_with(b"build_script_") {
+                    b"#!/bin/sh\nexec /tmp/record-script \"$0\" \"$@\"\n"
+                } else {
+                    b"#!/bin/sh\nexit 0\n"
+                };
+                fs::write(&path, stub).map_err(|e| format!("write {}: {e}", path.display()))?;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                    .map_err(|e| format!("chmod {}: {e}", path.display()))?;
+            } else {
+                fs::write(&path, b"").map_err(|e| format!("write {}: {e}", path.display()))?;
             }
         }
     }
     Ok(0)
+}
+
+fn target_link_paths(
+    compiler: &OsStr,
+    args: &[OsString],
+    out: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let output = Command::new(compiler)
+        .args(args)
+        .arg("--print=file-names")
+        .output()
+        .map_err(|e| format!("run rustc --print=file-names: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "rustc --print=file-names failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    output
+        .stdout
+        .split(|b| *b == b'\n')
+        .filter(|s| !s.is_empty())
+        .map(|line| {
+            let name = OsStr::from_bytes(line);
+            if Path::new(name).file_name() != Some(name) {
+                return Err(format!("unexpected rustc output filename: {name:?}"));
+            }
+            Ok(out.join(name))
+        })
+        .collect()
 }
 
 fn script(program: OsString, args: Vec<OsString>) -> Result<i32, String> {

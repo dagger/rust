@@ -1626,6 +1626,77 @@ fn test_record_filter_env_preserves_and_normalizes_rustdoc_for_scripts() {
 }
 
 #[test]
+fn record_uses_target_library_names_for_a_mixed_wasm_crate() {
+    let dir = TempDir::new("wasm-libraries");
+    let args = [
+        "--crate-name",
+        "example",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--crate-type",
+        "cdylib",
+        "--crate-type",
+        "rlib",
+        "-C",
+        "extra-filename=-1234",
+        "--emit=dep-info,metadata,link",
+        "-",
+    ]
+    .map(std::ffi::OsString::from);
+    record::emit_placeholders("rustc".as_ref(), dir.path(), "example".as_ref(), &args).unwrap();
+    for name in [
+        "example-1234.wasm",
+        "libexample-1234.rlib",
+        "libexample-1234.rmeta",
+        "example-1234.d",
+    ] {
+        assert!(
+            dir.path().join(name).is_file(),
+            "missing placeholder {name}"
+        );
+    }
+    assert!(!dir.path().join("libexample-1234.so").exists());
+}
+
+#[test]
+fn record_preserves_target_suffix_when_cargo_renames_a_binary() {
+    let dir = TempDir::new("wasm-bin");
+    let out = dir.path().join("build/example-cli/1234/out");
+    let args = [
+        "--crate-name",
+        "example_cli",
+        "--target=wasm32-unknown-unknown",
+        "--crate-type",
+        "bin",
+        "--emit=dep-info,link",
+        "-",
+    ];
+    let spec = make_action_spec(
+        "rustc",
+        "/src",
+        "rustc",
+        &args,
+        &[("CARGO_BIN_NAME", "example-cli")],
+    );
+    let cmd = CommandRecord::from_parts("command.json".into(), spec, String::new());
+    let args = args.map(std::ffi::OsString::from);
+    record::emit_placeholders("rustc".as_ref(), &out, "example_cli".as_ref(), &args).unwrap();
+    assert!(out.join("example_cli.wasm").is_file());
+
+    let published = dir.path().join("example-cli.wasm");
+    write_file(&published, "");
+    let finals = plan::collect_published_finals(
+        &cmd,
+        out.to_str().unwrap(),
+        &BTreeSet::from(["example_cli.wasm".into()]),
+        &mut BTreeMap::new(),
+    );
+    assert_eq!(finals.len(), 1);
+    assert_eq!(finals[0].name, "example_cli.wasm");
+    assert_eq!(finals[0].path, published.to_string_lossy());
+}
+
+#[test]
 fn test_record_contains_edge_cases() {
     assert!(record::contains(b"", b""));
     assert!(record::contains(b"abc", b""));
