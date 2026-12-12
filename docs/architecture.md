@@ -14,7 +14,7 @@ When you edit one `.rs` file, unchanged third-party crates, unchanged sibling wo
 
 ```
 main.dang
-  Public checks (`check`, `clippy`, `build`, `fmt`, `crates.<name>.test`) and
+  Public checks (`check`, `clippy`, `fmt`, `crates.<name>.test`), `build`/artifacts, and
   settings (`image`/`base`, `linker`, `extraInputs`, `unifyFeatures`,
   `packageEnv`, `testRetries`, `testTimeoutSeconds`, `testFilter`, `denyWarnings`).
   Builds workspace views (`source`, `nonRust`, `manifests`) and compiles two

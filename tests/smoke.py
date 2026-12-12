@@ -148,9 +148,13 @@ def main():
                 print("\n".join(log_path.read_text(errors="replace").splitlines()[-60:]), flush=True)
                 raise AssertionError(f"{label}: exit code {code}; full log: {log_path}")
             print(f"PASS {label}", flush=True)
+            return log_path
 
         def check(label, name, success=True):
-            run(label, ["check", f"rust/{name}"] if "/" in name else ["check", "--rust", f"--check={name}"], success)
+            cmd = (["api", "call", "rust", "build"] if name == "build"
+                   else ["check", f"rust/{name}"] if "/" in name
+                   else ["check", "--rust", f"--check={name}"])
+            run(label, cmd, success)
 
         def built(label, function, expected, binary="debug/smoke-app"):
             output = args.output / label
@@ -182,6 +186,12 @@ def main():
         configure("locked = true")
 
         run("all-checks", ["check", "--rust"])
+        listed = run("list-checks", ["check", "-l", "--all", "--rust"]).read_text(errors="replace")
+        assert "rust/check" in listed or "check" in listed, listed
+        assert "rust/build" not in listed and not any(
+            cols[0] == "build" or (len(cols) > 1 and cols[1] == "build")
+            for cols in (line.split() for line in listed.splitlines()) if cols
+        ), listed
         built("artifacts", "artifacts", 42)
         built("development-without-commit", "dev-artifacts", 42)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the five Rust checks after independent edits to pinned upstream projects."""
+"""Exercise the four Rust checks after independent edits to pinned upstream projects."""
 import json
 from pathlib import Path
 import re
@@ -18,7 +18,7 @@ SOURCES = {
     "fd": ("src/main.rs", None),
     "serde": ("serde/src/lib.rs", "serde_core/src/lib.rs"),
 }
-ACTIONS = ("build", "check", "clippy", "fmt", "test")
+ACTIONS = ("check", "clippy", "fmt", "test")
 EDITED_TARGETS = {
     "ripgrep": {"leaf": ("rg", "ripgrep"), "shared": ("grep_matcher", "grep-matcher")},
     "fd": {"leaf": ("fd", "fd-find")},
@@ -38,7 +38,7 @@ def validate(project, stage, code, trace, ran):
         return f"command exited {code}"
     checks = set(re.findall(r"(?:dag://\?check=rust/|rust/crates/)(\w+) (?:DONE|CACHED)", strip_ansi(trace)))
     if checks != set(ACTIONS):
-        return f"trace did not confirm all five checks: {sorted(checks)}"
+        return f"trace did not confirm all four checks: {sorted(checks)}"
     if stage in ("unchanged", "ignored") and (ran["layers"] or ran["compiled"] or ran["tested"] or ran["counts"]):
         return "identical source inputs re-executed native steps"
     if stage in EDITED_TARGETS[project]:
