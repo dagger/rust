@@ -37,6 +37,9 @@ type Rust {
   `sqlx`, private CAs, or cross toolchains).
   """
   pub base: Container
+
+  """Optional token for the planner's Git credential helper."""
+  pub fetchToken: Secret
   """Pass --locked to Cargo and require an up-to-date Cargo.lock."""
   pub locked: Boolean! = false
   """
@@ -169,6 +172,7 @@ type Rust {
     Rust(
       image: image,
       base: base,
+      fetchToken: fetchToken,
       locked: locked,
       extraPackages: extraPackages,
       perCrate: perCrate,
@@ -225,8 +229,8 @@ type Rust {
     }
   }
 
-  let cargoCommand(kind: String!, packages: [String!]!, exclude: [String!]! = []): [String!]! {
-    (if (kind == "test") { ["test", "--no-run"] } else { [kind] }) + selectedFlags(packages, exclude)
+  let cargoCommand(kind: String!, packages: [String!]!, exclude: [String!]! = [], targetFlags: [String!]! = []): [String!]! {
+    (if (kind == "test") { ["test", "--no-run"] } else { [kind] }) + selectedFlags(packages, exclude) + targetFlags
   }
 
   let baseContainer: Container! {
@@ -255,6 +259,8 @@ type Rust {
         .withMountedFile("/tmp/make-arm64.deb", makeArm64),
       ["sh", "-c", "command -v make >/dev/null || dpkg -i \"/tmp/make-$(dpkg --print-architecture).deb\""],
     )
+      .withoutMount("/tmp/make-amd64.deb")
+      .withoutMount("/tmp/make-arm64.deb")
       .withEnvVariable("CARGO_TARGET_DIR", "/t")
       .withEnvVariable("CARGO_INCREMENTAL", "0")
   }
@@ -395,7 +401,12 @@ type Rust {
       } else {
         preloadCrates(stubbed, archives) rescue stubbed
       }
-      exec(prepared, ["/w/planner", "fetch"] + flags)
+      if (fetchToken == null) {
+        exec(prepared, ["/w/planner", "fetch"] + flags)
+      } else {
+        exec(prepared.withSecretVariable("DAGGER_RUST_FETCH_TOKEN", fetchToken!), ["/w/planner", "fetch"] + flags)
+          .withoutSecretVariable("DAGGER_RUST_FETCH_TOKEN")
+      }
     } else {
       stubbed
     }
@@ -423,14 +434,15 @@ type Rust {
     allScopedPkgs: [String!]!,
     scopedContainers: Map[Container!]!,
     scopedClippyContainers: Map[Container!]!,
+    targetFlags: [String!]! = [],
   ): {{plan: Container!, archives: Directory!, answers: Directory!, extArchives: Directory!, extAnswers: Directory!}}! {
     let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
     let emptyMap: Map[Container!]! = [:]
     let build = if (kind == "build") { null } else {
       planning(source, nonRust, manifestFiles, rust, null, fetched, "build", packages, exclude, workspace,
-        gitArchives, extScopedPkgs, allScopedPkgs, scopedContainers, emptyMap)
+        gitArchives, extScopedPkgs, allScopedPkgs, scopedContainers, emptyMap, targetFlags)
     }
-    let extCommand = ["/w/planner", "plan", kind, "wave-ext"] + cargoCommand(kind, packages, exclude)
+    let extCommand = ["/w/planner", "plan", kind, "wave-ext"] + cargoCommand(kind, packages, exclude, targetFlags)
     let extAns = if (build == null) { null } else { build!.extAnswers }
     let extArc = if (build == null) { gitArchives } else { build!.extArchives }
     let ext = if (extScopedPkgs.isEmpty) {
@@ -442,7 +454,7 @@ type Rust {
     if (!ext.more) {
       {{plan: ext.pass, archives: ext.archives, answers: ext.answers, extArchives: ext.archives, extAnswers: ext.answers}}
     } else {
-      let wsCommand = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages, exclude)
+      let wsCommand = ["/w/planner", "plan", kind, "wave"] + cargoCommand(kind, packages, exclude, targetFlags)
       let ans = if (build == null) { ext.answers } else { ext.answers.withDirectory("/", build!.answers) }
       let arc = if (build == null) { ext.archives } else { ext.archives.withDirectory("/", build!.archives) }
       let ws = if (allScopedPkgs.isEmpty) {
@@ -471,6 +483,7 @@ type Rust {
     packages: [String!]! = [],
     nonRust: Directory = null,
     allowUnify: Boolean! = true,
+    targetFlags: [String!]! = [],
   ): Compiler! {
     let nr = nonRust ?? source.filter(exclude: ["**/*.rs"])
     let manifestFiles = manifests(nr)
@@ -544,7 +557,7 @@ type Rust {
       null
     }
     let passes = planning(source, nr, manifestFiles, rust, lint, fetched,
-      kind, planPackages, planExclude, workspace, gitArchives, extScopedPkgs, scoped.pkgs, scoped.containers, scopedClippy)
+      kind, planPackages, planExclude, workspace, gitArchives, extScopedPkgs, scoped.pkgs, scoped.containers, scopedClippy, targetFlags)
     Compiler(toolchain: rust, clippyToolchain: lint, built: passes.plan, archives: passes.archives,
       source: source, nonRust: nr, manifests: manifestFiles, denyWarnings: denyWarnings,
       workspaceMembers: members, inheriting: inherit, extraInputs: extraInputs, packageEnv: packageEnv,
@@ -556,16 +569,16 @@ type Rust {
     if (packages.length == crates.length) { [] } else { packages }
   }
 
-  let compile(source: Directory!, kind: String!, packages: [String!]! = [], nonRust: Directory = null, allowUnify: Boolean! = true): Compiler {
+  let compile(source: Directory!, kind: String!, packages: [String!]! = [], nonRust: Directory = null, allowUnify: Boolean! = true, targetFlags: [String!]! = []): Compiler {
     validatePackageApt(packageApt)
     if (!perCrate) {
       null
     } else {
-      let primary = followed(planned(source, kind, packages, nonRust, allowUnify)) rescue null
+      let primary = followed(planned(source, kind, packages, nonRust, allowUnify, targetFlags)) rescue null
       if (primary != null or !allowUnify or !unifyFeatures or packages.isEmpty) {
         primary
       } else {
-        followed(planned(source, kind, packages, nonRust, false)) rescue null
+        followed(planned(source, kind, packages, nonRust, false, targetFlags)) rescue null
       }
     }
   }
@@ -688,11 +701,56 @@ type Rust {
     RustCrates(names: workspacePackages(files.source, files.nonRust).map { package => package.name }, tool: self)
   }
 
-  """Build the workspace and return its final artifacts (binaries, libraries)."""
-  pub artifacts(ws: Workspace!): Directory! {
+  """
+  Compile selected packages and targets without running their executables.
+  Empty packages selects the workspace. `bins` and `benches` match Cargo's
+  build target flags; benchmarks keep the build profile. `requirePerCrate`
+  reports planning failures instead of falling back to a single Cargo build.
+  """
+  pub artifacts(
+    ws: Workspace!,
+    packages: [String!]! = [],
+    bins: Boolean! = false,
+    benches: Boolean! = false,
+    requirePerCrate: Boolean! = false,
+  ): Directory! {
+    validatePackageApt(packageApt)
     let files = projectFiles(ws)
-    let build = compile(files.source, "build", [], files.nonRust)
-    if (build != null) { build!.artifacts } else { published(oneCommand(files.source, ["build"])) }
+    let flags = (if (bins) { ["--bins"] } else { [] }) + (if (benches) { ["--benches"] } else { [] })
+    assert("requirePerCrate needs perCrate enabled") { !requirePerCrate or perCrate }
+    let build = if (requirePerCrate) {
+      requirePlan(files.source, "build", packages, files.nonRust, flags)
+    } else {
+      compile(files.source, "build", packages, files.nonRust, false, flags)
+    }
+    if (build != null) {
+      build!.artifacts
+    } else {
+      published(oneCommand(files.source, ["build"], packages: packages, tailArgs: flags))
+    }
+  }
+
+  let requirePlan(source: Directory!, kind: String!, packages: [String!]!, nonRust: Directory!, targets: [String!]! = []): Compiler! {
+    assert("This operation requires per-crate compilation") { perCrate }
+    let candidate = planned(source, kind, packages, nonRust, false, targets)
+    let status: PlanStatus! = JSON.decode(candidate.built.file("/rec/actions/plan.json").contents)
+    assert("Cargo could not produce a per-crate build plan:\n" + candidate.built.stderr) { status.supported }
+    candidate
+  }
+
+  """Compile the workspace's executable test targets and prepare their runtime inputs."""
+  pub testArtifacts(ws: Workspace!): PreparedTests! {
+    assert("Exported tests require a common runtime. Put package-specific runtime dependencies on the base container.") {
+      packageApt.isEmpty and packageTools.isEmpty and packageEnv.isEmpty
+    }
+    assert("Exported tests do not support testRetries or testFilter") { testRetries == 0 and testFilter == null }
+    let files = projectFiles(ws)
+    requirePlan(files.source, "test", [], files.nonRust).prepareTests([], doctests: false)
+  }
+
+  """Run exported test targets on a compatible runtime and return their reports."""
+  pub runTestArtifacts(artifacts: Directory!): Directory! {
+    runTestArtifactDirectory(artifacts, toolchain, testTimeoutSeconds)
   }
 
   """Build and return the same cached artifacts as `artifacts`."""

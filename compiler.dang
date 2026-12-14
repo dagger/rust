@@ -470,9 +470,9 @@ type Compiler {
     }
   }
 
-  let testUnits(plan: RustPlan!, packages: [String!]!): [RustUnit!]! {
+  let testUnits(plan: RustPlan!, packages: [String!]!, doctests: Boolean! = true): [RustUnit!]! {
     requiredUnits(plan, packages).filter { u =>
-      (packages.isEmpty or packages.contains(u.package)) and (u.kind == "test" or u.kind == "doctest")
+      (packages.isEmpty or packages.contains(u.package)) and (u.kind == "test" or (doctests and u.kind == "doctest"))
     }
   }
 
@@ -681,13 +681,13 @@ type Compiler {
     }
   }
 
-  let unitsOf(only: [String!]! = [], tests: Boolean! = false): {{plan: RustPlan!, build: ReplayBuild!}}! {
+  let unitsOf(only: [String!]! = [], tests: Boolean! = false, doctests: Boolean! = true): {{plan: RustPlan!, build: ReplayBuild!}}! {
     let plan: RustPlan! = JSON.decode(built.file("/rec/actions/plan.json").contents)
     # Scan non-Rust symlinks upfront so fixtures/configs stay cached across .rs edits;
     # any broken .rs symlink is caught and settled by /w/unit (tolerate=1).
     let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["/w/unit", "links"]).stdout
     let none: [RustUnit!]! = []
-    let targets = if (tests) { testUnits(plan, only) } else { none }
+    let targets = if (tests) { testUnits(plan, only, doctests) } else { none }
     let build = settledUnits(plan, source, declaredExtras(source, plan, memberDirs(plan), links), true, only, targets)
     if (denyWarnings) {
       let warnings = build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
@@ -713,26 +713,26 @@ type Compiler {
     null
   }
 
-  let testSet(packages: [String!]!): PreparedTests! {
-    let units = unitsOf(packages, true)
+  let testSet(packages: [String!]!, doctests: Boolean!): PreparedTests! {
+    let units = unitsOf(packages, true, doctests)
     units.build.marks.sync
     let runners = units.build.runners.{{id}}
     let commands = units.build.runnerCommands
     let at = 0
     let targets: [TestTarget!]! = []
-    testUnits(units.plan, packages).each { u =>
+    testUnits(units.plan, packages, doctests).each { u =>
       let cmd: [String!]! = JSON.decode(commands[at]!)
       targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id), command: cmd)]
       at += 1
     }
-    PreparedTests(targets: targets, source: source)
+    PreparedTests(targets: targets, source: source, baseMounts: toolchain.mounts)
   }
 
-  pub prepareTests(packages: [String!]!): PreparedTests! {
+  pub prepareTests(packages: [String!]!, doctests: Boolean! = true): PreparedTests! {
     if (packages.length > 1) {
-      testSet(packages) rescue PreparedTests(retryIndividually: true, targets: [], source: source)
+      testSet(packages, doctests) rescue PreparedTests(retryIndividually: true, targets: [], source: source)
     } else {
-      testSet(packages)
+      testSet(packages, doctests)
     }
   }
 }

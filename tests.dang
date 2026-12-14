@@ -3,12 +3,41 @@ type TestTarget {
   let id: String!
   let runner: Container!
   let command: [String!]!
+
+  # Workers supply their own runtime base, including its mounts.
+  let bundle(baseMounts: [String!]!): Directory! {
+    let inputs = runner.mounts.filter { path => !baseMounts.contains(path) }
+    let paths = (inputs + ["/w/unit", command[3]!] + command.takeLast(command.length - 5)).uniq
+    assert("Cannot export a test runner with a mount at the filesystem root") { !paths.contains("/") }
+    let roots = paths.filter { path => !paths.any { parent => parent != path and path.hasPrefix(parent + "/") } }
+    let archive = runner.withExec([
+      "tar", "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner",
+      "-cf", "/tmp/dagger-rust-test.tar", "-C", "/", "--",
+    ] + roots.map { path => path.trimPrefix("/") }).file("/tmp/dagger-rust-test.tar")
+    directory.withFile("runtime.tar", archive).withNewFile("command.json", JSON.encode(command) :: String!)
+  }
 }
 
 type PreparedTests {
   retryIndividually: Boolean! = false
   let targets: [TestTarget!]!
   let source: Directory!
+  baseMounts: [String!]! = []
+
+  """Export one runtime bundle per test executable, grouped into shards."""
+  pub artifacts(shards: Int! = 1): Directory! {
+    assert("Number of test shards must be positive") { shards > 0 }
+    assert("Per-crate plan produced no test targets") { !targets.isEmpty }
+    assert("Number of test shards exceeds the number of test executables") { shards <= targets.length }
+    let index = 0
+    let out = directory
+    targets.each { target =>
+      let shard = (index % shards) + 1
+      out = out.withDirectory("shard-" + `${shard}` + "/" + target.id, target.bundle(baseMounts))
+      index += 1
+    }
+    out
+  }
 
   let configured(base: Container!, retries: Int!, timeoutSeconds: Int!, filter: String): Container! {
     let c = base
@@ -64,4 +93,41 @@ type PreparedTests {
     }
     null
   }
+}
+
+# Each exec is keyed by a single portable harness and its runtime. The shard
+# number only groups those execs and is intentionally absent from their inputs.
+let runTestArtifactDirectory(artifacts: Directory!, runtime: Container!, timeoutSeconds: Int!): Directory! {
+  let ids = artifacts.entries.map { entry => entry.trimSuffix("/") }
+  assert("Test shard contains no test targets") { !ids.isEmpty }
+  let runs = ids.map { id =>
+    let target = artifacts.directory(id)
+    let command: [String!]! = JSON.decode(target.file("command.json").contents)
+    let restored = runtime
+      .withMountedFile("/tmp/dagger-rust-test.tar", target.file("runtime.tar").sync(keyByContent: true))
+      .withExec(["tar", "-xf", "/tmp/dagger-rust-test.tar", "-C", "/"])
+      .withoutMount("/tmp/dagger-rust-test.tar")
+    let configured = if (timeoutSeconds > 0) {
+      restored.withEnvVariable("UNIT_TEST_TIMEOUT", `${timeoutSeconds}`)
+    } else {
+      restored
+    }
+    exec(configured, [
+      "sh", "-ec",
+      "status=0; \"$@\" || status=$?; mkdir -p /res/visual-tests; for path in /src/target/visual_tests /t/visual_tests; do if [ -d \"$path\" ]; then cp -a \"$path/.\" /res/visual-tests/; fi; done; exit \"$status\"",
+      "rust-test",
+    ] + command)
+  }
+  let outcomes = replay.runTests(containers: runs, ids: ids, expectSuccess: true).sync
+  let collected = directory.withDirectory("outcomes", outcomes)
+  let index = 0
+  ids.each { id =>
+    let ran = runs[index]!
+    if (ran.exists("/res/test-count")) {
+      collected = collected.withFile("counts/" + id, ran.file("/res/test-count"))
+    }
+    collected = collected.withDirectory("visual-tests/" + id, ran.directory("/res/visual-tests"))
+    index += 1
+  }
+  collected
 }

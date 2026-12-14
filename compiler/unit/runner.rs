@@ -157,6 +157,12 @@ pub fn run_test_spec(spec: &ActionSpec, cfg: &RunConfig) -> i32 {
     let selection = select_cases(discovered, extra_args, cfg);
     let started = Instant::now();
     let total = selection.to_run.len();
+    if Path::new("/res").is_dir() {
+        if let Err(error) = fs::write("/res/test-count", format!("{total}\n")) {
+            eprintln!("unit: could not write test count: {error}");
+            return 1;
+        }
+    }
     let slots = if total == 0 {
         let _ = writeln!(io::stdout().lock(), "running 0 tests");
         Vec::new()
