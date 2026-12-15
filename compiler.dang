@@ -5,6 +5,7 @@ type RustUnit {
   root: String!
   files: [String!]!
   out: String!
+  executable: String!
   kind: String!
   deps: [String!]!
   external: Boolean!
@@ -722,7 +723,9 @@ type Compiler {
     let targets: [TestTarget!]! = []
     testUnits(units.plan, packages, doctests).each { u =>
       let cmd: [String!]! = JSON.decode(commands[at]!)
-      targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id), command: cmd)]
+      let executablePath = if (u.executable == "") { "" } else { u.out + "/" + u.executable }
+      targets += [TestTarget(package: u.package, id: unitID(u), runner: replayContainer(runners[at]!.id),
+        command: cmd, executablePath: executablePath)]
       at += 1
     }
     PreparedTests(targets: targets, source: source, baseMounts: toolchain.mounts)

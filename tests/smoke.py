@@ -182,6 +182,16 @@ def main():
         configure("locked = true")
 
         run("all-checks", ["check", "--rust"])
+
+        bundles = args.output / "test-bundles"
+        reports = args.output / "bundled-test-reports"
+        run("export-test-bundles", ["api", "call", "rust", "test-artifacts", "artifacts",
+                                    "export", "--path", str(bundles)])
+        run("run-test-bundles", ["api", "call", "rust", "run-test-artifacts",
+                                 "--artifacts", str(bundles / "shard-1"),
+                                 "export", "--path", str(reports)])
+        assert any((reports / "outcomes").glob("cli-*.test")), "the bundle omitted the CLI integration test"
+
         built("artifacts", "artifacts", 42)
         built("development-without-commit", "dev-artifacts", 42)
 

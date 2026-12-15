@@ -3,11 +3,15 @@ type TestTarget {
   let id: String!
   let runner: Container!
   let command: [String!]!
+  let executablePath: String!
 
   # Workers supply their own runtime base, including its mounts.
   let bundle(baseMounts: [String!]!): Directory! {
     let inputs = runner.mounts.filter { path => !baseMounts.contains(path) }
-    let paths = (inputs + ["/w/unit", command[3]!] + command.takeLast(command.length - 5)).uniq
+    # The harness is copied into the runner so tests can hard-link it. Other inputs
+    # are mounted at their runtime paths, which can differ from their compiler outputs.
+    let executable = if (executablePath == "") { [] :: [String!]! } else { [executablePath] }
+    let paths = (inputs + ["/w/unit", command[3]!] + executable).uniq
     assert("Cannot export a test runner with a mount at the filesystem root") { !paths.contains("/") }
     let roots = paths.filter { path => !paths.any { parent => parent != path and path.hasPrefix(parent + "/") } }
     let archive = runner.withExec([
