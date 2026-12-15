@@ -878,6 +878,113 @@ fn test_final_plan_emits_command_hash_opt_level_and_lto() {
 }
 
 #[test]
+fn test_final_plan_only_skips_disabled_binary_helpers() {
+    let tmp = TempDir::new("gated-test-helper");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let out = target.join("debug/build/integration-1/out");
+    write_file(&boot.join("launcher-readers"), "");
+    write_file(
+        &source.join("Cargo.toml"),
+        r#"
+[package]
+name = "example"
+version = "0.1.0"
+
+[features]
+inspect = []
+
+[[bin]]
+name = "inspect-blob"
+required-features = ["inspect"]
+
+[[bin]]
+name = "ordinary-helper"
+"#,
+    );
+    write_file(&source.join("tests/integration.rs"), "fn main() {}");
+    write_file(&out.join("integration"), "");
+    fs::create_dir_all(&records).unwrap();
+    let env_cfg = PlanEnv {
+        target: target.clone(),
+        source: source.clone(),
+        boot,
+        ..PlanEnv::default()
+    };
+
+    let finalize = |helper: &str, cfg: &str, artifacts: &[Value]| {
+        let helper_path = target.join("debug").join(helper);
+        let spec = make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "integration",
+                "--emit=dep-info,metadata,link",
+                "--test",
+                "--cfg",
+                cfg,
+                "--out-dir",
+                &out.to_string_lossy(),
+                "tests/integration.rs",
+            ],
+            &[
+                ("CARGO_MANIFEST_DIR", &source.to_string_lossy()),
+                ("CARGO_PKG_NAME", "example"),
+                (
+                    &format!("CARGO_BIN_EXE_{helper}"),
+                    &helper_path.to_string_lossy(),
+                ),
+            ],
+        );
+        let command = CommandRecord::from_parts(
+            records.join("integration.json"),
+            spec.clone(),
+            spec.to_canonical_json(),
+        );
+        plan::final_plan(&records, &[command], artifacts, &env_cfg)
+    };
+
+    finalize("inspect-blob", "test", &[]).unwrap();
+    for (name, cfg) in [
+        ("inspect-blob", r#"feature="inspect""#),
+        ("ordinary-helper", "test"),
+        ("undeclared-helper", "test"),
+    ] {
+        assert_eq!(
+            finalize(name, cfg, &[]).unwrap_err(),
+            format!(
+                "unowned Cargo binary {}",
+                target.join("debug").join(name).display(),
+            ),
+        );
+    }
+
+    let reported_binary = Value::Object(BTreeMap::from([
+        ("reason".into(), Value::Str("compiler-artifact".into())),
+        (
+            "executable".into(),
+            Value::Str(
+                target
+                    .join("debug/inspect-blob")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        ),
+    ]));
+    assert_eq!(
+        finalize("inspect-blob", "test", &[reported_binary]).unwrap_err(),
+        format!(
+            "unowned Cargo binary {}",
+            target.join("debug/inspect-blob").display(),
+        ),
+    );
+}
+
+#[test]
 fn test_graph_topo_sort_order_and_cycle_detection() {
     let mut deps = BTreeMap::new();
     deps.insert("c".to_string(), BTreeSet::from(["b".to_string()]));

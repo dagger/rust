@@ -1155,18 +1155,88 @@ impl<'a> DescribeCtx<'a> {
     }
 }
 
+fn command_has_feature(cmd: &CommandRecord, feature: &str) -> bool {
+    cmd.values("--cfg").iter().any(|cfg| {
+        cfg.strip_prefix("feature=\"")
+            .and_then(|value| value.strip_suffix('"'))
+            == Some(feature)
+    })
+}
+
+fn required_binary_feature_enabled(
+    cmd: &CommandRecord,
+    feature: &str,
+    outputs: &BTreeMap<String, &CommandRecord>,
+) -> Option<bool> {
+    let Some((dependency, feature)) = feature.split_once('/') else {
+        return Some(command_has_feature(cmd, feature));
+    };
+
+    // A dependency-qualified gate uses the features of the actual extern unit.
+    let dependency = dependency.replace('-', "_");
+    let path = cmd
+        .values("--extern")
+        .iter()
+        .filter_map(|value| value.split_once('='))
+        .find_map(|(name, path)| {
+            (name.rsplit(':').next() == Some(dependency.as_str())).then_some(path)
+        })?;
+    let output = norm_path(Path::new(path));
+    let dependency = outputs.get(output.parent()?.to_str()?)?;
+    Some(command_has_feature(dependency, feature))
+}
+
+fn binary_has_disabled_features(
+    cmd: &CommandRecord,
+    name: &str,
+    outputs: &BTreeMap<String, &CommandRecord>,
+) -> bool {
+    let Some(manifest) = cmd
+        .package_dir()
+        .ok()
+        .and_then(|dir| fs::read_to_string(dir.join("Cargo.toml")).ok())
+        .and_then(|text| toml::parse(&text).ok())
+    else {
+        return false;
+    };
+
+    manifest
+        .get("bin")
+        .and_then(TomlValue::as_array)
+        .and_then(|bins| {
+            bins.iter()
+                .find(|bin| bin.get("name").and_then(TomlValue::as_str) == Some(name))
+        })
+        .and_then(|bin| bin.get("required-features").and_then(TomlValue::as_array))
+        .is_some_and(|features| {
+            features
+                .iter()
+                .filter_map(TomlValue::as_str)
+                .any(|feature| required_binary_feature_enabled(cmd, feature, outputs) == Some(false))
+        })
+}
+
 fn resolve_helper_binaries(
     cmd: &CommandRecord,
     unit_key: &str,
     bins: &BTreeMap<String, (String, String)>,
+    artifacts: &[&Value],
+    outputs: &BTreeMap<String, &CommandRecord>,
 ) -> Result<(Vec<ArtifactInput>, BTreeSet<String>), String> {
     let mut helpers = Vec::new();
     let mut helper_outs = BTreeSet::new();
     for (ename, epath) in &cmd.spec.env {
-        if !ename.starts_with("CARGO_BIN_EXE_") {
+        let Some(name) = ename.strip_prefix("CARGO_BIN_EXE_") else {
             continue;
-        }
+        };
         let Some((hout, hfile)) = bins.get(epath) else {
+            // Cargo can set the path even when a binary's required features are disabled.
+            let built = artifacts.iter().any(|artifact| {
+                artifact.get("executable").and_then(Value::as_str) == Some(epath.as_str())
+            });
+            if !built && binary_has_disabled_features(cmd, name, outputs) {
+                continue;
+            }
             return Err(format!("unowned Cargo binary {epath}"));
         };
         if hout != unit_key {
@@ -1278,7 +1348,8 @@ fn describe(
         }
         ctx.mounted.extend(prebuilt_reads.iter().cloned());
 
-        let (helpers, helper_outs) = resolve_helper_binaries(cmd, &key, &bins)?;
+        let (helpers, helper_outs) =
+            resolve_helper_binaries(cmd, &key, &bins, &artifacts, &ctx.outputs)?;
         let mut deps: BTreeSet<String> = edges.keys().cloned().collect();
         deps.extend(helper_outs);
 
