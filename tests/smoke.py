@@ -187,9 +187,18 @@ def main():
         reports = args.output / "bundled-test-reports"
         run("export-test-bundles", ["api", "call", "rust", "test-artifacts", "artifacts",
                                     "export", "--path", str(bundles)])
+        shard = bundles / "shard-1"
+        mounts = [
+            mount
+            for manifest in shard.glob("*/mounts.json")
+            for mount in json.loads(manifest.read_text())
+        ]
+        objects = {mount["object"] for mount in mounts}
+        assert 0 < len(objects) < len(mounts), "the shard did not share its runtime inputs"
+        assert all((shard / ".inputs" / name).exists() for name in objects)
+        assert not list(shard.rglob("runtime.tar")), "the shard still contains tar bundles"
         run("run-test-bundles", ["api", "call", "rust", "run-test-artifacts",
-                                 "--artifacts", str(bundles / "shard-1"),
-                                 "export", "--path", str(reports)])
+                                 "--artifacts", str(shard), "export", "--path", str(reports)])
         assert any((reports / "outcomes").glob("cli-*.test")), "the bundle omitted the CLI integration test"
 
         built("artifacts", "artifacts", 42)

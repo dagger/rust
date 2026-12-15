@@ -1,3 +1,25 @@
+type TestArtifactMount {
+  path: String!
+  object: String!
+  directory: Boolean!
+  copyFile: Boolean!
+}
+
+type TestArtifactInput {
+  let path: String!
+  let contents: Directory
+  let file: File
+  let copyFile: Boolean!
+
+  let object: String! {
+    if (contents != null) {
+      "directories/" + contents!.digest.split(":").join("-")
+    } else {
+      "files/" + file!.digest.split(":").join("-")
+    }
+  }
+}
+
 type TestTarget {
   let package: String!
   let id: String!
@@ -5,20 +27,19 @@ type TestTarget {
   let command: [String!]!
   let executablePath: String!
 
-  # Workers supply their own runtime base, including its mounts.
-  let bundle(baseMounts: [String!]!): Directory! {
-    let inputs = runner.mounts.filter { path => !baseMounts.contains(path) }
-    # The harness is copied into the runner so tests can hard-link it. Other inputs
-    # are mounted at their runtime paths, which can differ from their compiler outputs.
-    let executable = if (executablePath == "") { [] :: [String!]! } else { [executablePath] }
-    let paths = (inputs + ["/w/unit", command[3]!] + executable).uniq
+  # Keep nested mounts in runner order, and include files added without a mount.
+  let artifactInputs(baseMounts: [String!]!): [TestArtifactInput!]! {
+    let mounts = runner.mounts.filter { path => !baseMounts.contains(path) }
+    let files = ["/w/unit", command[3]!] + (if (executablePath == "") { [] :: [String!]! } else { [executablePath] })
+    let paths = (mounts + files).uniq
     assert("Cannot export a test runner with a mount at the filesystem root") { !paths.contains("/") }
-    let roots = paths.filter { path => !paths.any { parent => parent != path and path.hasPrefix(parent + "/") } }
-    let archive = runner.withExec([
-      "tar", "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner",
-      "-cf", "/tmp/dagger-rust-test.tar", "-C", "/", "--",
-    ] + roots.map { path => path.trimPrefix("/") }).file("/tmp/dagger-rust-test.tar")
-    directory.withFile("runtime.tar", archive).withNewFile("command.json", JSON.encode(command) :: String!)
+    paths.map { path =>
+      if (!files.contains(path) and runner.exists(path, expectedType: ExistsType.DIRECTORY_TYPE)) {
+        TestArtifactInput(path: path, contents: runner.directory(path), copyFile: false)
+      } else {
+        TestArtifactInput(path: path, file: runner.file(path), copyFile: path == executablePath)
+      }
+    }
   }
 }
 
@@ -28,16 +49,35 @@ type PreparedTests {
   let source: Directory!
   baseMounts: [String!]! = []
 
-  """Export one runtime bundle per test executable, grouped into shards."""
+  """Export test manifests and shared runtime inputs grouped by shard."""
   pub artifacts(shards: Int! = 1): Directory! {
     assert("Number of test shards must be positive") { shards > 0 }
     assert("Per-crate plan produced no test targets") { !targets.isEmpty }
     assert("Number of test shards exceeds the number of test executables") { shards <= targets.length }
     let index = 0
     let out = directory
+    let stored: [String!]! = []
     targets.each { target =>
       let shard = (index % shards) + 1
-      out = out.withDirectory("shard-" + `${shard}` + "/" + target.id, target.bundle(baseMounts))
+      let shardPath = "shard-" + `${shard}`
+      let targetPath = shardPath + "/" + target.id
+      let mounts: [TestArtifactMount!]! = []
+      target.artifactInputs(baseMounts).each { input =>
+        let object = input.object
+        let path = shardPath + "/.inputs/" + object
+        let isDirectory = input.contents != null
+        if (!stored.contains(path)) {
+          out = if (isDirectory) {
+            out.withDirectory(path, input.contents!)
+          } else {
+            out.withFile(path, input.file!)
+          }
+          stored += [path]
+        }
+        mounts += [TestArtifactMount(path: input.path, object: object, directory: isDirectory, copyFile: input.copyFile)]
+      }
+      out = out.withNewFile(targetPath + "/command.json", JSON.encode(target.command) :: String!)
+        .withNewFile(targetPath + "/mounts.json", JSON.encode(mounts) :: String!)
       index += 1
     }
     out
@@ -65,15 +105,22 @@ type PreparedTests {
     retries: Int! = 0,
     timeoutSeconds: Int! = 0,
     filter: String = null,
+    retryWithWorkspace: Boolean! = true,
   ): Void {
     let selected = targets.filter { target => package == null or target.package == package }
     if (!selected.isEmpty) {
+      let expect = if (retryWithWorkspace) { ReturnType.ANY } else { ReturnType.SUCCESS }
       let pass1 = selected.map { target =>
-        exec(configured(target.runner, retries, timeoutSeconds, filter), target.command, ReturnType.ANY)
+        exec(configured(target.runner, retries, timeoutSeconds, filter), target.command, expect)
       }
-      let outcomes = replay.runTests(containers: pass1, ids: selected.map { target => target.id })
-      let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
-        hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
+      let outcomes = replay.runTests(containers: pass1, ids: selected.map { target => target.id },
+        expectSuccess: !retryWithWorkspace).sync
+      let failed = if (retryWithWorkspace) {
+        outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
+          hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
+        }
+      } else {
+        [] :: [String!]!
       }
       let retryTargets = selected.filter { target => failed.contains(target.id) }
       if (!retryTargets.isEmpty) {
@@ -99,18 +146,39 @@ type PreparedTests {
   }
 }
 
+let restoreTestArtifactInputs(artifacts: Directory!, target: Directory!, runtime: Container!): Container! {
+  if (target.exists("mounts.json")) {
+    let mounts: [TestArtifactMount!]! = JSON.decode(target.file("mounts.json").contents)
+    mounts.reduce(runtime) { restored, mount =>
+      let path = ".inputs/" + mount.object
+      if (mount.directory) {
+        restored.withMountedDirectory(mount.path, artifacts.directory(path))
+      } else {
+        let file = artifacts.file(path).sync(keyByContent: true)
+        if (mount.copyFile) {
+          restored.withFile(mount.path, file)
+        } else {
+          restored.withMountedFile(mount.path, file)
+        }
+      }
+    }
+  } else {
+    runtime
+      .withMountedFile("/tmp/dagger-rust-test.tar", target.file("runtime.tar").sync(keyByContent: true))
+      .withExec(["tar", "-xf", "/tmp/dagger-rust-test.tar", "-C", "/"])
+      .withoutMount("/tmp/dagger-rust-test.tar")
+  }
+}
+
 # Each exec is keyed by a single portable harness and its runtime. The shard
 # number only groups those execs and is intentionally absent from their inputs.
 let runTestArtifactDirectory(artifacts: Directory!, runtime: Container!, timeoutSeconds: Int!): Directory! {
-  let ids = artifacts.entries.map { entry => entry.trimSuffix("/") }
+  let ids = artifacts.entries.map { entry => entry.trimSuffix("/") }.filter { id => id != ".inputs" }
   assert("Test shard contains no test targets") { !ids.isEmpty }
   let runs = ids.map { id =>
     let target = artifacts.directory(id)
     let command: [String!]! = JSON.decode(target.file("command.json").contents)
-    let restored = runtime
-      .withMountedFile("/tmp/dagger-rust-test.tar", target.file("runtime.tar").sync(keyByContent: true))
-      .withExec(["tar", "-xf", "/tmp/dagger-rust-test.tar", "-C", "/"])
-      .withoutMount("/tmp/dagger-rust-test.tar")
+    let restored = restoreTestArtifactInputs(artifacts, target, runtime)
     let configured = if (timeoutSeconds > 0) {
       restored.withEnvVariable("UNIT_TEST_TIMEOUT", `${timeoutSeconds}`)
     } else {
