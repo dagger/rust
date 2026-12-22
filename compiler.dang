@@ -252,6 +252,7 @@ type Compiler {
   packageTools: [PackageTool!]! = []
   activeProfile: String! = "dev"
   incremental: Boolean! = true
+  fastRelease: Boolean! = true
   toolchainKey: String! = ""
 
   let packageDir(u: RustUnit!): String! {
@@ -550,18 +551,20 @@ type Compiler {
     }
   }
 
-  let compileDependencies(plan: RustPlan!, scoped: Map[Container!]!): ReplayCompiledDependencies {
+  let compileDependencies(plan: RustPlan!, scoped: Map[Container!]!, nativeDeps: Boolean!): ReplayCompiledDependencies {
     if (plan.units.any { u => u.detached }) {
       let depPkgs = plan.units.filter { u => u.detached }.map { u => u.package }.uniq
         .filter { pkg => scoped.get(pkg) != null }
       let units = if (depPkgs.isEmpty) {
         replay.compileDependencies(toolchain: toolchain, archives: archives,
-          plan: built.file("/rec/actions/detached.json").sync(keyByContent: true))
+          plan: built.file("/rec/actions/detached.json").sync(keyByContent: true),
+          nativeReleaseDeps: nativeDeps)
       } else {
         replay.compileDependencies(toolchain: toolchain, archives: archives,
           plan: built.file("/rec/actions/detached.json").sync(keyByContent: true),
           scopedPackages: depPkgs,
-          scopedContainers: depPkgs.map { pkg => scoped.get(pkg)! })
+          scopedContainers: depPkgs.map { pkg => scoped.get(pkg)! },
+          nativeReleaseDeps: nativeDeps)
       }
       if (units.outside) { null } else { units }
     } else {
@@ -632,7 +635,8 @@ type Compiler {
     }
     let compiles = requiredUnits(plan, only).filter { u => u.kind != "doctest" }
     let depsAffected = !packageEnv.isEmpty and compiles.any { u => u.detached and !matchingPackageEnv(u).isEmpty }
-    let dependencies = if (depsAffected) { null } else { compileDependencies(plan, scopedToolchain) }
+    let useBuckets = fastRelease and replay.supportsReleaseBuckets(toolchain: toolchain, planner: built)
+    let dependencies = if (depsAffected) { null } else { compileDependencies(plan, scopedToolchain, useBuckets) }
     let scheduled = if (dependencies == null) { compiles } else { compiles.filter { u => !u.detached } }
     let inherit = inheriting
     let rootManifest = manifests.filter(include: ["Cargo.toml"])
@@ -660,6 +664,7 @@ type Compiler {
       tests: targets.map { u => u.script },
       tolerate: tolerate,
       incremental: incremental,
+      fastRelease: useBuckets,
       toolchain: toolchainKey,
     }}) :: String!
     replay.compileWorkspace(
@@ -669,6 +674,7 @@ type Compiler {
       dependencies: dependencies,
       runners: runners,
       request: request,
+      toolchain: toolchain,
     )
   }
 

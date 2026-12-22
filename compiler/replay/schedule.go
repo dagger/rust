@@ -73,6 +73,8 @@ func (m *Replay) CompileDependencies(
 	scopedPackages []string,
 	// +optional
 	scopedContainers []*dagger.Container,
+	// +optional
+	nativeReleaseDeps bool,
 ) (*CompiledDependencies, error) {
 	scoped, err := mapScopedBases(scopedPackages, scopedContainers)
 	if err != nil {
@@ -95,12 +97,25 @@ func (m *Replay) CompileDependencies(
 	if err := unpackAll(ctx, toolchain, archives, p.Crates, p.Prebuilt, unpacked); err != nil {
 		return nil, err
 	}
+	var bp *bucketPlan
+	if nativeReleaseDeps {
+		tc, err := probeReleaseBucketToolchain(ctx, toolchain)
+		if err != nil {
+			return nil, err
+		}
+		if tc != nil {
+			if roles := classifyDetachedExternal(p.Units, tc.hostTriple); len(roles) > 0 {
+				bp = &bucketPlan{roles: roles, exts: len(roles)}
+			}
+		}
+	}
 	w := &walk{
 		units: p.Units,
 		base: func(i int) *dagger.Container {
 			return scopedBaseFor(scoped, toolchain, p.Units[i].Package, "", true)
 		},
 		unpacked: unpacked, tolerate: true, built: map[string]*result{}, reads: p.Reads,
+		buckets: bp,
 	}
 	results, err := w.run(ctx)
 	if err != nil {
@@ -135,6 +150,8 @@ func (m *Replay) CompileWorkspace(
 	// +optional
 	runners []*dagger.Container,
 	request string,
+	// +optional
+	toolchain *dagger.Container,
 ) (*WorkspaceBuild, error) {
 	var req compileRequest
 	if err := json.Unmarshal([]byte(request), &req); err != nil {
@@ -184,11 +201,27 @@ func (m *Replay) CompileWorkspace(
 	if dependencies != nil {
 		marks = dependencies.Marks
 	}
+	var bp *bucketPlan
+	var bucketTC *bucketToolchain
+	if req.FastRelease && toolchain != nil && hasWorkspaceReleaseCandidate(p.Units) {
+		tc, err := probeReleaseBucketToolchain(ctx, toolchain)
+		if err != nil {
+			return nil, err
+		}
+		if tc != nil {
+			cand := classifyReleaseBuckets(p.Units, tc.hostTriple)
+			if cand.hasWorkspaceWork() {
+				bp = cand
+				bucketTC = tc
+			}
+		}
+	}
 	w := &walk{
 		units: units, base: func(i int) *dagger.Container { return bases[i] },
 		views:    func(dir string) *dagger.Directory { return planner.Directory(dir) },
 		unpacked: unpacked, tolerate: req.Tolerate, incremental: req.Incremental,
 		toolchain: req.Toolchain, listed: func(i int) bool { return req.Jobs[i].Listed }, built: built,
+		buckets: bp, bucketTC: bucketTC,
 	}
 	for _, t := range targets {
 		w.reads = append(w.reads, t.Reads...)
@@ -243,6 +276,8 @@ type walk struct {
 	listed      func(int) bool
 	built       map[string]*result
 	reads       []artifact
+	buckets     *bucketPlan
+	bucketTC    *bucketToolchain
 }
 
 func (w *walk) run(ctx context.Context) (map[string]*result, error) {
@@ -439,7 +474,24 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 		return
 	}
 
-	ctr, err := mountPlanInputs(w.base(i).WithNewFile(dest, u.Command), u.Sources, u.Prebuilt, w.unpacked, view)
+	role := roleNone
+	if w.buckets != nil {
+		cand := w.buckets.roleOf(u.Out)
+		if cand == roleExternalNative || (w.bucketTC != nil && (cand == roleWorkspaceLib || cand == roleWorkspaceBin)) {
+			role = cand
+		}
+	}
+	cmdJSON := u.Command
+	if role != roleNone {
+		var rwErr error
+		cmdJSON, rwErr = rewriteBucketCommand(u.Command, role)
+		if rwErr != nil {
+			r.err, r.rootErr = fmt.Errorf("%s: %w", id, rwErr), true
+			return
+		}
+	}
+
+	ctr, err := mountPlanInputs(w.base(i).WithNewFile(dest, cmdJSON), u.Sources, u.Prebuilt, w.unpacked, view)
 	if err != nil {
 		r.err, r.rootErr = fmt.Errorf("%s: %w", id, err), true
 		return
@@ -452,7 +504,7 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 
 	tolerate, listed := bstr(w.tolerate), bstr(w.listed != nil && w.listed(i))
 	state, incKey := "-", ""
-	if w.incremental {
+	if w.incremental && role != roleWorkspaceLib && role != roleWorkspaceBin {
 		if key := unitIncrementalKey(u, w.toolchain); key != "" {
 			state, incKey = stateDir, key
 			ctr = ctr.WithMountedCache(stateDir, dag.CacheVolume(incKey), core.ContainerWithMountedCacheOpts{Sharing: core.CacheSharingModeShared})
@@ -469,8 +521,15 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 	}
 
 	// Pipeline quit-on-rmeta for non-incremental optimized libraries emitting link artifacts.
-	pipeline := shouldPipeline(u, incKey, skipped, len(metaNames), len(linkNames))
-	mode, priority, stepState := "compile", height, state
+	pipeline := role != roleWorkspaceBin && shouldPipeline(u, incKey, skipped, len(metaNames), len(linkNames))
+	compileMode := "compile"
+	switch role {
+	case roleWorkspaceLib:
+		compileMode = "compile-bucket-lib"
+	case roleWorkspaceBin:
+		compileMode = "compile-bucket-bin"
+	}
+	mode, priority, stepState := compileMode, height, state
 	if pipeline {
 		mode, priority, stepState = "meta", height+1000, "-"
 	}
@@ -492,6 +551,23 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 		}
 		return
 	}
+	if !pipeline && shouldRunBuckets(role, r.outside, contents) {
+		var finalDir *dagger.Directory
+		var bucketErr error
+		if role == roleWorkspaceBin {
+			finalDir, bucketErr = w.finishWorkspaceBin(ctx, w.base(i), u, id, dir, view, height, slots, resultOf)
+		} else if role == roleWorkspaceLib {
+			finalDir, bucketErr = w.finishWorkspaceLib(ctx, u, id, dir, height, slots)
+		}
+		if bucketErr != nil {
+			r.err, r.rootErr = bucketErr, true
+			return
+		}
+		if finalDir != nil {
+			dir = finalDir
+			r.dir = finalDir
+		}
+	}
 	if err := syncDirFiles(ctx, r, id, dir, metaNames); err != nil {
 		r.err, r.rootErr = err, true
 		return
@@ -502,15 +578,25 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 			defer close(r.linkDone)
 			// Keep tolerate so pipelined and non-pipelined compiles share the same cache key;
 			// if post-metadata codegen/link triggers .outside, re-run with tolerate="0" to surface the real error.
-			full, st, fullContents, err := execStep(ctx, ctr, "compile", dest, id, u, tolerate, listed, state, height, slots, nil)
+			full, st, fullContents, err := execStep(ctx, ctr, compileMode, dest, id, u, tolerate, listed, state, height, slots, nil)
 			if err == nil && tolerate != "0" && strings.Contains(fullContents, "\t") {
-				full, st, _, err = execStep(ctx, ctr, "compile", dest, id, u, "0", listed, state, height, slots, nil)
+				full, st, fullContents, err = execStep(ctx, ctr, compileMode, dest, id, u, "0", listed, state, height, slots, nil)
 			}
 			if err != nil {
 				r.linkErr, r.rootErr = err, true
 				return
 			}
 			fullDir := full.Directory(u.Out)
+			if shouldRunBuckets(role, false, fullContents) && role == roleWorkspaceLib {
+				packedDir, bucketErr := w.finishWorkspaceLib(ctx, u, id, fullDir, height, slots)
+				if bucketErr != nil {
+					r.linkErr, r.rootErr = bucketErr, true
+					return
+				}
+				if packedDir != nil {
+					fullDir = packedDir
+				}
+			}
 			r.status, r.dir, r.log = st, fullDir, full.File("/res/log")
 			if err := syncDirFiles(ctx, r, id, fullDir, linkNames); err != nil {
 				r.linkErr, r.rootErr = err, true

@@ -113,18 +113,34 @@ pub fn parse_rustc_message(line: &str) -> Option<RustcMessage> {
     }
 }
 
-struct Parser<'a> {
+pub(crate) fn push_json_str(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+pub(crate) struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
     depth: usize,
 }
 
 impl<'a> Parser<'a> {
-    fn new(input: &'a str) -> Self {
+    pub(crate) fn new(input: &'a str) -> Self {
         Self { bytes: input.as_bytes(), pos: 0, depth: 0 }
     }
 
-    fn finish(&mut self) -> Result<(), String> {
+    pub(crate) fn finish(&mut self) -> Result<(), String> {
         self.skip_ws();
         if self.pos != self.bytes.len() {
             return Err(format!("trailing data at byte {}", self.pos));
@@ -132,13 +148,13 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn skip_ws(&mut self) {
+    pub(crate) fn skip_ws(&mut self) {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.pos += 1;
         }
     }
 
-    fn peek(&self) -> Option<u8> {
+    pub(crate) fn peek(&self) -> Option<u8> {
         self.bytes.get(self.pos).copied()
     }
 
@@ -187,7 +203,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn for_each_object_entry(
+    pub(crate) fn for_each_object_entry(
         &mut self,
         mut on_entry: impl FnMut(&mut Self, &str) -> Result<(), String>,
     ) -> Result<(), String> {
@@ -199,13 +215,28 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_opt_string(&mut self) -> Result<Option<String>, String> {
+    pub(crate) fn parse_opt_string(&mut self) -> Result<Option<String>, String> {
         self.skip_ws();
         if self.peek() == Some(b'"') {
             self.parse_string().map(Some)
         } else {
             self.skip_value()?;
             Ok(None)
+        }
+    }
+
+    pub(crate) fn parse_bool(&mut self) -> Result<bool, String> {
+        self.skip_ws();
+        match self.peek() {
+            Some(b't') => {
+                self.skip_lit(b"true")?;
+                Ok(true)
+            }
+            Some(b'f') => {
+                self.skip_lit(b"false")?;
+                Ok(false)
+            }
+            _ => Err(format!("expected boolean at {}", self.pos)),
         }
     }
 
@@ -220,7 +251,7 @@ impl<'a> Parser<'a> {
         Ok(map)
     }
 
-    fn parse_string_array(&mut self) -> Result<Vec<String>, String> {
+    pub(crate) fn parse_string_array(&mut self) -> Result<Vec<String>, String> {
         let mut items = Vec::new();
         self.delimited(b']', |p| {
             p.skip_ws();
@@ -233,7 +264,7 @@ impl<'a> Parser<'a> {
         Ok(items)
     }
 
-    fn skip_value(&mut self) -> Result<(), String> {
+    pub(crate) fn skip_value(&mut self) -> Result<(), String> {
         self.skip_ws();
         match self.peek() {
             Some(b'{') => self.delimited(b'}', |p| {
