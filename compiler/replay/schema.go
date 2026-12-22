@@ -158,8 +158,9 @@ type dependencyPlan struct {
 }
 
 type compileJob struct {
-	Script string `json:"script"`
-	Listed bool   `json:"listed"`
+	Script          string `json:"script"`
+	Listed          bool   `json:"listed"`
+	SkipIncremental bool   `json:"skipIncremental,omitempty"`
 }
 
 type compileRequest struct {
@@ -181,8 +182,7 @@ var (
 
 const (
 	readsDir = "/reads"
-	// rustc isolates sessions in private s-*-working/ dirs with FLOCK WRITE and holds
-	// FLOCK READ on finalized sessions while GC'ing stale dirs, so SHARED is race-free.
+	// rustc isolates sessions via private s-*-working/ dirs with FLOCK, so SHARED is race-free.
 	stateDir = "/inc/state"
 )
 
@@ -365,13 +365,20 @@ func isOptimizedBuild(u unit) bool {
 	return u.OptLevel == "1" || u.OptLevel == "2" || u.OptLevel == "3" || u.OptLevel == "s" || u.OptLevel == "z"
 }
 
+// Key incremental cache volumes per workspace package and toolchain rather than
+// per unit CommandHash: rustc isolates lib, bin, test, check, and clippy sessions
+// under <crate>-<metadata>/ with FLOCK inside a shared incremental directory.
 func unitIncrementalKey(u unit, toolchain string) string {
 	if u.External || u.Kind == "doctest" || strings.HasPrefix(u.Name, "build_script_") ||
 		u.CommandHash == "" || u.LTO || u.OptLevel == "3" || u.OptLevel == "s" || u.OptLevel == "z" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(toolchain + "\x00" + u.CommandHash))
-	return "rust-inc:" + u.Name + ":" + hex.EncodeToString(sum[:16])
+	pkg := u.Package
+	if pkg == "" {
+		pkg = u.Name
+	}
+	sum := sha256.Sum256([]byte(toolchain + "\x00" + pkg + "\x00" + pkgDirFrom(u.Dir)))
+	return "rust-inc:" + pkg + ":" + hex.EncodeToString(sum[:16])
 }
 
 func loadCompiledDependencies(d *CompiledDependencies) map[string]*result {

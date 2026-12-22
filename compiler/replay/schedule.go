@@ -188,7 +188,8 @@ func (m *Replay) CompileWorkspace(
 		units: units, base: func(i int) *dagger.Container { return bases[i] },
 		views:    func(dir string) *dagger.Directory { return planner.Directory(dir) },
 		unpacked: unpacked, tolerate: req.Tolerate, incremental: req.Incremental,
-		toolchain: req.Toolchain, listed: func(i int) bool { return req.Jobs[i].Listed }, built: built,
+		toolchain: req.Toolchain, listed: func(i int) bool { return req.Jobs[i].Listed },
+		skipIncremental: func(i int) bool { return req.Jobs[i].SkipIncremental }, built: built,
 	}
 	for _, t := range targets {
 		w.reads = append(w.reads, t.Reads...)
@@ -233,16 +234,17 @@ func assembleFinals(units []unit, results map[string]*result) (*dagger.Directory
 }
 
 type walk struct {
-	units       []unit
-	base        func(int) *dagger.Container
-	views       func(string) *dagger.Directory
-	unpacked    map[string]*dagger.Directory
-	tolerate    bool
-	incremental bool
-	toolchain   string
-	listed      func(int) bool
-	built       map[string]*result
-	reads       []artifact
+	units           []unit
+	base            func(int) *dagger.Container
+	views           func(string) *dagger.Directory
+	unpacked        map[string]*dagger.Directory
+	tolerate        bool
+	incremental     bool
+	toolchain       string
+	listed          func(int) bool
+	skipIncremental func(int) bool
+	built           map[string]*result
+	reads           []artifact
 }
 
 func (w *walk) run(ctx context.Context) (map[string]*result, error) {
@@ -452,7 +454,7 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 
 	tolerate, listed := bstr(w.tolerate), bstr(w.listed != nil && w.listed(i))
 	state, incKey := "-", ""
-	if w.incremental {
+	if w.incremental && (w.skipIncremental == nil || !w.skipIncremental(i)) {
 		if key := unitIncrementalKey(u, w.toolchain); key != "" {
 			state, incKey = stateDir, key
 			ctr = ctr.WithMountedCache(stateDir, dag.CacheVolume(incKey), core.ContainerWithMountedCacheOpts{Sharing: core.CacheSharingModeShared})

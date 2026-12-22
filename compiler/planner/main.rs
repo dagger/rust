@@ -1,7 +1,7 @@
 //! Pure-Rust Cargo planning helper binary (`/w/planner`).
 //!
 //! Subcommands: `plan`, `stub`, `fetch`, `registry`, `registry-cache`,
-//! `script-run`, `trace`, `scan-roots`, `scan-extras`. Symlinked invocations
+//! `script-run`, `trace`, `scan-roots`, `scan-member`. Symlinked invocations
 //! named `record` or `record-*` dispatch directly to `record::entry`.
 
 mod graph;
@@ -61,9 +61,9 @@ fn main() {
         Some("script-run") => cmd_script_run(&args[2..]),
         Some("trace") => trace::run(&args[2..]),
         Some("scan-roots") => rust_scan::cmd_scan_roots(&args[2..]),
-        Some("scan-extras") => rust_scan::cmd_scan_extras(&args[2..]),
+        Some("scan-member") => rust_scan::cmd_scan_member(&args[2..]),
         _ => {
-            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-run|trace|scan-roots|scan-extras> [args...]");
+            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-run|trace|scan-roots|scan-member> [args...]");
             exit(2);
         }
     };
@@ -76,26 +76,96 @@ fn main() {
 
 fn cmd_stub(names_file: Option<PathBuf>) -> Result<(), String> {
     let path = names_file.unwrap_or_else(|| PathBuf::from("/view/stub-names"));
-    let text =
-        fs::read_to_string(&path).map_err(|e| format!("stub {}: {e}", path.display()))?;
+    stub_into(Path::new("/src"), &path)
+}
+
+pub(crate) fn stub_into(src_root: &Path, names_file: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(names_file)
+        .map_err(|e| format!("stub {}: {e}", names_file.display()))?;
     let stub = "#![allow(warnings)]\nfn main() {}\n";
-    for line in text.lines() {
-        let f = line.trim();
-        if f.is_empty() || f.ends_with('/') {
-            continue;
-        }
-        let dest = Path::new("/src").join(f);
-        if dest.exists() || fs::symlink_metadata(&dest).is_ok() {
-            continue;
+    let write_stub = |dest: &Path, is_rs: bool| -> Result<(), String> {
+        if dest.exists() || fs::symlink_metadata(dest).is_ok() {
+            return Ok(());
         }
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
         }
-        let content = if f.ends_with(".rs") { stub.as_bytes() } else { b"" };
-        fs::write(&dest, content).map_err(|e| format!("write {}: {e}", dest.display()))?;
+        let content = if is_rs { stub.as_bytes() } else { b"" };
+        fs::write(dest, content).map_err(|e| format!("write {}: {e}", dest.display()))
+    };
+    for line in text.lines() {
+        let f = line.trim();
+        if f.is_empty() || f.ends_with('/') {
+            continue;
+        }
+        write_stub(&src_root.join(f), f.ends_with(".rs"))?;
+    }
+    for explicit in manifest_target_paths(src_root) {
+        write_stub(&explicit, true)?;
     }
     Ok(())
+}
+
+/// Collect explicit `.rs` target paths (`package.build`, `[lib]`, `[[bin]]`,
+/// `[[test]]`, `[[example]]`, `[[bench]]`) declared in staged `Cargo.toml` files
+/// so target-root-only stubbing covers custom target locations without listing
+/// every submodule `.rs` file.
+pub(crate) fn manifest_target_paths(src_root: &Path) -> Vec<PathBuf> {
+    let mut manifests = Vec::new();
+    collect_manifests(src_root, &mut manifests);
+    manifests.sort();
+    let mut targets = Vec::new();
+    for manifest in manifests {
+        let Ok(text) = fs::read_to_string(&manifest) else { continue };
+        let Ok(parsed) = toml::parse(&text) else { continue };
+        let Some(pkg_dir) = manifest.parent() else { continue };
+        let mut push_rel = |rel: &str| {
+            let joined = package_files::norm_path(&pkg_dir.join(rel));
+            if joined.starts_with(src_root) && joined.extension().and_then(|e| e.to_str()) == Some("rs") {
+                targets.push(joined);
+            }
+        };
+        if let Some(build) = parsed
+            .get("package")
+            .and_then(toml::TomlValue::as_table)
+            .and_then(|pkg| pkg.get("build"))
+            .and_then(toml::TomlValue::as_str)
+        {
+            push_rel(build);
+        }
+        if let Some(path) = parsed
+            .get("lib")
+            .and_then(toml::TomlValue::as_table)
+            .and_then(|lib| lib.get("path"))
+            .and_then(toml::TomlValue::as_str)
+        {
+            push_rel(path);
+        }
+        for section in ["bin", "test", "example", "bench"] {
+            if let Some(entries) = parsed.get(section).and_then(toml::TomlValue::as_array) {
+                for entry in entries {
+                    if let Some(path) = entry.get("path").and_then(toml::TomlValue::as_str) {
+                        push_rel(path);
+                    }
+                }
+            }
+        }
+    }
+    targets
+}
+
+fn collect_manifests(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Ok(ft) = entry.file_type() else { continue };
+        if ft.is_dir() {
+            collect_manifests(&p, out);
+        } else if ft.is_file() && p.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml") {
+            out.push(p);
+        }
+    }
 }
 
 fn cmd_fetch(args: &[OsString]) {

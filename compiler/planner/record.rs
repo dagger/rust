@@ -344,6 +344,14 @@ where
             env_map.insert(k, normalized.to_string());
             continue;
         }
+        // Strip the container's internal target dir from test/doctest specs so test binaries
+        // see an unset CARGO_TARGET_DIR unless explicitly overridden via packageEnv.
+        if matches!(kind, "run" | "rustdoc")
+            && k == "CARGO_TARGET_DIR"
+            && value.to_string_lossy() == crate::plan::DEFAULT_TARGET
+        {
+            continue;
+        }
         if OWN.contains(&k.as_str())
             || dropped.contains(&k.as_str())
             || OWN_PREFIXES.iter().any(|p| k.starts_with(p))

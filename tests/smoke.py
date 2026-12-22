@@ -469,6 +469,50 @@ def main():
         check("test-links-itself", "test")
         ws.unlink("app/tests/itself.rs")
 
+        # Regression: internal CARGO_TARGET_DIR=/t must not leak into test binaries, while
+        # explicit packageEnv overrides are honored, and PID 1 init reaps grandchild zombies.
+        write("app/tests/env_and_reap.rs", '''use std::process::Command;
+use std::time::{Duration, Instant};
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+#[test]
+fn cargo_target_dir_matches_expectation() {
+    match std::env::var("EXPECT_CTD").ok().as_deref() {
+        Some(expected) => assert_eq!(std::env::var("CARGO_TARGET_DIR").as_deref(), Ok(expected)),
+        None => assert!(std::env::var("CARGO_TARGET_DIR").is_err(), "internal CARGO_TARGET_DIR leaked"),
+    }
+}
+
+#[test]
+fn reparented_grandchild_zombie_is_reaped() {
+    let out = Command::new("sh")
+        .args(["-c", "setsid sh -c 'sleep 300 >/dev/null 2>&1 & echo $!; kill -9 $$'"])
+        .output()
+        .unwrap();
+    let gpid: i32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+    unsafe { kill(gpid, 9); }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if unsafe { kill(gpid, 0) } != 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("reparented grandchild {gpid} stayed unreaped (zombie) under PID 1");
+}
+''')
+        configure("locked = true", 'testFilter = "cargo_target_dir_matches_expectation"')
+        run("test-cargo-target-dir-unset", ["check", "--rust", "--rust-crate=smoke-app"])
+        configure("locked = true", 'packageEnv = ["smoke-app:CARGO_TARGET_DIR=/custom/t", "smoke-app:EXPECT_CTD=/custom/t"]', 'testFilter = "cargo_target_dir_matches_expectation"')
+        run("test-cargo-target-dir-package-env", ["check", "--rust", "--rust-crate=smoke-app"])
+        configure("locked = true", 'testFilter = "reparented_grandchild_zombie_is_reaped"')
+        run("test-grandchild-zombie-reaped", ["check", "--rust", "--rust-crate=smoke-app"])
+        configure("locked = true")
+        ws.unlink("app/tests/env_and_reap.rs")
+
         ws.write_files({
             ".cargo/config.toml": '[target."cfg(all())"]\nrunner = ["env", "CUSTOM_RUNNER=works"]\n',
             "app/src/main.rs": APP + '\n#[test]\nfn uses_cargo_runner() {\n    assert_eq!(std::env::var("CUSTOM_RUNNER").as_deref(), Ok("works"));\n}\n',

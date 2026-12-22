@@ -32,6 +32,10 @@ def trace_steps(log, *, require_steps=True):
             named = ("plan", plan_cmd.group(1))
         elif planner_script := re.search(r"/w/planner\s+script-run\s+(\S+)?", plain):
             named = ("workspace-script", planner_script.group(1))
+        elif scan_cmd := re.search(r"/w/planner\s+scan-member\s+\S+\s+(\S+)", plain):
+            named = ("scan-member", scan_cmd.group(1))
+        elif re.search(r"/w/planner\s+stub\b", plain):
+            named = ("stub", None)
         elif unit_cmd := re.search(r"/w/unit\s+(compile|meta|run|script-run)\s+(\S+)?", plain):
             sub, arg = unit_cmd.groups()
             named = ("unit" if sub in ("compile", "meta") else sub, arg)
@@ -43,6 +47,10 @@ def trace_steps(log, *, require_steps=True):
             if script == "plan" and re.search(r"/w/planner\s+plan\s+\S+\s+wave(?:-ext)?\b", plain):
                 script = "deps"
             step[span] = (script, first, unit)
+        elif re.search(r"\bcargo\s+metadata\b", plain):
+            step[span] = ("metadata", None, None)
+        elif re.search(r"\bgit\b.*\bls-files\s+--cached\s+--ignored\b", plain):
+            step[span] = ("tracked-ignored", None, None)
         elif re.search(r"\bcargo\s+fmt\b", plain):
             step[span] = ("fmt", None, None)
         elif re.search(r"\bcargo\s+(build|check|test|clippy)\b", plain) and "/w/" not in plain:
@@ -59,7 +67,7 @@ def trace_steps(log, *, require_steps=True):
     ran = {
         "layers": set(), "compiled": set(), "tested": set(), "targets": set(),
         "planned_tests": set(), "counts": Counter(), "plan_compiled": set(), "plan_ran": set(),
-        "visited": set(), "repeated": set(),
+        "visited": set(), "repeated": set(), "scanned_members": set(),
         "preparations": sum(
             ("Replay.compileWorkspace(" in call or "Compiler.prepareTests(" in call) and status.get(span) == "DONE"
             for span, call in text.items()
@@ -97,6 +105,9 @@ def trace_steps(log, *, require_steps=True):
             else:
                 ran["compiled"].add(name)
             runs[unit] += 1
+        elif script == "scan-member":
+            if first:
+                ran["scanned_members"].add(first)
         elif script == "run":
             ran["tested"].add(first)
             ran["targets"].add((first, name))
