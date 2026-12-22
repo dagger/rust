@@ -189,6 +189,11 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
         ws.reset("--exclude=dagger.toml", "--exclude=target")
         assert ran["layers"] == layers and ran["compiled"] == compiled, \
             (what, "ran", ran, "expected", {"layers": layers, "compiled": compiled})
+        if what == "code in a crate nothing depends on (c)":
+            assert ran["scanned_members"] == {"c"}, (what, "scan-member must isolate to edited crate c", ran)
+        if what == "a new Rust file (c)":
+            assert ran["counts"]["metadata"] == 0 and ran["counts"]["stub"] == 0, \
+                (what, "adding a submodule .rs must keep stub and cargo metadata cached", ran)
         unvisited(what, ran)
         assert not again["layers"] and not again["compiled"], (what, "the same build ran steps again", again)
         # Re-sync Cargo's mtime state with the restored tree before the next case.
@@ -289,7 +294,7 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
             ran = trace(kind)
             extra = beyond_cargo((kind, what), ran, cargo_work(project, kind), changed_paths()) if kind in compared else []
             if kind == "fmt/stale":
-                expected = {"fmt"} if file and not path.startswith("target/") else set()
+                expected = {"fmt"} if file and path.endswith(".rs") else set()
                 assert ran["layers"] == expected, (kind, what, ran, expected)
             else:
                 # Under incremental compilation, comment-only edits keep .rmeta/.rlib identical.
@@ -313,6 +318,26 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     ran = trace("build")
     assert not ran["layers"] and ran["compiled"] == {"tool"}, ("sibling bin edit", ran)
     print("PASS build  sibling binary module leaves library cached (c/tool)", flush=True)
+
+    # External #[cfg(test)] mod unit_tests; isolation: editing a unit-test file keeps
+    # non-test lib/bin and downstream crates cached, recompiling only the unit-test binary.
+    orig_a_lib = ws.read("a/src/lib.rs")
+    ws.write_files({
+        "a/src/lib.rs": orig_a_lib + "\n#[cfg(test)]\nmod unit_tests;\n",
+        "a/src/unit_tests.rs": "#[test]\nfn external_unit_test() {\n    assert_eq!(crate::value(), 1);\n}\n",
+    })
+    trace("build")
+    trace("test")
+    append("a/src/unit_tests.rs", "\n#[test]\nfn external_unit_test_two() {\n    assert_eq!(crate::value(), 1);\n}\n")
+    cfg_build = trace("build")
+    assert not cfg_build["layers"] and not cfg_build["compiled"] and cfg_build["scanned_members"] == {"a"}, (
+        "editing #[cfg(test)] mod file must keep non-test build cached", cfg_build)
+    cfg_test = trace("test")
+    assert not cfg_test["layers"] and cfg_test["compiled"] == {"a"} and cfg_test["tested"] == {"a"}, (
+        "editing #[cfg(test)] mod file must recompile and run only a's test binary", cfg_test)
+    ws.write("a/src/lib.rs", orig_a_lib)
+    ws.unlink("a/src/unit_tests.rs")
+    print("PASS test   external #[cfg(test)] mod file leaves non-test lib and downstream crates cached", flush=True)
 
     # Adversarial build.rs: ENOENT probe, undeclared child-process read, and read_dir scan.
     ws.write_files({
@@ -473,7 +498,9 @@ with tempfile.TemporaryDirectory(prefix="dagger-rust-impact-") as tmp:
     assert "local_git_dep" in warm_git["compiled"], ("expected local_git_dep on cold build", warm_git)
     append("a/src/lib.rs", "\n// workspace edit must keep git dep detached and cached\n")
     after_git_edit = trace("build")
-    assert not after_git_edit["layers"] and "local_git_dep" not in after_git_edit["compiled"] and "a" in after_git_edit["compiled"], (
+    # d's build.rs depends on e -> a, so non-incremental edits to a may recompile d's build
+    # script ("plan"), while "deps" and detached local_git_dep must stay cached.
+    assert "deps" not in after_git_edit["layers"] and "local_git_dep" not in after_git_edit["compiled"] and "a" in after_git_edit["compiled"], (
         "locked git dep must stay detached and cached across workspace .rs edits", after_git_edit)
     print("PASS build  locked git dependency stays detached and cached across workspace edits", flush=True)
 

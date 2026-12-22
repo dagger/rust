@@ -96,7 +96,10 @@ impl RunConfig {
 
 fn spec_command(spec: &ActionSpec) -> Command {
     let mut cmd = Command::new(&spec.argv[0]);
+    // Clear the container's internal CARGO_TARGET_DIR before applying spec.env so
+    // tests see it unset unless explicitly injected (for example via packageEnv).
     cmd.current_dir(&spec.cwd)
+        .env_remove("CARGO_TARGET_DIR")
         .envs(&spec.env)
         .env_remove(PACKAGE_ENV_KEYS_VAR)
         .env_remove(TOOL_ENV_KEYS_VAR)
@@ -969,5 +972,45 @@ mod tests {
         };
         assert_eq!(run_test_spec(&make_spec(&bin, "run", &[]), &cfg), 101);
         assert_eq!(fs::read_to_string(&failed_file).unwrap(), "");
+    }
+
+    #[test]
+    fn spec_command_clears_inherited_cargo_target_dir_unless_in_spec_env() {
+        let dir = TempDir::new("cargo-target-dir");
+        let bin = compile_test_bin(
+            dir.path(),
+            "ctd",
+            r#"
+            #[test] fn check_env() {
+                let want = std::env::var("WANT_CTD").unwrap();
+                let got = std::env::var("CARGO_TARGET_DIR").ok();
+                if want.is_empty() {
+                    assert_eq!(got, None, "CARGO_TARGET_DIR leaked into test binary");
+                } else {
+                    assert_eq!(got.as_deref(), Some(want.as_str()));
+                }
+            }
+            "#,
+            true,
+        );
+        // Simulate container environment setting CARGO_TARGET_DIR=/t while running spec_command.
+        let prev = env::var_os("CARGO_TARGET_DIR");
+        env::set_var("CARGO_TARGET_DIR", "/t");
+
+        let mut spec_unset = make_spec(&bin, "run", &[]);
+        spec_unset.env.insert("WANT_CTD".into(), String::new());
+        let code_unset = run_test_spec(&spec_unset, &default_cfg());
+
+        let mut spec_override = make_spec(&bin, "run", &[]);
+        spec_override.env.insert("CARGO_TARGET_DIR".into(), "/custom/target".into());
+        spec_override.env.insert("WANT_CTD".into(), "/custom/target".into());
+        let code_override = run_test_spec(&spec_override, &default_cfg());
+
+        match prev {
+            Some(v) => env::set_var("CARGO_TARGET_DIR", v),
+            None => env::remove_var("CARGO_TARGET_DIR"),
+        }
+        assert_eq!(code_unset, 0, "inherited CARGO_TARGET_DIR=/t must not leak");
+        assert_eq!(code_override, 0, "explicit CARGO_TARGET_DIR in spec.env must be honored");
     }
 }

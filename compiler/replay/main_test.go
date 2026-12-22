@@ -35,19 +35,29 @@ func TestUnitIncrementalKeySkipsNonIncrementalUnits(t *testing.T) {
 }
 
 func TestUnitIncrementalKeyScopingAndOptimizedFlag(t *testing.T) {
-	dev := unit{Name: "app", Kind: "lib", CommandHash: "hash-dev", OptLevel: "0"}
-	opt2 := unit{Name: "app", Kind: "lib", CommandHash: "hash-opt2", OptLevel: "2"}
-	testBin := unit{Name: "app", Kind: "test", CommandHash: "hash-test", OptLevel: "0"}
+	dev := unit{Name: "my_app", Package: "my-app", Dir: "/src", Kind: "lib", CommandHash: "hash-dev", OptLevel: "0"}
+	bin := unit{Name: "cli", Package: "my-app", Dir: "/src", Kind: "lib", CommandHash: "hash-bin", OptLevel: "0"}
+	opt2 := unit{Name: "my_app", Package: "my-app", Dir: "/src", Kind: "lib", CommandHash: "hash-opt2", OptLevel: "2"}
+	testBin := unit{Name: "my_app", Package: "my-app", Dir: "/src", Kind: "test", CommandHash: "hash-test", OptLevel: "0"}
+	otherPkg := unit{Name: "other", Package: "other", Dir: "/src/crates/other", Kind: "lib", CommandHash: "hash-other", OptLevel: "0"}
 
 	k1 := unitIncrementalKey(dev, "rust:1.100.1")
-	if k1 == "" || !strings.HasPrefix(k1, "rust-inc:app:") {
+	if k1 == "" || !strings.HasPrefix(k1, "rust-inc:my-app:") {
 		t.Fatalf("unexpected dev key: %q", k1)
 	}
-	if kOpt2 := unitIncrementalKey(opt2, "rust:1.100.1"); kOpt2 == "" || kOpt2 == k1 {
-		t.Fatalf("expected distinct key for opt-level=2: got %q (dev=%q)", kOpt2, k1)
+	// lib, bin, opt-level=2, and test units of the same workspace package share one volume.
+	if kBin := unitIncrementalKey(bin, "rust:1.100.1"); kBin != k1 {
+		t.Fatalf("expected bin unit in same package to share key: got %q, want %q", kBin, k1)
 	}
-	if kTest := unitIncrementalKey(testBin, "rust:1.100.1"); kTest == "" || kTest == k1 {
-		t.Fatalf("expected distinct key for test binary: got %q (dev=%q)", kTest, k1)
+	if kOpt2 := unitIncrementalKey(opt2, "rust:1.100.1"); kOpt2 != k1 {
+		t.Fatalf("expected opt-level=2 unit in same package to share key: got %q, want %q", kOpt2, k1)
+	}
+	if kTest := unitIncrementalKey(testBin, "rust:1.100.1"); kTest != k1 {
+		t.Fatalf("expected test unit in same package to share key: got %q, want %q", kTest, k1)
+	}
+	// Distinct packages and distinct toolchains get distinct volumes.
+	if kOther := unitIncrementalKey(otherPkg, "rust:1.100.1"); kOther == "" || kOther == k1 {
+		t.Fatalf("expected distinct key for other package: got %q (dev=%q)", kOther, k1)
 	}
 	if kNewTC := unitIncrementalKey(dev, "rust:1.101.0"); kNewTC == "" || kNewTC == k1 {
 		t.Fatalf("expected distinct key on toolchain change: got %q (old=%q)", kNewTC, k1)

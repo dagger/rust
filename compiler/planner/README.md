@@ -1,6 +1,6 @@
 # compiler/planner
 
-`/w/planner` turns an unmodified Cargo invocation into a content-addressed compilation DAG without compiling workspace source code during planning. It is pure Rust `std` with zero external crates, compiled once per toolchain at `opt-level=2` (milliseconds at runtime).
+`/w/planner` turns an unmodified Cargo invocation into a content-addressed compilation DAG without compiling workspace source code during planning. It is pure Rust `std` with zero external crates, compiled once per toolchain at `opt-level=1` (milliseconds at runtime).
 
 ## Cache firewall
 

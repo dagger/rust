@@ -47,6 +47,12 @@ type RustPlan {
   prebuilt: [PrebuiltOutput!]!
 }
 
+type MemberScan {
+  cfgTestExcludes: [String!]!
+  extras: [String!]!
+  incremental: Boolean!
+}
+
 # Run a command directly without Dagger-in-Dagger or an init process to avoid per-step overhead.
 let exec(from: Container!, command: [String!]!, expect: ReturnType! = ReturnType.SUCCESS): Container! {
   from.withExec(command, disableDaggerInDagger: true, noInit: true, expect: expect)
@@ -296,6 +302,24 @@ type Compiler {
       let raw = tree.directory(dir)
       let nested = members.filter { m => m.hasPrefix(dir + "/") }.map { m => m.trimPrefix(dir + "/") }
       if (nested.isEmpty) { raw } else { raw.filter(exclude: nested) }
+    }
+  }
+
+  let memberRustFiles(tree: Directory!, dir: String!, members: [String!]!): Directory! {
+    if (dir == "") {
+      if (members.isEmpty) {
+        tree.filter(include: ["**/*.rs"])
+      } else {
+        tree.filter(include: ["**/*.rs"], exclude: members)
+      }
+    } else {
+      let raw = tree.directory(dir)
+      let nested = members.filter { m => m.hasPrefix(dir + "/") }.map { m => m.trimPrefix(dir + "/") }
+      if (nested.isEmpty) {
+        raw.filter(include: ["**/*.rs"])
+      } else {
+        raw.filter(include: ["**/*.rs"], exclude: nested)
+      }
     }
   }
 
@@ -612,6 +636,7 @@ type Compiler {
     plan: RustPlan!,
     source: Directory!,
     extras: Map[[String!]!]!,
+    memberScans: Map[MemberScan!]!,
     tolerate: Boolean!,
     only: [String!]!,
     targets: [RustUnit!]!,
@@ -644,11 +669,28 @@ type Compiler {
       } else {
         scopedForUnit(toolchain, scopedToolchain, u)
       }
-      let pkgExtras = extras.get(packageDir(u)) ?? noExtras
-      let drop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(packageDir(u) + "\t" + u.root) ?? noExtras }
+      let pkgDir = packageDir(u)
+      let pkgExtras = extras.get(pkgDir) ?? noExtras
+      let scan = if (u.external) { null } else { memberScans.get(pkgDir) }
+      let targetDrop = if (u.external or u.root == "") { noExtras } else { excludedByTarget.get(pkgDir + "\t" + u.root) ?? noExtras }
+      let cfgTestDrop = if (u.external or u.root == "" or scan == null) {
+        noExtras
+      } else if (u.kind == "test") {
+        if (u.root.hasPrefix("tests/")) {
+          scan!.cfgTestExcludes.filter { pat => pat.hasPrefix("src/") }
+        } else {
+          noExtras
+        }
+      } else {
+        scan!.cfgTestExcludes.filter { pat =>
+          pat != u.root and (!pat.hasSuffix("/**/*.rs") or !u.root.hasPrefix(pat.trimSuffix("/**/*.rs") + "/"))
+        }
+      }
+      let drop = if (cfgTestDrop.isEmpty) { targetDrop } else { (targetDrop + cfgTestDrop).uniq }
+      let skipInc = !u.external and scan != null and !scan!.incremental
       {{
         base: withPackageEnv(withSources(base, u, source, members, pkgExtras, inherit, rootManifest, lintConfig, false, drop), u),
-        job: {{script: u.script, listed: listed(u, pkgExtras, drop)}},
+        job: {{script: u.script, listed: listed(u, pkgExtras, drop), skipIncremental: skipInc}},
       }}
     }
     let runners = targets.map { u =>
@@ -679,7 +721,48 @@ type Compiler {
     if ((from == reader and !whole) or have.contains(from)) { extras } else { extras.with(key, have + [from]) }
   }
 
-  let declaredExtras(source: Directory!, plan: RustPlan!, members: [String!]!, links: String!): Map[[String!]!]! {
+  # Scan each active workspace member's own .rs files in isolation so a single-crate
+  # edit never re-hashes or re-scans sibling workspace members.
+  let scanMembers(source: Directory!, units: [RustUnit!]!, members: [String!]!): Map[MemberScan!]! {
+    let empty: Map[MemberScan!]! = [:]
+    let activeDirs = sortStrings(units.filter { u => !u.external }.map { u => packageDir(u) }.uniq)
+    if (activeDirs.isEmpty) {
+      empty
+    } else {
+      let sortedMembers = sortStrings(members)
+      let memberTail = if (sortedMembers.isEmpty) { [] :: [String!]! } else { ["--"] + sortedMembers }
+      let scans = activeDirs.map { dir =>
+        let roots = sortStrings(units.filter { u =>
+          !u.external and packageDir(u) == dir and u.root != ""
+            and !u.root.hasPrefix("tests/") and !u.root.hasPrefix("examples/") and !u.root.hasPrefix("benches/")
+            and u.root != "build.rs" and u.root != "lib.rs" and u.root != "main.rs"
+            and !u.root.hasSuffix("/lib.rs") and !u.root.hasSuffix("/main.rs")
+        }.map { u => u.root }.uniq)
+        let rootArgs = roots.reduce([] :: [String!]!) { acc, r => acc + ["--root", r] }
+        let label = if (dir == "") { "." } else { dir }
+        exec(
+          plannerTools.withMountedDirectory("/pkg", memberRustFiles(source, dir, members), readOnly: true),
+          ["/w/planner", "scan-member", "/pkg", label] + rootArgs + memberTail,
+        )
+      }
+      let out: Map[MemberScan!]! = empty
+      let idx = 0
+      activeDirs.each { dir =>
+        let decoded: MemberScan! = JSON.decode(scans[idx]!.stdout)
+        out = out.with(dir, decoded)
+        idx += 1
+      }
+      out
+    }
+  }
+
+  let declaredExtras(
+    plan: RustPlan!,
+    members: [String!]!,
+    links: String!,
+    activeDirs: [String!]!,
+    memberScans: Map[MemberScan!]!,
+  ): Map[[String!]!]! {
     let none: [String!]! = []
     let empty: Map[[String!]!]! = [:]
     let linked = links.split("\n").reduce(empty) { extras, line =>
@@ -704,15 +787,15 @@ type Compiler {
     if (members.isEmpty) {
       configured
     } else {
-      let sortedMembers = sortStrings(members)
-      let scanned: Map[[String!]!]! = JSON.decode(exec(
-        plannerTools.withMountedDirectory("/src", source.filter(include: ["**/*.rs"]), readOnly: true),
-        ["/w/planner", "scan-extras", "/src"] + sortedMembers,
-      ).stdout)
-      ([""] + sortedMembers).reduce(configured) { acc, key =>
+      activeDirs.reduce(configured) { acc, key =>
         let reader = if (key == "") { "." } else { key }
-        (scanned.get(key) ?? none).reduce(acc) { out, target =>
-          withExtra(out, reader, target)
+        let scan = memberScans.get(key)
+        if (scan == null) {
+          acc
+        } else {
+          scan!.extras.reduce(acc) { out, target =>
+            withExtra(out, reader, target)
+          }
         }
       }
     }
@@ -722,12 +805,13 @@ type Compiler {
     plan: RustPlan!,
     source: Directory!,
     extras: Map[[String!]!]!,
+    memberScans: Map[MemberScan!]!,
     tolerate: Boolean!,
     only: [String!]!,
     targets: [RustUnit!]!,
   ): ReplayWorkspaceBuild! {
-    let build = buildUnits(plan, source, extras, tolerate, only, targets)
-    let found = if (tolerate) { build.marks.search(pattern: "\\t", globs: ["*.status"]).{{matchedLines}} } else { [] }
+    let build = buildUnits(plan, source, extras, memberScans, tolerate, only, targets)
+    let found = if (tolerate) { build.marks.search(pattern: "\\t", globs: ["*.status"], limit: 10000).{{matchedLines}} } else { [] }
     if (found.length == 0) {
       build
     } else {
@@ -746,7 +830,7 @@ type Compiler {
           }
         }
       }
-      settledUnits(plan, source, next, grew, only, targets)
+      settledUnits(plan, source, next, memberScans, grew, only, targets)
     }
   }
 
@@ -756,10 +840,15 @@ type Compiler {
     # any broken .rs symlink is caught and settled by /w/unit (tolerate=1).
     let links = exec(toolchain.withMountedDirectory("/src", nonRust, readOnly: true), ["/w/unit", "links"]).stdout
     let none: [RustUnit!]! = []
+    let required = requiredUnits(plan, only)
     let targets = if (tests) { testUnits(plan, only) } else { none }
-    let build = settledUnits(plan, source, declaredExtras(source, plan, memberDirs(plan), links), true, only, targets)
+    let members = memberDirs(plan)
+    let activeDirs = sortStrings(required.filter { u => !u.external }.map { u => packageDir(u) }.uniq)
+    let memberScans = scanMembers(source, required, members)
+    let extras = declaredExtras(plan, members, links, activeDirs, memberScans)
+    let build = settledUnits(plan, source, extras, memberScans, true, only, targets)
     if (denyWarnings) {
-      let warnings = build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"]).{{filePath}}
+      let warnings = build.marks.search(pattern: "^warnings=[1-9]", globs: ["*.status"], filesOnly: true, limit: 10000).{{filePath}}
       if (!warnings.isEmpty) {
         let diagnostics = warnings.map { hit =>
           build.logs.file(hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".status") + ".log").contents

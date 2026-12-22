@@ -5,6 +5,11 @@ type TestTarget {
   let command: [String!]!
 }
 
+# Keep Dagger's PID 1 init on test containers so reparented grandchild zombies are reaped.
+let execTest(from: Container!, command: [String!]!, expect: ReturnType! = ReturnType.SUCCESS): Container! {
+  from.withExec(command, disableDaggerInDagger: true, noInit: false, expect: expect)
+}
+
 type PreparedTests {
   retryIndividually: Boolean! = false
   let targets: [TestTarget!]!
@@ -36,10 +41,10 @@ type PreparedTests {
     let selected = targets.filter { target => package == null or target.package == package }
     if (!selected.isEmpty) {
       let pass1 = selected.map { target =>
-        exec(configured(target.runner, retries, timeoutSeconds, filter), target.command, ReturnType.ANY)
+        execTest(configured(target.runner, retries, timeoutSeconds, filter), target.command, ReturnType.ANY)
       }
       let outcomes = replay.runTests(containers: pass1, ids: selected.map { target => target.id })
-      let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"]).{{filePath}}.map { hit =>
+      let failed = outcomes.search(pattern: "[0-9]", globs: ["*.test"], filesOnly: true, limit: 10000).{{filePath}}.map { hit =>
         hit.filePath.trimPrefix("./").trimPrefix("/").trimSuffix(".test")
       }
       let retryTargets = selected.filter { target => failed.contains(target.id) }
@@ -57,7 +62,7 @@ type PreparedTests {
           } else {
             base
           }
-          exec(narrowed, target.command)
+          execTest(narrowed, target.command)
         }
         replay.runTests(containers: pass2, ids: retryTargets.map { target => target.id }, expectSuccess: true).sync
       }

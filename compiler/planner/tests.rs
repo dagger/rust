@@ -1697,6 +1697,114 @@ fn record_preserves_target_suffix_when_cargo_renames_a_binary() {
 }
 
 #[test]
+fn test_record_filter_env_strips_internal_cargo_target_dir_from_tests_only() {
+    let vars = [
+        ("CARGO_TARGET_DIR", "/t"),
+        ("CARGO_PKG_NAME", "demo"),
+        ("CUSTOM_VAR", "ok"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (std::ffi::OsString::from(k), std::ffi::OsString::from(v)))
+    .collect::<Vec<_>>();
+
+    // Test binaries ("run") and doctests ("rustdoc") must not inherit internal /t.
+    for kind in ["run", "rustdoc"] {
+        let filtered = record::filter_env(vars.clone(), kind, &[]);
+        assert!(
+            !filtered.contains_key("CARGO_TARGET_DIR"),
+            "{kind} must strip internal CARGO_TARGET_DIR=/t"
+        );
+        assert_eq!(filtered.get("CUSTOM_VAR").map(String::as_str), Some("ok"));
+    }
+
+    // Explicit non-internal CARGO_TARGET_DIR (e.g. project config) is preserved.
+    let custom_vars = [(
+        std::ffi::OsString::from("CARGO_TARGET_DIR"),
+        std::ffi::OsString::from("/custom/target"),
+    )];
+    for kind in ["run", "rustdoc"] {
+        let filtered = record::filter_env(custom_vars.clone(), kind, &[]);
+        assert_eq!(
+            filtered.get("CARGO_TARGET_DIR").map(String::as_str),
+            Some("/custom/target")
+        );
+    }
+
+    // Compiler and build-script specs keep CARGO_TARGET_DIR as recorded.
+    for kind in ["rustc", "script"] {
+        let filtered = record::filter_env(vars.clone(), kind, &[]);
+        assert_eq!(filtered.get("CARGO_TARGET_DIR").map(String::as_str), Some("/t"));
+    }
+}
+
+#[test]
+fn test_stub_into_stubs_explicit_manifest_target_paths() {
+    let tmp = TempDir::new("stub-targets");
+    let src = tmp.path().join("src");
+    let names = tmp.path().join("stub-names");
+    write_file(
+        &src.join("Cargo.toml"),
+        r#"
+[workspace]
+members = ["a", "b"]
+
+[package]
+name = "root-pkg"
+version = "0.1.0"
+
+[[bin]]
+name = "rg"
+path = "crates/core/main.rs"
+"#,
+    );
+    write_file(
+        &src.join("a/Cargo.toml"),
+        r#"
+[package]
+name = "a"
+version = "0.1.0"
+build = "tooling/generate.rs"
+
+[lib]
+path = "src/a.rs"
+
+[[test]]
+name = "custom_it"
+path = "it/runner.rs"
+
+[[example]]
+name = "ex"
+path = "ex/demo.rs"
+
+[[bench]]
+name = "perf"
+path = "b/perf.rs"
+"#,
+    );
+    write_file(
+        &src.join("b/Cargo.toml"),
+        "[package]\nname = \"b\"\nbuild = false\n[lib]\npath = \"../../escape.rs\"\n",
+    );
+    write_file(&names, "a/README.md\nb/src/lib.rs\n");
+
+    crate::stub_into(&src, &names).unwrap();
+
+    for expected in [
+        "crates/core/main.rs",
+        "a/tooling/generate.rs",
+        "a/src/a.rs",
+        "a/it/runner.rs",
+        "a/ex/demo.rs",
+        "a/b/perf.rs",
+        "b/src/lib.rs",
+    ] {
+        assert!(src.join(expected).is_file(), "expected stub at {expected}");
+    }
+    assert!(src.join("a/README.md").is_file());
+    assert!(!tmp.path().join("escape.rs").exists(), "must not stub outside src_root");
+}
+
+#[test]
 fn test_record_contains_edge_cases() {
     assert!(record::contains(b"", b""));
     assert!(record::contains(b"abc", b""));

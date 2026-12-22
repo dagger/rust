@@ -128,6 +128,25 @@ class CacheTrace(unittest.TestCase):
             self._trace("1 : unrelated DONE [0.0s]\n", require_steps=True)
         self.assertFalse(self._trace("1 : unrelated DONE [0.0s]\n", require_steps=False)["counts"])
 
+    def test_scan_member_stub_metadata_and_tracked_ignored_classification(self):
+        result = self._trace('''1 : withExec /w/planner stub
+1 : Container.withExec CACHED [0.0s]
+2 : withExec cargo metadata --no-deps --format-version=1
+2 : Container.withExec CACHED [0.0s]
+3 : withExec /w/planner scan-member /pkg a --root src/lib.rs -- a b c
+3 : Container.withExec CACHED [0.0s]
+4 : withExec /w/planner scan-member /pkg c --root src/lib.rs -- a b c
+4 : Container.withExec DONE [0.0s]
+5 : withExec sh -c mkdir -p .git/objects .git/refs && git -c core.quotePath=false ls-files --cached --ignored --exclude-standard
+5 : Container.withExec DONE [0.0s]
+''')
+        self.assertEqual(result["scanned_members"], {"c"})
+        self.assertEqual(result["counts"]["scan-member"], 1)
+        self.assertEqual(result["counts"]["stub"], 0)
+        self.assertEqual(result["counts"]["metadata"], 0)
+        self.assertEqual(result["counts"]["tracked-ignored"], 1)
+        self.assertFalse(result["layers"])
+
 
 if __name__ == "__main__":
     unittest.main()

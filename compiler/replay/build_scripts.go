@@ -221,16 +221,44 @@ func packBuiltUnits(ctx context.Context, units []unit, reads []artifact, built m
 	return out, nil
 }
 
+func (r *buildScriptRunner) memberIncremental(ctx context.Context, pkgDir string, members []string, cache map[string]bool) (bool, error) {
+	if val, ok := cache[pkgDir]; ok {
+		return val, nil
+	}
+	plannerBin, err := r.getPlannerBin(ctx)
+	if err != nil {
+		return true, err
+	}
+	pkgRs := r.ws.memberDir(pkgDir, members).Filter(core.DirectoryFilterOpts{Include: []string{"**/*.rs"}})
+	out, err := r.toolchain.
+		WithMountedFile("/w/planner", plannerBin, roFile).
+		WithMountedDirectory("/pkg", pkgRs, roDir).
+		WithExec([]string{"/w/planner", "scan-member", "/pkg", ownPackage(pkgDir)}, bare).
+		Stdout(ctx)
+	if err != nil {
+		return true, execFailure(err)
+	}
+	var scan struct {
+		Incremental bool `json:"incremental"`
+	}
+	if err := json.Unmarshal([]byte(out), &scan); err != nil {
+		return true, fmt.Errorf("scan-member %s: %w", ownPackage(pkgDir), err)
+	}
+	cache[pkgDir] = scan.Incremental
+	return scan.Incremental, nil
+}
+
 func (r *buildScriptRunner) compileUnits(ctx context.Context, pass *dagger.Container, units []unit, members []string, reads []artifact) error {
 	if len(units) == 0 {
 		return nil
 	}
 	scriptExtras, scriptScanned, libExtras := map[string][]string{}, map[string][]string{}, map[string][]string{}
 	scriptFull := map[string]bool{}
+	memberInc := map[string]bool{}
 
 	pending, tolerate := units, true
 	for round := range maxCompileRounds {
-		bases, listedFlags := make([]*dagger.Container, len(pending)), make([]bool, len(pending))
+		bases, listedFlags, skipIncFlags := make([]*dagger.Container, len(pending)), make([]bool, len(pending)), make([]bool, len(pending))
 		for i, u := range pending {
 			base := scopedBaseFor(r.scoped, r.toolchain, u.Package, pkgDirFrom(u.Dir), u.External)
 			if u.Clippy && r.ws.clippy != nil {
@@ -258,7 +286,15 @@ func (r *buildScriptRunner) compileUnits(ctx context.Context, pass *dagger.Conta
 				}
 				bases[i], listedFlags[i] = r.ws.buildScriptCompileBase(base, u, scriptScanned[u.Out], scriptExtras[u.Out]), true
 			} else {
-				bases[i], listedFlags[i] = r.ws.workspaceUnitBase(base, u, libExtras[pkgDirFrom(u.Dir)], members)
+				pkgDir := pkgDirFrom(u.Dir)
+				bases[i], listedFlags[i] = r.ws.workspaceUnitBase(base, u, libExtras[pkgDir], members)
+				if r.ws.cfg.Incremental && unitIncrementalKey(u, r.ws.cfg.Toolchain) != "" {
+					inc, err := r.memberIncremental(ctx, pkgDir, members, memberInc)
+					if err != nil {
+						return err
+					}
+					skipIncFlags[i] = !inc
+				}
 			}
 		}
 
@@ -267,6 +303,7 @@ func (r *buildScriptRunner) compileUnits(ctx context.Context, pass *dagger.Conta
 			views: func(dir string) *dagger.Directory { return pass.Directory(dir) },
 			unpacked: r.unpacked, tolerate: tolerate, incremental: r.ws.cfg.Incremental,
 			toolchain: r.ws.cfg.Toolchain, listed: func(i int) bool { return listedFlags[i] },
+			skipIncremental: func(i int) bool { return skipIncFlags[i] },
 			built: r.built, reads: reads,
 		}
 		results, err := w.run(ctx)

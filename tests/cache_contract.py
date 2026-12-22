@@ -75,7 +75,9 @@ class Contract:
             "c/src/c.rs": version + (
                 '\n/// Returns ten.\n///\n/// ```\n/// assert_eq!(c::ten(), 10);\n/// ```\n'
                 'pub fn ten() -> u32 { 10 }\n#[test]\nfn unit() { assert_eq!(ten(), 10); }\n'
+                '#[cfg(test)]\nmod unit_tests;\n'
             ),
+            "c/src/unit_tests.rs": "#[test]\nfn external_unit() { assert_eq!(crate::ten(), 10); }\n",
             "c/tests/c_it.rs": "#[test]\nfn integration() { assert_eq!(c::ten(), 10); }\n",
             "src/main.rs": version + (
                 '\nfn main() { println!("{}", b::answer()); }\n'
@@ -422,6 +424,11 @@ def main():
     readme = contract.compare("c-after-readme-edit", ("c",))
     if readme["layers"] or readme["compiled"] or readme["tested"]:
         raise ContractError(f"A README invalidated unrelated planning or work: {readme}")
+
+    contract.ws.append("c/src/unit_tests.rs", "#[test]\nfn external_unit_two() { assert_eq!(crate::ten(), 10); }\n")
+    unit_edit = contract.compare("c-after-cfg-test-edit", ("c",))
+    if unit_edit["layers"] or unit_edit["compiled"] != {"c"} or unit_edit["tested"] != {"c"}:
+        raise ContractError(f"External #[cfg(test)] edit invalidated unexpected work: {unit_edit}")
 
     contract.write("expect-dependency.txt", "dependency\n")
     contract.compare("workspace-primary", failure="cache contract: primary package")
