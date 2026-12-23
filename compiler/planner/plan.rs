@@ -1180,23 +1180,62 @@ impl<'a> DescribeCtx<'a> {
     }
 }
 
+fn collect_artifact_paths(artifacts: &[&Value]) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    for m in artifacts {
+        if let Some(exe) = m.get("executable").and_then(Value::as_str) {
+            if !exe.is_empty() {
+                paths.insert(norm_path(Path::new(exe)).to_string_lossy().into_owned());
+            }
+        }
+        if let Some(fns) = m.get("filenames").and_then(Value::as_array) {
+            for f in fns {
+                if let Some(s) = f.as_str() {
+                    if !s.is_empty() {
+                        paths.insert(norm_path(Path::new(s)).to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+    }
+    paths
+}
+
 fn resolve_helper_binaries(
     cmd: &CommandRecord,
     unit_key: &str,
     bins: &BTreeMap<String, (String, String)>,
+    artifact_paths: &BTreeSet<String>,
+    target: &Path,
 ) -> Result<(Vec<ArtifactInput>, BTreeSet<String>), String> {
     let mut helpers = Vec::new();
     let mut helper_outs = BTreeSet::new();
+    let target_norm = norm_path(target);
     for (ename, epath) in &cmd.spec.env {
         if !ename.starts_with("CARGO_BIN_EXE_") {
             continue;
         }
-        let Some((hout, hfile)) = bins.get(epath) else {
+        let normalized = norm_path(Path::new(epath));
+        let norm_str = normalized.to_string_lossy();
+        if let Some((hout, hfile)) = bins.get(epath).or_else(|| bins.get(norm_str.as_ref())) {
+            if hout != unit_key {
+                helper_outs.insert(hout.clone());
+                helpers.push(ArtifactInput::new(hout, hfile, Some(epath)));
+            }
+            continue;
+        }
+        // Cargo exports `CARGO_BIN_EXE_*` to integration tests for every `[[bin]]`
+        // in the package, including targets skipped for unmet `required-features`.
+        // Skip only paths under `target` that Cargo neither reported as an artifact
+        // nor created on disk; any built or external binary fails closed.
+        let unbuilt = normalized.starts_with(&target_norm)
+            && !artifact_paths.contains(norm_str.as_ref())
+            && matches!(
+                fs::symlink_metadata(&normalized),
+                Err(ref err) if err.kind() == std::io::ErrorKind::NotFound
+            );
+        if !unbuilt {
             return Err(format!("unowned Cargo binary {epath}"));
-        };
-        if hout != unit_key {
-            helper_outs.insert(hout.clone());
-            helpers.push(ArtifactInput::new(hout, hfile, Some(epath)));
         }
     }
     Ok((helpers, helper_outs))
@@ -1262,6 +1301,7 @@ fn describe(
         units.insert(key, unit);
     }
 
+    let artifact_paths = collect_artifact_paths(&artifacts);
     let unit_keys: BTreeSet<String> = units.keys().cloned().collect();
     for cmd in &chosen {
         let key = cmd.unit_key();
@@ -1303,7 +1343,8 @@ fn describe(
         }
         ctx.mounted.extend(prebuilt_reads.iter().cloned());
 
-        let (helpers, helper_outs) = resolve_helper_binaries(cmd, &key, &bins)?;
+        let (helpers, helper_outs) =
+            resolve_helper_binaries(cmd, &key, &bins, &artifact_paths, &ctx.env_cfg.target)?;
         let mut deps: BTreeSet<String> = edges.keys().cloned().collect();
         deps.extend(helper_outs);
 
