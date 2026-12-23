@@ -230,7 +230,15 @@ pub fn locked_sources_with_sysroot(
     let allow_crates_io = config_and_env_allow_crates_io(source, cwd, cargo_home);
     let mut out = LockedSources::default();
     let mut seen = BTreeSet::new();
-    parse_lockfile(&source.join("Cargo.lock"), allow_crates_io, &mut out, &mut seen);
+    let lock_path = {
+        let cwd_lock = cwd.join("Cargo.lock");
+        if cwd != source && cwd_lock.is_file() {
+            cwd_lock
+        } else {
+            source.join("Cargo.lock")
+        }
+    };
+    parse_lockfile(&lock_path, allow_crates_io, &mut out, &mut seen);
     if allow_crates_io {
         if let Some(sr) = sysroot {
             parse_lockfile(&sysroot_lock_path(sr), true, &mut out, &mut seen);

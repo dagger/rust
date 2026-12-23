@@ -2835,3 +2835,325 @@ fn test_build_std_sysroot_and_sysroot_lockfile_detach_cleanly() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn test_git_credentials_parsing_and_matching() {
+    use crate::git_auth::{match_credential, parse_credentials, read_credential_request, CredentialRequest};
+
+    let raw = r#"
+# Comment line
+https://x-access-token:ghs_tok1@github.com
+https://oauth2:p%40ss%3A1%25@GitLab.com:443
+https://bot:raw@pass:word@git.internal.example:8443/team/core
+https://bot:org-wide@git.internal.example:8443/team
+http://ci:local-tok@127.0.0.1:18080
+http://ci:host-tok@git-srv:80
+https://bad:line%0Ainjected@github.com
+ssh://git:ignored@github.com
+"#;
+    let creds = parse_credentials(raw);
+    assert_eq!(creds.len(), 6);
+
+    // GitHub default port normalized
+    let gh = match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: Some("github.com:443".into()),
+            path: Some("org/private.git".into()),
+            username: None,
+        },
+    )
+    .expect("match github");
+    assert_eq!(gh.username, "x-access-token");
+    assert_eq!(gh.password, "ghs_tok1");
+
+    // Percent-decoded password + case-insensitive host
+    let gl = match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: Some("gitlab.com".into()),
+            path: None,
+            username: None,
+        },
+    )
+    .expect("match gitlab");
+    assert_eq!(gl.username, "oauth2");
+    assert_eq!(gl.password, "p@ss:1%");
+
+    // Path prefix specificity: /team/core wins over /team, unencoded @ and : preserved
+    let specific = match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: Some("git.internal.example:8443".into()),
+            path: Some("team/core.git".into()),
+            username: None,
+        },
+    )
+    .expect("match specific path");
+    assert_eq!(specific.password, "raw@pass:word");
+
+    let broader = match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: Some("git.internal.example:8443".into()),
+            path: Some("team/other.git".into()),
+            username: None,
+        },
+    )
+    .expect("match broader path");
+    assert_eq!(broader.password, "org-wide");
+
+    // Unrelated path on scoped host must not match
+    assert!(match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: Some("git.internal.example:8443".into()),
+            path: Some("team2/repo.git".into()),
+            username: None,
+        },
+    )
+    .is_none());
+
+    // HTTP default port :80 normalized
+    let srv = match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "http".into(),
+            host: Some("git-srv".into()),
+            path: None,
+            username: None,
+        },
+    )
+    .expect("match http default port");
+    assert_eq!(srv.password, "host-tok");
+
+    // libgit2 IP-literal fallback (host omitted) matches IP entry only, never domain entries
+    let ip_match = match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "http".into(),
+            host: None,
+            path: Some("private.git".into()),
+            username: None,
+        },
+    )
+    .expect("match ip fallback");
+    assert_eq!(ip_match.password, "local-tok");
+
+    assert!(match_credential(
+        &creds,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: None,
+            path: Some("org/repo.git".into()),
+            username: None,
+        },
+    )
+    .is_none());
+
+    // Single bare token shorthand scopes strictly to https://github.com
+    let bare = parse_credentials("ghs_single_token_123\n");
+    assert_eq!(bare.len(), 1);
+    assert_eq!(
+        match_credential(
+            &bare,
+            &CredentialRequest {
+                protocol: "https".into(),
+                host: Some("github.com".into()),
+                path: Some("org/repo.git".into()),
+                username: None,
+            },
+        )
+        .map(|c| (c.username.as_str(), c.password.as_str())),
+        Some(("x-access-token", "ghs_single_token_123"))
+    );
+    assert!(match_credential(
+        &bare,
+        &CredentialRequest {
+            protocol: "https".into(),
+            host: Some("gitlab.com".into()),
+            path: None,
+            username: None,
+        },
+    )
+    .is_none());
+    assert!(match_credential(
+        &bare,
+        &CredentialRequest {
+            protocol: "http".into(),
+            host: Some("github.com".into()),
+            path: None,
+            username: None,
+        },
+    )
+    .is_none());
+
+    // Request reader stops at blank line
+    let req = read_credential_request(
+        "protocol=https\r\nhost=github.com\r\npath=org/repo.git\r\n\r\nhost=ignored.com\n"
+            .as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(req.protocol, "https");
+    assert_eq!(req.host.as_deref(), Some("github.com"));
+    assert_eq!(req.path.as_deref(), Some("org/repo.git"));
+}
+
+#[test]
+fn test_normalize_git_cache_and_bundle_are_deterministic_and_credential_free() {
+    use crate::git_auth::{base64_decode, base64_encode, normalize_git_cache, write_fetched_chunks};
+    use std::process::Command;
+
+    for sample in [b"".as_slice(), b"a", b"ab", b"abc", b"abcd", b"\x00\xff\x80\x7f\x01"] {
+        assert_eq!(base64_decode(&base64_encode(sample)).unwrap(), sample);
+    }
+
+    let tmp = TempDir::new("git-cache-norm");
+    let work = tmp.path().join("origin-work");
+    fs::create_dir_all(&work).unwrap();
+    let run_git = |cwd: &Path, args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(cwd)
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .env("GIT_AUTHOR_DATE", "1700000000 +0000")
+            .env("GIT_COMMITTER_DATE", "1700000000 +0000")
+            .output()
+            .expect("git");
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+
+    run_git(&work, &["init", "--quiet"]);
+    write_file(
+        &work.join("Cargo.toml"),
+        "[package]\nname = \"priv-dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write_file(&work.join("src/lib.rs"), "pub fn v() -> u32 { 42 }\n");
+    run_git(&work, &["add", "."]);
+    run_git(&work, &["commit", "--quiet", "-m", "commit-1"]);
+    let rev1 = run_git(&work, &["rev-parse", "HEAD"]);
+    let short1 = &rev1[..7];
+
+    // Add a second commit to simulate remote advancing between two token rotations.
+    write_file(&work.join("src/lib.rs"), "pub fn v() -> u32 { 99 }\n");
+    run_git(&work, &["add", "."]);
+    run_git(&work, &["commit", "--quiet", "-m", "commit-2"]);
+
+    let build_bundle = |extra_secret: &str, include_second_commit: bool| -> Vec<u8> {
+        let case = tmp.path().join("case");
+        let _ = fs::remove_dir_all(&case);
+        let source = case.join("src");
+        let cargo_home = case.join("cargo");
+        let boot = case.join("boot");
+        let git_archives = case.join("git-archives");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&boot).unwrap();
+        fs::create_dir_all(&git_archives).unwrap();
+
+        write_file(
+            &source.join("Cargo.lock"),
+            &format!(
+                "version = 4\n\n[[package]]\nname = \"priv-dep\"\nversion = \"0.1.0\"\nsource = \"git+https://example.com/priv-dep.git?branch=main#{rev1}\"\n"
+            ),
+        );
+        write_file(&cargo_home.join(".global-cache"), extra_secret);
+        write_file(&cargo_home.join(".package-cache"), extra_secret);
+
+        let db = cargo_home.join("git/db/priv-dep-1234567890abcdef");
+        fs::create_dir_all(db.parent().unwrap()).unwrap();
+        run_git(&work, &["clone", "--bare", "--quiet", ".", db.to_str().unwrap()]);
+        if !include_second_commit {
+            // Simulate earlier fetch that only had rev1 on refs/heads/main.
+            let _ = Command::new("git")
+                .args(["--git-dir", db.to_str().unwrap(), "update-ref", "HEAD", &rev1])
+                .status();
+        }
+        // Inject a fake secret into git/db/config and FETCH_HEAD to ensure it gets scrubbed.
+        write_file(
+            &db.join("config"),
+            &format!("[core]\n\tbare = true\n[remote \"origin\"]\n\turl = https://x:{extra_secret}@example.com/priv-dep.git\n"),
+        );
+        write_file(&db.join("FETCH_HEAD"), extra_secret);
+
+        let checkout = cargo_home
+            .join("git/checkouts/priv-dep-1234567890abcdef")
+            .join(short1);
+        fs::create_dir_all(checkout.parent().unwrap()).unwrap();
+        run_git(&work, &["clone", "--quiet", ".", checkout.to_str().unwrap()]);
+        run_git(&checkout, &["checkout", "--quiet", &rev1]);
+        write_file(&checkout.join(".cargo-ok"), "");
+        write_file(
+            &checkout.join(".git/config"),
+            &format!("[remote \"origin\"]\n\turl = https://x:{extra_secret}@example.com/priv-dep.git\n"),
+        );
+        // Simulate a nested submodule with its own .git pointer file.
+        write_file(&checkout.join("sub/data.txt"), "sub-data\n");
+        write_file(&checkout.join("sub/.git"), "gitdir: ../.git/modules/sub\n");
+
+        let env_cfg = PlanEnv {
+            target: case.join("t"),
+            source: source.clone(),
+            cwd: source,
+            cargo_home: cargo_home.clone(),
+            sysroot: None,
+            boot,
+            answers: case.join("answers"),
+            git_archives,
+        };
+        plan::archive_git_checkouts(&env_cfg).unwrap();
+        normalize_git_cache(&env_cfg).unwrap();
+
+        // Submodule working file survives; submodule .git is gone; locked commit exists in both db and checkout.
+        assert!(checkout.join("sub/data.txt").is_file());
+        assert!(!checkout.join("sub/.git").exists());
+        assert!(!cargo_home.join(".global-cache").exists());
+        for gdir in [&db, &checkout.join(".git")] {
+            let st = Command::new("git")
+                .args(["--git-dir", gdir.to_str().unwrap(), "cat-file", "-e", &format!("{rev1}^{{commit}}")])
+                .status()
+                .unwrap();
+            assert!(st.success(), "missing locked commit in {}", gdir.display());
+        }
+
+        let chunks_dir = case.join("chunks");
+        write_fetched_chunks(&env_cfg, &chunks_dir, &BTreeSet::new(), false).unwrap();
+        let mut combined = Vec::new();
+        let mut chunk_files: Vec<PathBuf> = fs::read_dir(&chunks_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        chunk_files.sort();
+        assert!(!chunk_files.is_empty());
+        for cf in chunk_files {
+            let text = fs::read_to_string(&cf).unwrap();
+            let decoded = base64_decode(&text).unwrap();
+            assert!(
+                !record::contains(&decoded, extra_secret.as_bytes()),
+                "secret leaked into fetched chunk {}",
+                cf.display()
+            );
+            combined.extend_from_slice(&decoded);
+        }
+        combined
+    };
+
+    let b1 = build_bundle("SECRET_TOKEN_ALPHA_111", false);
+    let b2 = build_bundle("SECRET_TOKEN_BETA_222", true);
+    assert_eq!(b1, b2, "normalized fetch chunks must be byte-for-byte identical across token rotation and remote updates");
+}

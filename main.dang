@@ -171,6 +171,18 @@ type Rust {
   """
   pub packageApt: [String!]! = []
 
+  """
+  Optional credentials for authenticating Cargo against private HTTP/HTTPS Git
+  dependencies. Accepts standard `git-credentials` lines
+  (`https://user:token@host[/path]`, one per host) or a single bare token
+  (scoped to `https://github.com` as `x-access-token`). Mounted only during the
+  isolated dependency-fetch stage and sealed behind a content-addressed archive
+  so rotating short-lived tokens never invalidates downstream planning,
+  compilation, or tests, and credentials are never exposed to `build.rs`,
+  recorded action specs, or test binaries.
+  """
+  pub gitCredentials: Secret
+
   packageTools: [PackageTool!]! = []
 
   """
@@ -215,6 +227,7 @@ type Rust {
       unifyExclude: unifyExclude,
       packageEnv: packageEnv,
       packageApt: packageApt,
+      gitCredentials: gitCredentials,
       packageTools: packageTools + [PackageTool(packages: packages, name: name, tool: tool, bin: bin, envVar: envVar)],
     )
   }
@@ -547,19 +560,75 @@ type Rust {
     metadata(stubbedManifests(manifestFiles, projectToolchain(nr), targetRootCandidates(source) + readmeNames(nr))).packages
   }
 
+  let hasLockfile(dir: Directory!): Boolean! {
+    dir.exists("Cargo.lock") or (cleanWorkdir != "" and dir.exists(cleanWorkdir + "/Cargo.lock"))
+  }
+
+  let withGitAuth(ctr: Container!): Container! {
+    if (gitCredentials == null) {
+      ctr
+    } else {
+      ctr.withMountedSecret("/run/secrets/git-credentials", gitCredentials!, inheritOwner: true)
+    }
+  }
+
+  let fetchFlags: [String!]! {
+    (if (locked) { [] } else { ["--unlocked"] }) + (if (target == null) { [] } else { ["--target", target!] })
+  }
+
+  # Re-materialize base64 chunks through plain string values so no DagQL Secret
+  # provenance escapes the fetch step into downstream cache keys.
+  let sealFetchedChunks(rawChunks: Directory!): Directory! {
+    sortStrings(rawChunks.entries).reduce(directory) { clean, name =>
+      clean.withNewFile(name, rawChunks.file(name).contents)
+    }
+  }
+
+  let fetchedChunks(prepared: Container!): Directory! {
+    let raw = exec(withGitAuth(prepared), ["/w/planner", "fetch"] + fetchFlags + ["--chunks", "/tmp/fetched-chunks"])
+      .directory("/tmp/fetched-chunks")
+    sealFetchedChunks(raw)
+  }
+
+  let prepareFetch(stubbed: Container!): Container! {
+    let manifest = exec(stubbed, ["/w/planner", "registry"]).stdout rescue "[]"
+    let archives: [LockedCrate!]! = JSON.decode(manifest)
+    if (archives.isEmpty) {
+      stubbed
+    } else {
+      preloadCrates(stubbed, archives) rescue stubbed
+    }
+  }
+
   let dependencySources(source: Directory!, stubbed: Container!): Container! {
-    if (source.exists("Cargo.lock")) {
-      let flags = if (target == null) { [] } else { ["--target", target!] }
-      let manifest = exec(stubbed, ["/w/planner", "registry"]).stdout rescue "[]"
-      let archives: [LockedCrate!]! = JSON.decode(manifest)
-      let prepared = if (archives.isEmpty) {
-        stubbed
+    if (hasLockfile(source) or gitCredentials != null) {
+      let prepared = prepareFetch(stubbed)
+      if (gitCredentials == null) {
+        let flags = if (target == null) { [] } else { ["--target", target!] }
+        exec(prepared, ["/w/planner", "fetch"] + flags)
       } else {
-        preloadCrates(stubbed, archives) rescue stubbed
+        let chunks = fetchedChunks(prepared)
+        exec(
+          prepared.withMountedDirectory("/tmp/fetched-chunks", chunks, readOnly: true),
+          ["/w/planner", "unpack-bundle", "/tmp/fetched-chunks"] + fetchFlags,
+        ).withoutMount("/tmp/fetched-chunks")
       }
-      exec(prepared, ["/w/planner", "fetch"] + flags)
     } else {
       stubbed
+    }
+  }
+
+  let withFetchedDeps(from: Container!, source: Directory!, nonRust: Directory = null): Container! {
+    if (gitCredentials == null) {
+      from
+    } else {
+      let nr = nonRust ?? source.filter(exclude: ["**/*.rs"])
+      let manifestFiles = manifests(nr)
+      let tools = projectToolchain(nr)
+      let stubbed = stubbedManifests(manifestFiles, tools, targetRootCandidates(source) + readmeNames(nr))
+      let fetched = dependencySources(manifestFiles, stubbed)
+      let cargoHome = from.envVariable("CARGO_HOME") ?? "/usr/local/cargo"
+      from.withDirectory(cargoHome, fetched.directory(cargoHome))
     }
   }
 
@@ -704,7 +773,7 @@ type Rust {
     }
     let extScopedPkgs = scoped.pkgs.filter { p => !wsNames.contains(p) }
     let fetched = dependencySources(manifestFiles, stubbed)
-    let gitArchives = if (manifestFiles.exists("Cargo.lock")) {
+    let gitArchives = if (hasLockfile(manifestFiles) or gitCredentials != null) {
       let dir = fetched.directory("/git-archives")
       if (dir.entries.isEmpty) { null } else { dir }
     } else {
@@ -754,7 +823,7 @@ type Rust {
   let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], pkgs: [String!]! = [], tailArgs: [String!]! = []): Container! {
     validatePackageApt(packageApt)
     let kind = if (command.isEmpty) { "build" } else { command[0]! }
-    let base = applyFallbackTools(projectToolchain(source, components), packageApt, packageTools)
+    let base = withFetchedDeps(applyFallbackTools(projectToolchain(source, components), packageApt, packageTools), source)
     let configured = withClippyConf(withFallbackPackageEnv(base.withDirectory("/src", source).withWorkdir(cargoWorkdir), kind), kind)
     let ran = exec(configured, ["cargo"] + command + selectedFlags(pkgs) + tailArgs)
     if (denyWarnings) {
@@ -944,7 +1013,7 @@ type Rust {
   """
   pub doc(ws: Workspace!): Void {
     let files = projectFiles(ws)
-    let base = projectToolchain(files.nonRust).withDirectory("/src", files.source).withWorkdir(cargoWorkdir)
+    let base = withFetchedDeps(projectToolchain(files.nonRust), files.source, files.nonRust).withDirectory("/src", files.source).withWorkdir(cargoWorkdir)
     let configured = if (denyWarnings) { base.withEnvVariable("RUSTDOCFLAGS", "-D warnings") } else { base }
     exec(configured, ["cargo", "doc", "--no-deps"] + selectedFlags(packages)).sync
     null
@@ -988,7 +1057,7 @@ type Rust {
       "echo \"deterministic: $count artifact(s) identical across two clean builds\"",
       "cat /tmp/audit-1.sha256",
     ].join("\n")
-    let base = applyFallbackTools(projectToolchain(files.nonRust), packageApt, packageTools)
+    let base = withFetchedDeps(applyFallbackTools(projectToolchain(files.nonRust), packageApt, packageTools), files.source, files.nonRust)
     let ctr = withFallbackPackageEnv(base.withDirectory("/src", files.source).withWorkdir(cargoWorkdir), "build")
     exec(ctr, ["sh", "-c", script, "rust-audit"] + selectedFlags(packages) + binFlags("build")).stdout
   }
@@ -998,7 +1067,11 @@ type Rust {
     let files = projectFiles(ws)
     let manifestFiles = manifests(files.nonRust)
     let stubbed = stubbedManifests(manifestFiles, projectToolchain(files.nonRust, [], false), targetRootCandidates(files.source) + readmeNames(files.nonRust))
-    let resolved = exec(stubbed, ["cargo", "metadata", "--format-version=1"]).file("/src/Cargo.lock")
+    let resolved = if (gitCredentials == null) {
+      exec(stubbed, ["cargo", "metadata", "--format-version=1"]).file("/src/Cargo.lock")
+    } else {
+      exec(withGitAuth(stubbed), ["/w/planner", "lockfile"]).file("/src/Cargo.lock")
+    }
     let current = files.nonRust.filter(include: ["Cargo.lock"])
     current.withFile("Cargo.lock", resolved).changes(current)
   }
