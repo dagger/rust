@@ -238,12 +238,26 @@ fn ensure_symlink(target: &str, link: &str) -> Result<(), String> {
     symlink(target, link).map_err(|e| format!("symlink {link} -> {target}: {e}"))
 }
 
+pub(crate) fn cargo_command_args(c_args: &[OsString]) -> Vec<OsString> {
+    // Insert `--message-format` before any `--` separator so Cargo (not clippy-driver
+    // or a test harness) consumes it.
+    let insert_at = c_args
+        .iter()
+        .position(|a| a == "--")
+        .unwrap_or(c_args.len());
+    let mut out = Vec::with_capacity(c_args.len() + 1);
+    out.extend_from_slice(&c_args[..insert_at]);
+    out.push(OsString::from("--message-format=json-render-diagnostics"));
+    out.extend_from_slice(&c_args[insert_at..]);
+    out
+}
+
 fn run_cargo(c_args: &[OsString]) -> Result<bool, String> {
     let jsonl = File::create("/rec/actions/cargo.jsonl")
         .map_err(|e| format!("create cargo.jsonl: {e}"))?;
+    let args = cargo_command_args(c_args);
     Ok(Command::new("cargo")
-        .args(c_args)
-        .arg("--message-format=json-render-diagnostics")
+        .args(&args)
         .env("RUSTC_WRAPPER", "/tmp/record")
         .stdout(Stdio::from(jsonl))
         .status()

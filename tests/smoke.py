@@ -813,6 +813,65 @@ fn main() {
         run("audit-nondeterministic-fails", ["api", "call", "rust", "audit"], False)
         shown("audit-nondeterministic-fails", "non-deterministic build artifacts")
         write("lib/build.rs", orig_build_rs)
+
+        # Cross-target Wasm package selection, subdirectory workdir config, clippyConfDir/clippyArgs,
+        # binary .wasm fallback, and ELF linker guard.
+        ws.write_files({
+            "Cargo.toml": (
+                '[workspace]\nresolver = "2"\nmembers = ["lib", "app", "web"]\n'
+            ),
+            "app/src/main.rs": (
+                '#[cfg(target_arch = "wasm32")]\ncompile_error!("native-only crate");\n'
+                'fn main() { println!("{}", smoke_lib::value()); }\n'
+            ),
+            "web/Cargo.toml": (
+                '[package]\nname = "web-app"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                '[[bin]]\nname = "web-app"\npath = "src/bin.rs"\n\n'
+                '[dependencies]\nsmoke-lib = { path = "../lib" }\n'
+            ),
+            "web/.cargo/config.toml": (
+                '[target.wasm32-unknown-unknown]\n'
+                'rustflags = ["--cfg", "web_subdir_cfg"]\n'
+            ),
+            "web/src/bin.rs": (
+                '#[cfg(not(web_subdir_cfg))]\ncompile_error!("missing subdir .cargo/config.toml");\n'
+                'fn main() { let _ = smoke_lib::value(); }\n'
+            ),
+            ".config/wasm-lint/clippy.toml": (
+                'disallowed-methods = [\n'
+                '    { path = "std::env::var", reason = "env unavailable on wasm32" },\n'
+                ']\n'
+            ),
+        })
+        configure(
+            'cargoDir = "web"',
+            'target = "wasm32-unknown-unknown"',
+            'packages = ["web-app"]',
+            'bin = "web-app"',
+            'clippyConfDir = ".config/wasm-lint"',
+            'clippyArgs = ["-Dclippy::disallowed_methods"]',
+        )
+        run("wasm-subdir-clippy-passes", ["check", "--rust", "--check=clippy"])
+        wasm_export = args.output / "web-app.wasm"
+        run("wasm-binary-export", ["api", "call", "rust", "binary", "--name", "web-app", "export", "--path", str(wasm_export)])
+        assert wasm_export.read_bytes()[:4] == b"\x00asm", "exported binary is not a valid Wasm module"
+        print("PASS wasm-binary-export", flush=True)
+
+        # Violation in a workspace dependency must fail clippy under clippyConfDir + clippyArgs.
+        write("lib/src/lib.rs", LIBRARY + '\npub fn bad_env() -> Option<String> { std::env::var("X").ok() }\n')
+        run("wasm-subdir-clippy-disallowed-fails", ["check", "--rust", "--check=clippy"], False)
+        shown("wasm-subdir-clippy-disallowed-fails", "disallowed_methods")
+        write("lib/src/lib.rs", LIBRARY)
+
+        # Custom ELF linker must be rejected on wasm targets.
+        configure(
+            'cargoDir = "web"',
+            'target = "wasm32-unknown-unknown"',
+            'packages = ["web-app"]',
+            'linker = "lld"',
+        )
+        run("wasm-elf-linker-rejected", ["check", "--rust", "--check=check"], False)
+        shown("wasm-elf-linker-rejected", "not supported for target")
     print(f"All {len(results)} smoke cases passed", flush=True)
 
 

@@ -1,9 +1,10 @@
 //! Read locked crates.io and git dependency entries from Cargo.lock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::json::JsonWriter;
 use crate::toml::{self, TomlValue};
@@ -71,12 +72,75 @@ where
     })
 }
 
-fn config_and_env_allow_crates_io(source: &Path, cargo_home: &Path) -> bool {
-    for dir in [
-        source.join(".cargo"),
-        cargo_home.to_path_buf(),
-        PathBuf::from("/.cargo"),
-    ] {
+/// Cargo config directories from `cwd` up through `source`, plus Cargo home and `/.cargo`.
+pub(crate) fn cargo_config_dirs(source: &Path, cwd: &Path, cargo_home: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut push_unique = |dir: PathBuf| {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    if cwd.starts_with(source) {
+        let mut cur = Some(cwd);
+        while let Some(dir) = cur {
+            push_unique(dir.join(".cargo"));
+            if dir == source {
+                break;
+            }
+            cur = dir.parent();
+        }
+    }
+    push_unique(source.join(".cargo"));
+    push_unique(cargo_home.to_path_buf());
+    push_unique(PathBuf::from("/.cargo"));
+    dirs
+}
+
+pub(crate) fn discover_sysroot() -> Option<PathBuf> {
+    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let output = Command::new(rustc).arg("--print=sysroot").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let trimmed = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
+pub(crate) fn sysroot_lock_path(sysroot: &Path) -> PathBuf {
+    sysroot.join("lib/rustlib/src/rust/library/Cargo.lock")
+}
+
+pub(crate) fn config_uses_build_std(source: &Path, cwd: &Path, cargo_home: &Path) -> bool {
+    if env::var_os("CARGO_UNSTABLE_BUILD_STD").is_some_and(|v| !v.is_empty()) {
+        return true;
+    }
+    for dir in cargo_config_dirs(source, cwd, cargo_home) {
+        for name in ["config", "config.toml"] {
+            let cfg = dir.join(name);
+            if cfg.is_file() {
+                if let Ok(text) = fs::read_to_string(&cfg) {
+                    if let Ok(settings) = toml::parse(&text) {
+                        if settings
+                            .get("unstable")
+                            .and_then(TomlValue::as_table)
+                            .is_some_and(|t| t.contains_key("build-std"))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn config_and_env_allow_crates_io(source: &Path, cwd: &Path, cargo_home: &Path) -> bool {
+    for dir in cargo_config_dirs(source, cwd, cargo_home) {
         for name in ["config", "config.toml"] {
             let cfg = dir.join(name);
             if cfg.is_file() {
@@ -96,24 +160,26 @@ fn config_and_env_allow_crates_io(source: &Path, cargo_home: &Path) -> bool {
 }
 
 pub fn locked_crates() -> Vec<LockedCrate> {
-    locked_crates_in(
-        Path::new("/src"),
-        &PathBuf::from(env::var("CARGO_HOME").unwrap_or_else(|_| "/usr/local/cargo".to_string())),
-    )
+    let source = Path::new("/src");
+    let cwd = env::current_dir().unwrap_or_else(|_| source.to_path_buf());
+    let cargo_home =
+        PathBuf::from(env::var("CARGO_HOME").unwrap_or_else(|_| "/usr/local/cargo".to_string()));
+    let sysroot = config_uses_build_std(source, &cwd, &cargo_home)
+        .then(discover_sysroot)
+        .flatten();
+    locked_sources_with_sysroot(source, &cwd, &cargo_home, sysroot.as_deref()).crates
 }
 
-pub fn locked_sources_in(source: &Path, cargo_home: &Path) -> LockedSources {
-    let allow_crates_io = config_and_env_allow_crates_io(source, cargo_home);
-    let Ok(lock_text) = fs::read_to_string(source.join("Cargo.lock")) else {
-        return LockedSources::default();
+fn parse_lockfile(lock_path: &Path, allow_crates_io: bool, out: &mut LockedSources, seen: &mut BTreeSet<(String, String)>) {
+    let Ok(lock_text) = fs::read_to_string(lock_path) else {
+        return;
     };
     let Ok(parsed) = toml::parse(&lock_text) else {
-        return LockedSources::default();
+        return;
     };
     let Some(packages) = parsed.get("package").and_then(TomlValue::as_array) else {
-        return LockedSources::default();
+        return;
     };
-    let mut out = LockedSources::default();
     for pkg in packages {
         let Some(src) = pkg.get("source").and_then(TomlValue::as_str) else {
             continue;
@@ -128,7 +194,7 @@ pub fn locked_sources_in(source: &Path, cargo_home: &Path) -> LockedSources {
                 continue;
             }
             let checksum = pkg.get("checksum").and_then(TomlValue::as_str).unwrap_or("");
-            if is_valid_sha256(checksum) {
+            if is_valid_sha256(checksum) && seen.insert((name.to_string(), version.to_string())) {
                 out.crates.push(LockedCrate {
                     name: name.to_string(),
                     version: version.to_string(),
@@ -148,9 +214,32 @@ pub fn locked_sources_in(source: &Path, cargo_home: &Path) -> LockedSources {
             }
         }
     }
+}
+
+#[cfg(test)]
+pub fn locked_sources_in(source: &Path, cargo_home: &Path) -> LockedSources {
+    locked_sources_with_sysroot(source, source, cargo_home, None)
+}
+
+pub fn locked_sources_with_sysroot(
+    source: &Path,
+    cwd: &Path,
+    cargo_home: &Path,
+    sysroot: Option<&Path>,
+) -> LockedSources {
+    let allow_crates_io = config_and_env_allow_crates_io(source, cwd, cargo_home);
+    let mut out = LockedSources::default();
+    let mut seen = BTreeSet::new();
+    parse_lockfile(&source.join("Cargo.lock"), allow_crates_io, &mut out, &mut seen);
+    if allow_crates_io {
+        if let Some(sr) = sysroot {
+            parse_lockfile(&sysroot_lock_path(sr), true, &mut out, &mut seen);
+        }
+    }
     out
 }
 
+#[cfg(test)]
 pub fn locked_crates_in(source: &Path, cargo_home: &Path) -> Vec<LockedCrate> {
     locked_sources_in(source, cargo_home).crates
 }

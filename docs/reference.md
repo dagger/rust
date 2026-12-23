@@ -95,13 +95,7 @@ the selected checks show the shared Cargo diagnostic.
 
 ## Which Rust version runs?
 
-A `rust-toolchain.toml` or `rust-toolchain` at the workspace root tells
-rustup which toolchain to use inside the engine. With no file, Cargo uses
-the configured image’s default toolchain, Rust 1.100.1 by default. The
-laptop’s installed toolchain and local rustup overrides live outside the
-engine. `rust-version` in `Cargo.toml` declares a minimum version that
-Cargo enforces. For cross builds, supply an image with the target and
-linker. [rustup toolchain selection](https://rust-lang.github.io/rustup/overrides.html) · [Cargo’s rust-version field](https://doc.rust-lang.org/cargo/reference/rust-version.html)
+A `rust-toolchain.toml` or `rust-toolchain` at `cargoDir` or an ancestor up to the workspace root tells rustup which toolchain to use inside the engine. With no file, Cargo uses the configured image’s default toolchain, Rust 1.100.1 by default. The laptop’s installed toolchain and local rustup overrides live outside the engine. `rust-version` in `Cargo.toml` declares a minimum version that Cargo enforces. When `target` is set, the module adds it via `rustup target add` if not already installed. [rustup toolchain selection](https://rust-lang.github.io/rustup/overrides.html) · [Cargo’s rust-version field](https://doc.rust-lang.org/cargo/reference/rust-version.html)
 
 ## Settings
 
@@ -116,10 +110,15 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `incremental` | `true` | Enable `rustc -C incremental` for workspace crates backed by a shared `CacheVolume` (`CacheSharingMode.SHARED`). Third-party crates and release/LTO builds stay non-incremental. |
 | `extraPackages` | `[]` | Extra Debian packages such as `cmake` or `libssl-dev`. |
 | `cargoProfile` | Cargo’s default for the command | Pass `--profile`. |
-| `target` | Cargo’s default target | Pass `--target`. |
+| `target` | Cargo’s default target | Pass `--target` and ensure the rustup target is installed. |
 | `features` | `[]` | Features to enable. Use `package/feature` in a workspace. |
 | `allFeatures` | `false` | Pass `--all-features`. |
 | `noDefaultFeatures` | `false` | Pass `--no-default-features`. |
+| `cargoDir` | `""` | Workspace-relative subdirectory to run Cargo from, resolving the nearest `rust-toolchain.toml` and `.cargo/config.toml` up to the root. |
+| `packages` | `[]` | Subset of workspace package names for `check`, `clippy`, `build`, `artifacts`, `binary`, `test`, and `doc` (`--workspace` when empty). |
+| `bin` | unset | Binary target (`--bin <name>`) for `check`, `clippy`, `build`, and `artifacts`. |
+| `clippyArgs` | `[]` | Extra lint flags passed after `--` to `cargo clippy`. |
+| `clippyConfDir` | unset | Workspace-relative directory containing `clippy.toml` (`CLIPPY_CONF_DIR`). |
 | `denyWarnings` | `false` | Fail compiler and Clippy warnings in your code, including cached warnings. |
 | `testRetries` | `0` | Retries per failing test case in compiled `libtest` binaries (only failing cases re-run). Changing this recompiles nothing. |
 | `testTimeoutSeconds` | `0` | Hard per-test-case timeout in seconds (`0` disables). Kills the test's process group (`setsid` + `SIGKILL`) on timeout. Changing this recompiles nothing. |
