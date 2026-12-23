@@ -787,7 +787,7 @@ fn compiler_inputs(
     })
 }
 
-fn select_dependency_files(
+pub(crate) fn select_dependency_files(
     command: &CommandRecord,
     role: &PathRole,
     name: &str,
@@ -796,13 +796,34 @@ fn select_dependency_files(
     let mut names = BTreeSet::new();
     if *role == PathRole::File {
         if let Some(base) = Path::new(name).file_name() {
-            names.insert(base.to_string_lossy().into_owned());
+            let base = base.to_string_lossy().into_owned();
+            // Split-metadata toolchains emit a metadata stub inside `.rlib` and require
+            // the companion `.rmeta` in the same directory whenever `.rlib` is read.
+            if available.contains(&base) {
+                if let Some(stem) = base.strip_suffix(".rlib") {
+                    let meta = format!("{stem}.rmeta");
+                    if available.contains(&meta) {
+                        names.insert(meta);
+                    }
+                }
+            }
+            names.insert(base);
         }
         return names;
     }
-    let primary_suffix = if command.links() { ".rlib" } else { ".rmeta" };
+    let links = command.links();
     for n in available {
-        if n.ends_with(".so") || n.ends_with(".a") || n.ends_with(primary_suffix) {
+        if n.ends_with(".so") || n.ends_with(".a") {
+            names.insert(n.clone());
+        } else if links {
+            if let Some(stem) = n.strip_suffix(".rlib") {
+                names.insert(n.clone());
+                let meta = format!("{stem}.rmeta");
+                if available.contains(&meta) {
+                    names.insert(meta);
+                }
+            }
+        } else if n.ends_with(".rmeta") {
             names.insert(n.clone());
         } else if let Some(stem) = n.strip_suffix(".rlib") {
             if !available.contains(&format!("{stem}.rmeta")) {

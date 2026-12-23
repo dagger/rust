@@ -325,12 +325,13 @@ func (w *walk) start(ctx context.Context) (map[string]*result, error) {
 			views[path.Dir(v)] = dir
 		}
 	}
+	metaOnly := metaOnlyConsumers(w.units)
 	heights := heightsOf(w.units, consumers)
 	limit := concurrency()
 	first := firstSlots(w.units, results, heights, limit)
 	slots := newGate(limit, cacheBurstLimit(limit), len(first), cacheHitThreshold)
 	for i, u := range w.units {
-		go w.runUnit(ctx, i, u, results[u.Out], views, heights[u.Out], slots, first[u.Out], publish[u.Out], resultOf)
+		go w.runUnit(ctx, i, u, results[u.Out], views, heights[u.Out], slots, first[u.Out], publish[u.Out], metaOnly[u.Out], resultOf)
 	}
 	return results, nil
 }
@@ -395,7 +396,7 @@ func mountDeps(ctx context.Context, ctr *dagger.Container, u unit, dest, id stri
 	return ctr, false, nil
 }
 
-func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[string]*dagger.Directory, height int64, slots *gate, hasPreAcquired bool, published map[string]bool, resultOf func(string) (*result, bool)) {
+func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[string]*dagger.Directory, height int64, slots *gate, hasPreAcquired bool, published map[string]bool, hasMetaOnlyConsumer bool, resultOf func(string) (*result, bool)) {
 	asyncLink := false
 	defer func() {
 		if hasPreAcquired {
@@ -470,8 +471,9 @@ func (w *walk) runUnit(ctx context.Context, i int, u unit, r *result, views map[
 		}
 	}
 
-	// Pipeline quit-on-rmeta for non-incremental optimized libraries emitting link artifacts.
-	pipeline := shouldPipeline(u, incKey, skipped, len(metaNames), len(linkNames))
+	// Pipeline quit-on-rmeta only when an in-walk consumer can start on .rmeta alone;
+	// linking units read companion .rmeta alongside .rlib and still wait on linkDone.
+	pipeline := shouldPipeline(u, incKey, skipped, hasMetaOnlyConsumer, len(linkNames))
 	mode, priority, stepState := "compile", height, state
 	if pipeline {
 		mode, priority, stepState = "meta", height+1000, "-"
@@ -554,9 +556,35 @@ func syncDirFiles(ctx context.Context, r *result, id string, dir *dagger.Directo
 	return nil
 }
 
-func shouldPipeline(u unit, incKey string, skipped bool, metaCount, linkCount int) bool {
+func metaOnlyConsumers(units []unit) map[string]bool {
+	out := map[string]bool{}
+	for _, u := range units {
+		var metaDeps, linkDeps map[string]bool
+		for _, a := range reads(u) {
+			if strings.HasSuffix(a.Name, ".rmeta") {
+				if metaDeps == nil {
+					metaDeps = map[string]bool{}
+				}
+				metaDeps[a.Output] = true
+			} else {
+				if linkDeps == nil {
+					linkDeps = map[string]bool{}
+				}
+				linkDeps[a.Output] = true
+			}
+		}
+		for dep := range metaDeps {
+			if !linkDeps[dep] {
+				out[dep] = true
+			}
+		}
+	}
+	return out
+}
+
+func shouldPipeline(u unit, incKey string, skipped, hasMetaOnlyConsumer bool, linkCount int) bool {
 	return incKey == "" && !skipped && u.Kind == "lib" && isOptimizedBuild(u) &&
-		metaCount > 0 && (linkCount > 0 || len(u.Finals) > 0)
+		hasMetaOnlyConsumer && (linkCount > 0 || len(u.Finals) > 0)
 }
 
 func heightsOf(units []unit, consumers map[string][]string) map[string]int64 {
