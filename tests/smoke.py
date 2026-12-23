@@ -814,11 +814,12 @@ fn main() {
         shown("audit-nondeterministic-fails", "non-deterministic build artifacts")
         write("lib/build.rs", orig_build_rs)
 
-        # Cross-target Wasm package selection, subdirectory workdir config, clippyConfDir/clippyArgs,
+        # Cross-target Wasm package selection, subdirectory cargoDir config, clippyConfDir/clippyArgs,
         # binary .wasm fallback, and ELF linker guard.
         ws.write_files({
-            "Cargo.toml": (
-                '[workspace]\nresolver = "2"\nmembers = ["lib", "app", "web"]\n'
+            "Cargo.toml": ws.read("Cargo.toml").replace(
+                'members = ["lib", "macro", "app"]',
+                'members = ["lib", "macro", "app", "web"]',
             ),
             "app/src/main.rs": (
                 '#[cfg(target_arch = "wasm32")]\ncompile_error!("native-only crate");\n'
@@ -843,7 +844,10 @@ fn main() {
                 ']\n'
             ),
         })
+        configure()
+        run("generate-lockfile-for-wasm", ["generate", "--rust", "--generator=lockfile", "-y"])
         configure(
+            "locked = true",
             'cargoDir = "web"',
             'target = "wasm32-unknown-unknown"',
             'packages = ["web-app"]',
@@ -865,6 +869,7 @@ fn main() {
 
         # Custom ELF linker must be rejected on wasm targets.
         configure(
+            "locked = true",
             'cargoDir = "web"',
             'target = "wasm32-unknown-unknown"',
             'packages = ["web-app"]',
