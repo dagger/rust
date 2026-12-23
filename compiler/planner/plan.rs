@@ -37,7 +37,9 @@ const RESERVED_JSON_FILES: &[&str] = &["plan.json", "wave.json", "detached.json"
 pub struct PlanEnv {
     pub target: PathBuf,
     pub source: PathBuf,
+    pub cwd: PathBuf,
     pub cargo_home: PathBuf,
+    pub sysroot: Option<PathBuf>,
     pub boot: PathBuf,
     pub answers: PathBuf,
     pub git_archives: PathBuf,
@@ -45,12 +47,16 @@ pub struct PlanEnv {
 
 impl Default for PlanEnv {
     fn default() -> Self {
+        let source = PathBuf::from(DEFAULT_SOURCE);
+        let cwd = env::current_dir().unwrap_or_else(|_| source.clone());
         PlanEnv {
             target: PathBuf::from(DEFAULT_TARGET),
-            source: PathBuf::from(DEFAULT_SOURCE),
+            source,
+            cwd,
             cargo_home: PathBuf::from(
                 env::var("CARGO_HOME").unwrap_or_else(|_| "/usr/local/cargo".to_string()),
             ),
+            sysroot: registry::discover_sysroot(),
             boot: PathBuf::from(DEFAULT_BOOTSTRAP),
             answers: PathBuf::from(DEFAULT_ANSWERS),
             git_archives: PathBuf::from(DEFAULT_GIT_ARCHIVES),
@@ -349,11 +355,8 @@ fn load_messages(records: &Path) -> Result<Vec<Value>, String> {
 }
 
 pub fn check_config(env_cfg: &PlanEnv) -> Result<(), String> {
-    for directory in [
-        env_cfg.source.join(".cargo"),
-        env_cfg.cargo_home.clone(),
-        PathBuf::from("/.cargo"),
-    ] {
+    for directory in registry::cargo_config_dirs(&env_cfg.source, &env_cfg.cwd, &env_cfg.cargo_home)
+    {
         let Some(cfg_path) = ["config", "config.toml"]
             .into_iter()
             .map(|n| directory.join(n))
@@ -489,12 +492,16 @@ pub fn archive_git_checkouts(env_cfg: &PlanEnv) -> Result<(), String> {
         .map_err(|e| format!("mkdir {}: {e}", env_cfg.git_archives.display()))?;
     fs::create_dir_all(&env_cfg.boot).map_err(|e| format!("mkdir boot: {e}"))?;
 
-    let locked_revs: BTreeSet<String> =
-        registry::locked_sources_in(&env_cfg.source, &env_cfg.cargo_home)
-            .git_crates
-            .into_iter()
-            .map(|c| c.rev)
-            .collect();
+    let locked_revs: BTreeSet<String> = registry::locked_sources_with_sysroot(
+        &env_cfg.source,
+        &env_cfg.cwd,
+        &env_cfg.cargo_home,
+        env_cfg.sysroot.as_deref(),
+    )
+    .git_crates
+    .into_iter()
+    .map(|c| c.rev)
+    .collect();
     let mut indexed: BTreeMap<String, String> = BTreeMap::new();
     let checkouts = env_cfg.cargo_home.join("git/checkouts");
     if !locked_revs.is_empty() && checkouts.is_dir() {
@@ -627,10 +634,16 @@ fn effective_command(command: &CommandRecord, strip_launcher: bool, readers: &[P
 }
 
 fn locked_archives(env_cfg: &PlanEnv) -> BTreeMap<String, LockedCrate> {
-    registry::locked_crates_in(&env_cfg.source, &env_cfg.cargo_home)
-        .into_iter()
-        .map(|c| (format!("{}-{}", c.name, c.version), c))
-        .collect()
+    registry::locked_sources_with_sysroot(
+        &env_cfg.source,
+        &env_cfg.cwd,
+        &env_cfg.cargo_home,
+        env_cfg.sysroot.as_deref(),
+    )
+    .crates
+    .into_iter()
+    .map(|c| (format!("{}-{}", c.name, c.version), c))
+    .collect()
 }
 
 fn crate_archive(
@@ -655,7 +668,18 @@ fn crate_archive(
     })
 }
 
-fn registry_root(directory: &Path, cargo_home: &Path) -> Result<PathBuf, String> {
+enum ExternalRoot {
+    CargoHome(PathBuf),
+    /// Standard-library sources under `<sysroot>/lib/rustlib/src` (used by `-Z build-std`)
+    /// are already resident inside the toolchain container and require no separate mount.
+    Sysroot,
+}
+
+fn external_root(
+    directory: &Path,
+    cargo_home: &Path,
+    sysroot: Option<&Path>,
+) -> Result<ExternalRoot, String> {
     for base in [
         cargo_home.join("registry/src"),
         cargo_home.join("git/checkouts"),
@@ -663,8 +687,15 @@ fn registry_root(directory: &Path, cargo_home: &Path) -> Result<PathBuf, String>
         if let Ok(rel) = directory.strip_prefix(&base) {
             let mut comps = rel.components();
             if let (Some(c1), Some(c2)) = (comps.next(), comps.next()) {
-                return Ok(base.join(c1.as_os_str()).join(c2.as_os_str()));
+                return Ok(ExternalRoot::CargoHome(
+                    base.join(c1.as_os_str()).join(c2.as_os_str()),
+                ));
             }
+        }
+    }
+    if let Some(sr) = sysroot {
+        if directory.starts_with(sr.join("lib/rustlib/src")) {
+            return Ok(ExternalRoot::Sysroot);
         }
     }
     Err(format!(
@@ -1126,12 +1157,17 @@ impl<'a> DescribeCtx<'a> {
             }
         }
         if is_external {
-            let root = registry_root(&cmd.package_dir()?, &self.env_cfg.cargo_home)?;
-            let root_str = root.to_string_lossy().into_owned();
-            if self.pinned.git_archives.contains_key(&root_str) {
-                loaded.insert(root_str);
-            } else {
-                runtime_paths.insert(root);
+            if let ExternalRoot::CargoHome(root) = external_root(
+                &cmd.package_dir()?,
+                &self.env_cfg.cargo_home,
+                self.env_cfg.sysroot.as_deref(),
+            )? {
+                let root_str = root.to_string_lossy().into_owned();
+                if self.pinned.git_archives.contains_key(&root_str) {
+                    loaded.insert(root_str);
+                } else {
+                    runtime_paths.insert(root);
+                }
             }
         }
 
@@ -1327,18 +1363,23 @@ fn describe(
         let unit_kind = units[&key].kind;
         let mut sources = Vec::new();
         if is_external {
-            let root = registry_root(&cmd.package_dir()?, &ctx.env_cfg.cargo_home)?;
-            let root_str = root.to_string_lossy().into_owned();
-            let archived = (cmd.kind() == "rustc")
-                .then(|| crate_archive(&root, ctx.pinned.locked, &ctx.env_cfg.cargo_home))
-                .flatten();
-            if let Some(arc) = archived {
-                ctx.crates.insert(root_str.clone(), arc);
-                sources.push(root_str);
-            } else if cmd.kind() == "rustc" && ctx.pinned.git_archives.contains_key(&root_str) {
-                prebuilt_reads.insert(root_str);
-            } else {
-                generated.insert(root);
+            if let ExternalRoot::CargoHome(root) = external_root(
+                &cmd.package_dir()?,
+                &ctx.env_cfg.cargo_home,
+                ctx.env_cfg.sysroot.as_deref(),
+            )? {
+                let root_str = root.to_string_lossy().into_owned();
+                let archived = (cmd.kind() == "rustc")
+                    .then(|| crate_archive(&root, ctx.pinned.locked, &ctx.env_cfg.cargo_home))
+                    .flatten();
+                if let Some(arc) = archived {
+                    ctx.crates.insert(root_str.clone(), arc);
+                    sources.push(root_str);
+                } else if cmd.kind() == "rustc" && ctx.pinned.git_archives.contains_key(&root_str) {
+                    prebuilt_reads.insert(root_str);
+                } else {
+                    generated.insert(root);
+                }
             }
         }
         ctx.mounted.extend(prebuilt_reads.iter().cloned());
@@ -1400,8 +1441,16 @@ fn script_reads(
     env_cfg: &PlanEnv,
 ) -> Result<(Vec<String>, Vec<String>, String), String> {
     let mut roots = BTreeSet::new();
+    let mut record_external_root = |dir: &Path| -> Result<(), String> {
+        if let ExternalRoot::CargoHome(root) =
+            external_root(dir, &env_cfg.cargo_home, env_cfg.sysroot.as_deref())?
+        {
+            roots.insert(root);
+        }
+        Ok(())
+    };
     if run.command.external(&env_cfg.source) {
-        roots.insert(registry_root(&run.command.package_dir()?, &env_cfg.cargo_home)?);
+        record_external_root(&run.command.package_dir()?)?;
     }
     let mut reads = BTreeSet::new();
     let run_out = run.out()?;
@@ -1415,10 +1464,7 @@ fn script_reads(
                     if !fed.is_empty() && fed != run_out {
                         reads.insert(fed.clone());
                         if dep_cmd.external(&env_cfg.source) {
-                            roots.insert(registry_root(
-                                &dep_cmd.package_dir()?,
-                                &env_cfg.cargo_home,
-                            )?);
+                            record_external_root(&dep_cmd.package_dir()?)?;
                         }
                     }
                 }
@@ -1435,10 +1481,7 @@ fn script_reads(
         }
         if let Some(dep_cmd) = outputs.get(&dep) {
             if dep_cmd.external(&env_cfg.source) {
-                roots.insert(registry_root(
-                    &dep_cmd.package_dir()?,
-                    &env_cfg.cargo_home,
-                )?);
+                record_external_root(&dep_cmd.package_dir()?)?;
             }
             if let Some(fed) = dep_cmd.spec.env.get("OUT_DIR") {
                 if !fed.is_empty() && fed != run_out && pinned.prebuilt.contains_key(fed) {

@@ -65,6 +65,28 @@ type Rust {
   pub noDefaultFeatures: Boolean! = false
 
   """
+  Optional workspace-relative subdirectory to run Cargo from (for example,
+  `"crates/web"`). Resolves the nearest `rust-toolchain.toml` and
+  `.cargo/config.toml` walking up from this directory to the workspace root.
+  """
+  pub cargoDir: String! = ""
+
+  """
+  Optional subset of workspace package names for `check`, `clippy`, `build`,
+  `artifacts`, `binary`, `test`, and `doc` (defaults to `--workspace` when empty).
+  """
+  pub packages: [String!]! = []
+
+  """Optional binary target name (`--bin <name>`) for `check`, `clippy`, `build`, and `artifacts`."""
+  pub bin: String
+
+  """Extra lint arguments passed after `--` to `cargo clippy`."""
+  pub clippyArgs: [String!]! = []
+
+  """Optional workspace-relative directory containing `clippy.toml` (`CLIPPY_CONF_DIR`)."""
+  pub clippyConfDir: String
+
+  """
   Fail check, clippy, build and tests when the compiler or Clippy warns about
   the project's own code. Every crate's warnings are reported, cached or not.
   Changing this recompiles nothing.
@@ -178,6 +200,11 @@ type Rust {
       features: features,
       allFeatures: allFeatures,
       noDefaultFeatures: noDefaultFeatures,
+      cargoDir: cargoDir,
+      packages: self.packages,
+      bin: self.bin,
+      clippyArgs: clippyArgs,
+      clippyConfDir: clippyConfDir,
       denyWarnings: denyWarnings,
       testRetries: testRetries,
       testTimeoutSeconds: testTimeoutSeconds,
@@ -192,12 +219,39 @@ type Rust {
     )
   }
 
+  let cleanRelativeDir(raw: String!, label: String!): String! {
+    let trimmed = raw.trimPrefix("./").trimPrefix("/").trimSuffix("/")
+    let clean = if (trimmed == ".") { "" } else { trimmed }
+    assert("invalid " + label + " \"" + raw + "\" (must stay within the workspace)") {
+      !clean.split("/").contains("..")
+    }
+    clean
+  }
+
+  let cleanWorkdir: String! { cleanRelativeDir(cargoDir, "cargoDir") }
+
+  let cargoWorkdir: String! {
+    if (cleanWorkdir == "") { "/src" } else { "/src/" + cleanWorkdir }
+  }
+
+  let cleanClippyConfDir: String {
+    if (clippyConfDir == null or clippyConfDir! == "") {
+      null
+    } else {
+      let rel = cleanRelativeDir(clippyConfDir!, "clippyConfDir")
+      if (rel == "") { "/src" } else { "/src/" + rel }
+    }
+  }
+
   let selectedLinker: String {
     if (linker == null or linker! == "") {
       null
     } else {
       assert("unsupported linker \"" + linker! + "\" (expected \"mold\" or \"lld\")") {
         linker! == "mold" or linker! == "lld"
+      }
+      assert("custom ELF linker \"" + linker! + "\" is not supported for target \"" + (target ?? "") + "\"") {
+        target == null or !target!.hasPrefix("wasm")
       }
       linker!
     }
@@ -217,16 +271,32 @@ type Rust {
     flags
   }
 
-  let selectedFlags(packages: [String!]!, exclude: [String!]! = []): [String!]! {
-    if (packages.isEmpty) {
+  let selectedFlags(pkgs: [String!]!, exclude: [String!]! = []): [String!]! {
+    if (pkgs.isEmpty) {
       exclude.reduce(cargoFlags) { args, name => args + ["--exclude", name] }
     } else {
-      packages.reduce(cargoFlags.filter { flag => flag != "--workspace" }) { args, name => args + ["--package", name] }
+      pkgs.reduce(cargoFlags.filter { flag => flag != "--workspace" }) { args, name => args + ["--package", name] }
     }
   }
 
-  let cargoCommand(kind: String!, packages: [String!]!, exclude: [String!]! = []): [String!]! {
-    (if (kind == "test") { ["test", "--no-run"] } else { [kind] }) + selectedFlags(packages, exclude)
+  let binFlags(kind: String!): [String!]! {
+    if (kind != "test" and bin != null and bin! != "") { ["--bin", bin!] } else { [] }
+  }
+
+  let clippyTail(kind: String!): [String!]! {
+    if (kind == "clippy" and !clippyArgs.isEmpty) { ["--"] + clippyArgs } else { [] }
+  }
+
+  let cargoCommand(kind: String!, pkgs: [String!]!, exclude: [String!]! = []): [String!]! {
+    (if (kind == "test") { ["test", "--no-run"] } else { [kind] }) + selectedFlags(pkgs, exclude) + binFlags(kind) + clippyTail(kind)
+  }
+
+  let withClippyConf(ctr: Container!, kind: String!): Container! {
+    if (kind == "clippy" and cleanClippyConfDir != null) {
+      ctr.withEnvVariable("CLIPPY_CONF_DIR", cleanClippyConfDir!)
+    } else {
+      ctr
+    }
   }
 
   let baseContainer: Container! {
@@ -280,22 +350,64 @@ type Rust {
     rust.withFile("/w/unit", unitRunner(rust))
   }
 
-  let selectedToolchain(source: Directory!): Container! {
-    let config = source.filter(include: ["rust-toolchain", "rust-toolchain.toml"])
-    let root = toolchain.withWorkdir("/src")
-    if (config.entries.isEmpty) {
-      root
+  let toolchainFile(source: Directory!): String {
+    let dirs: [String!]! = if (cleanWorkdir == "") {
+      [""]
     } else {
-      exec(root.withMountedDirectory("/src", config), ["sh", "-c", "rustup show active-toolchain || rustup toolchain install --no-self-update"])
+      cleanWorkdir.split("/").reduce([""] :: [String!]!) { acc, seg =>
+        let prev = acc[0]!
+        let next = if (prev == "") { seg } else { prev + "/" + seg }
+        [next] + acc
+      }
+    }
+    let tcFiles = source.filter(include: ["**/rust-toolchain", "**/rust-toolchain.toml"])
+    dirs.reduce(null :: String) { found, dir =>
+      if (found != null) {
+        found
+      } else {
+        let prefix = if (dir == "") { "" } else { dir + "/" }
+        if (tcFiles.exists(prefix + "rust-toolchain.toml")) {
+          prefix + "rust-toolchain.toml"
+        } else if (tcFiles.exists(prefix + "rust-toolchain")) {
+          prefix + "rust-toolchain"
+        } else {
+          null
+        }
+      }
     }
   }
 
-  let equipped(selected: Container!, components: [String!]! = []): Container! {
-    (if (components.isEmpty) { selected } else { exec(selected, ["rustup", "component", "add"] + components) }).withoutMount("/src")
+  let selectedToolchain(source: Directory!): Container! {
+    let tcPath = toolchainFile(source)
+    let root = toolchain.withWorkdir("/src")
+    if (tcPath == null) {
+      root
+    } else {
+      let tcDir = parentDir(tcPath!)
+      let tcWorkdir = if (tcDir == ".") { "/src" } else { "/src/" + tcDir }
+      let config = source.filter(include: [tcPath!])
+      let installed = exec(
+        root.withMountedDirectory("/src", config).withWorkdir(tcWorkdir),
+        ["sh", "-ec", "rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install --no-self-update >&2; rustup show active-toolchain | tail -n 1 | awk '{print $1}'"],
+      )
+      let active = installed.stdout.trimSuffix("\n")
+      let pinned = if (active == "") { installed } else { installed.withEnvVariable("RUSTUP_TOOLCHAIN", active) }
+      pinned.withWorkdir("/src")
+    }
   }
 
-  let projectToolchain(source: Directory!, components: [String!]! = []): Container! {
-    equipped(selectedToolchain(source), components)
+  let equipped(selected: Container!, components: [String!]! = [], includeTarget: Boolean! = true): Container! {
+    let withComponents = if (components.isEmpty) { selected } else { exec(selected, ["rustup", "component", "add"] + components) }
+    let withTarget = if (!includeTarget or target == null or target! == "") {
+      withComponents
+    } else {
+      exec(withComponents, ["sh", "-ec", "rustup target list --installed | grep -qxF \"$1\" || rustup target add \"$1\"", "rustup-target", target!])
+    }
+    withTarget.withoutMount("/src")
+  }
+
+  let projectToolchain(source: Directory!, components: [String!]! = [], includeTarget: Boolean! = true): Container! {
+    equipped(selectedToolchain(source), components, includeTarget)
   }
 
   let hasActiveIgnoreRules(text: String!, rootAnchored: Boolean!): Boolean! {
@@ -414,12 +526,15 @@ type Rust {
   }
 
   let stubbedManifests(manifestFiles: Directory!, rust: Container!, names: [String!]!): Container! {
+    assert("cargoDir \"" + cleanWorkdir + "\" does not exist in workspace") {
+      cleanWorkdir == "" or manifestFiles.exists(cleanWorkdir)
+    }
     let staged = rust
       .withFile("/w/planner", plannerBinary(rust))
       .withWorkdir("/src")
       .withNewFile("/view/stub-names", names.join("\n") + "\n")
       .withDirectory("/src", manifestFiles)
-    exec(staged, ["/w/planner", "stub"])
+    exec(staged, ["/w/planner", "stub"]).withWorkdir(cargoWorkdir)
   }
 
   let metadata(stubbed: Container!): CargoMetadata! {
@@ -474,7 +589,7 @@ type Rust {
     scopedContainers: Map[Container!]!,
     scopedClippyContainers: Map[Container!]!,
   ): {{plan: Container!, archives: Directory!, answers: Directory!, extArchives: Directory!, extAnswers: Directory!}}! {
-    let planner = if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }
+    let planner = withClippyConf(if (kind == "clippy") { exec(fetched, ["rustup", "component", "add", "clippy"]) } else { fetched }, kind)
     let emptyMap: Map[Container!]! = [:]
     let build = if (kind == "build") { null } else {
       planning(source, nonRust, manifestFiles, rust, null, fetched, "build", packages, exclude,
@@ -550,7 +665,7 @@ type Rust {
     } else {
       stubbedManifests(manifestFiles, tools, roots + readmes)
     }
-    let requested = everyPackage(packages, crates)
+    let requested = if (!self.packages.isEmpty) { packages } else { everyPackage(packages, crates) }
     let defaultIds = meta.workspace_default_members ?? ([] :: [String!]!)
     let nonDefault: [String!]! = if (defaultIds.isEmpty) {
       []
@@ -561,17 +676,17 @@ type Rust {
       }.map { p => p.name }
     }
     let excluded = (unifyExclude + nonDefault).uniq
-    let unified = allowUnify and unifyFeatures and !requested.isEmpty and !requested.any { p => excluded.contains(p) }
+    let unified = allowUnify and unifyFeatures and self.packages.isEmpty and !requested.isEmpty and !requested.any { p => excluded.contains(p) }
     let planPackages: [String!]! = if (unified) { [] } else { requested }
     let planExclude: [String!]! = if (unified) { excluded } else { [] }
     let members = crates.map { p =>
       p.manifest_path.trimPrefix("/src/").split("/").dropLast(1).join("/")
     }.filter { path => path != "" }
-    let lint = if (kind == "clippy") { stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")) } else { null }
+    let lint = if (kind == "clippy") { withClippyConf(stepTools(equipped(selected, ["clippy"]).withWorkdir("/src")), "clippy") } else { null }
     let activeProfile = cargoProfile ?? (if (kind == "test") { "test" } else { "dev" })
-    let tcConfig = nr.filter(include: ["rust-toolchain", "rust-toolchain.toml"])
-    let tcSpec = tcConfig.entries.map { name => name + ":" + tcConfig.file(name).contents }.join("\n")
-    let toolchainKey = (if (base != null) { "custom" } else { image }) + "\n" + tcSpec
+    let tcPath = toolchainFile(nr)
+    let tcSpec = if (tcPath == null) { "" } else { tcPath! + ":" + nr.file(tcPath!).contents }
+    let toolchainKey = (if (base != null) { "custom" } else { image }) + "\n" + cleanWorkdir + "\n" + tcSpec
     let inherit = manifestFiles.search(pattern: "workspace\\s*=\\s*true", globs: ["Cargo.toml"], filesOnly: true, limit: 10000).{{filePath}}.map { hit =>
       hit.filePath.split("/").dropLast(1).join("/")
     }.uniq
@@ -636,11 +751,12 @@ type Rust {
     }
   }
 
-  let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], packages: [String!]! = [], tailArgs: [String!]! = []): Container! {
+  let oneCommand(source: Directory!, command: [String!]!, components: [String!]! = [], pkgs: [String!]! = [], tailArgs: [String!]! = []): Container! {
     validatePackageApt(packageApt)
     let kind = if (command.isEmpty) { "build" } else { command[0]! }
     let base = applyFallbackTools(projectToolchain(source, components), packageApt, packageTools)
-    let ran = exec(withFallbackPackageEnv(base.withDirectory("/src", source).withWorkdir("/src"), kind), ["cargo"] + command + selectedFlags(packages) + tailArgs)
+    let configured = withClippyConf(withFallbackPackageEnv(base.withDirectory("/src", source).withWorkdir(cargoWorkdir), kind), kind)
+    let ran = exec(configured, ["cargo"] + command + selectedFlags(pkgs) + tailArgs)
     if (denyWarnings) {
       let output = ran.stderr
       let warned = output.split("\n").any { line => line.hasPrefix("warning: ") and line.contains(" generated ") and line.contains(" warning") }
@@ -658,11 +774,11 @@ type Rust {
 
   let action(ws: Workspace!, kind: String!): Void {
     let files = projectFiles(ws)
-    let build = compile(files.source, kind, [], files.nonRust)
+    let build = compile(files.source, kind, packages, files.nonRust)
     if (build != null) {
       build!.validate
     } else {
-      oneCommand(files.source, [kind], if (kind == "clippy") { ["clippy"] } else { [] }).sync
+      oneCommand(files.source, [kind], if (kind == "clippy") { ["clippy"] } else { [] }, packages, binFlags(kind) + clippyTail(kind)).sync
     }
     null
   }
@@ -728,7 +844,7 @@ type Rust {
       "rust-toolchain.toml",
     ])
     let formatted = exec(
-      projectToolchain(files.nonRust, ["rustfmt"]).withWorkdir("/src").withDirectory("/src", fmtSource),
+      projectToolchain(files.nonRust, ["rustfmt"], false).withWorkdir("/src").withDirectory("/src", fmtSource),
       ["cargo", "fmt", "--all"],
     ).directory("/src").filter(include: ["**/*.rs"])
     formatted.changes(before)
@@ -736,7 +852,7 @@ type Rust {
 
   """Run every test and doctest of the workspace (`cargo test --workspace`)."""
   pub test(ws: Workspace!): Void {
-    testPackages(ws, [])
+    testPackages(ws, packages)
   }
 
   """
@@ -746,14 +862,16 @@ type Rust {
   """
   pub crates(ws: Workspace!): RustCrates! {
     let files = projectFiles(ws)
-    RustCrates(names: workspacePackages(files.source, files.nonRust).map { package => package.name }, tool: self)
+    let all = workspacePackages(files.source, files.nonRust).map { package => package.name }
+    let names = if (packages.isEmpty) { all } else { all.filter { n => packages.contains(n) } }
+    RustCrates(names: names, tool: self)
   }
 
   """Build the workspace and return its final artifacts (binaries, libraries)."""
   pub artifacts(ws: Workspace!): Directory! {
     let files = projectFiles(ws)
-    let build = compile(files.source, "build", [], files.nonRust)
-    if (build != null) { build!.artifacts } else { published(oneCommand(files.source, ["build"])) }
+    let build = compile(files.source, "build", packages, files.nonRust)
+    if (build != null) { build!.artifacts } else { published(oneCommand(files.source, ["build"], [], packages, binFlags("build"))) }
   }
 
   """Build and return the same cached artifacts as `artifacts`."""
@@ -768,7 +886,12 @@ type Rust {
   """
   pub binary(ws: Workspace!, name: String!): File! {
     let out = artifacts(ws)
-    let hits = out.glob("**/" + name)
+    let exact = out.glob("**/" + name)
+    let hits = if (!exact.isEmpty or target == null or !target!.hasPrefix("wasm") or name.hasSuffix(".wasm")) {
+      exact
+    } else {
+      out.glob("**/" + name + ".wasm")
+    }
     assert("binary \"" + name + "\" not found in build artifacts") { !hits.isEmpty }
     out.file(hits[0]!)
   }
@@ -821,9 +944,9 @@ type Rust {
   """
   pub doc(ws: Workspace!): Void {
     let files = projectFiles(ws)
-    let base = projectToolchain(files.nonRust).withDirectory("/src", files.source).withWorkdir("/src")
+    let base = projectToolchain(files.nonRust).withDirectory("/src", files.source).withWorkdir(cargoWorkdir)
     let configured = if (denyWarnings) { base.withEnvVariable("RUSTDOCFLAGS", "-D warnings") } else { base }
-    exec(configured, ["cargo", "doc", "--no-deps"] + cargoFlags).sync
+    exec(configured, ["cargo", "doc", "--no-deps"] + selectedFlags(packages)).sync
     null
   }
 
@@ -866,15 +989,15 @@ type Rust {
       "cat /tmp/audit-1.sha256",
     ].join("\n")
     let base = applyFallbackTools(projectToolchain(files.nonRust), packageApt, packageTools)
-    let ctr = withFallbackPackageEnv(base.withDirectory("/src", files.source).withWorkdir("/src"), "build")
-    exec(ctr, ["sh", "-c", script, "rust-audit"] + cargoFlags).stdout
+    let ctr = withFallbackPackageEnv(base.withDirectory("/src", files.source).withWorkdir(cargoWorkdir), "build")
+    exec(ctr, ["sh", "-c", script, "rust-audit"] + selectedFlags(packages) + binFlags("build")).stdout
   }
 
   """Create or update Cargo.lock. Other dependencies keep their locked versions."""
   pub lockfile(ws: Workspace!): Changeset! @generate {
     let files = projectFiles(ws)
     let manifestFiles = manifests(files.nonRust)
-    let stubbed = stubbedManifests(manifestFiles, projectToolchain(files.nonRust), targetRootCandidates(files.source) + readmeNames(files.nonRust))
+    let stubbed = stubbedManifests(manifestFiles, projectToolchain(files.nonRust, [], false), targetRootCandidates(files.source) + readmeNames(files.nonRust))
     let resolved = exec(stubbed, ["cargo", "metadata", "--format-version=1"]).file("/src/Cargo.lock")
     let current = files.nonRust.filter(include: ["Cargo.lock"])
     current.withFile("Cargo.lock", resolved).changes(current)

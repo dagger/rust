@@ -438,7 +438,9 @@ fn test_unified_wave_selects_workspace_build_script() {
     let env_cfg = PlanEnv {
         target: target.clone(),
         source: source.clone(),
+        cwd: source.clone(),
         cargo_home,
+        sysroot: None,
         boot: boot.clone(),
         answers,
         git_archives: tmp.path().join("git-archives"),
@@ -855,8 +857,10 @@ fn test_final_plan_emits_command_hash_opt_level_and_lto() {
 
     let env_cfg = PlanEnv {
         target,
-        source,
+        source: source.clone(),
+        cwd: source,
         cargo_home,
+        sysroot: None,
         boot,
         answers: tmp.path().join("answers"),
         git_archives: tmp.path().join("git-archives"),
@@ -954,7 +958,9 @@ source = "git+https://github.com/example-org/bad.git#not-a-sha"
     let env_cfg = PlanEnv {
         target: target.clone(),
         source: source.clone(),
+        cwd: source.clone(),
         cargo_home: cargo_home.clone(),
+        sysroot: None,
         boot: boot.clone(),
         answers: tmp.path().join("answers"),
         git_archives: git_archives.clone(),
@@ -1351,8 +1357,10 @@ checksum = "4444444444444444444444444444444444444444444444444444444444444444"
 
     let env_cfg = PlanEnv {
         target,
-        source,
+        source: source.clone(),
+        cwd: source,
         cargo_home,
+        sysroot: None,
         boot,
         answers,
         git_archives: tmp.path().join("git-archives"),
@@ -1555,8 +1563,10 @@ checksum = "2222222222222222222222222222222222222222222222222222222222222222"
 
     let env_cfg = PlanEnv {
         target,
-        source,
+        source: source.clone(),
+        cwd: source,
         cargo_home,
+        sysroot: None,
         boot,
         answers,
         git_archives: tmp.path().join("git-archives"),
@@ -1995,8 +2005,10 @@ fn test_helper_binaries_skip_unbuilt_required_features_and_fail_closed_on_unowne
 
         let env_cfg = PlanEnv {
             target: target.clone(),
-            source,
+            source: source.clone(),
+            cwd: source,
             cargo_home,
+            sysroot: None,
             boot,
             answers: tmp.path().join("answers"),
             git_archives: tmp.path().join("git-archives"),
@@ -2130,4 +2142,418 @@ fn test_helper_binaries_skip_unbuilt_required_features_and_fail_closed_on_unowne
             "unexpected error: {err}"
         );
     }
+}
+
+#[test]
+fn test_cargo_command_args_inserts_message_format_before_double_dash() {
+    let as_os = |slice: &[&str]| -> Vec<std::ffi::OsString> {
+        slice.iter().map(std::ffi::OsString::from).collect()
+    };
+
+    let plain = crate::cargo_command_args(&as_os(&["build", "--workspace"]));
+    assert_eq!(
+        plain,
+        as_os(&[
+            "build",
+            "--workspace",
+            "--message-format=json-render-diagnostics"
+        ])
+    );
+
+    let clippy = crate::cargo_command_args(&as_os(&[
+        "clippy",
+        "--package",
+        "web-app",
+        "--bin",
+        "web-app",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--",
+        "-Dclippy::disallowed_methods",
+        "-Dclippy::disallowed_types",
+    ]));
+    assert_eq!(
+        clippy,
+        as_os(&[
+            "clippy",
+            "--package",
+            "web-app",
+            "--bin",
+            "web-app",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--message-format=json-render-diagnostics",
+            "--",
+            "-Dclippy::disallowed_methods",
+            "-Dclippy::disallowed_types",
+        ])
+    );
+}
+
+#[test]
+fn test_nested_workdir_cargo_config_checks_and_build_std_detection() {
+    let tmp = TempDir::new("nested-config");
+    let source = tmp.path().join("src");
+    let subdir = source.join("crates/web");
+    let cargo_home = tmp.path().join("cargo");
+    fs::create_dir_all(&subdir).unwrap();
+    fs::create_dir_all(&cargo_home).unwrap();
+
+    // Benign subdirectory config with target rustflags, env, and unstable build-std.
+    write_file(
+        &subdir.join(".cargo/config.toml"),
+        r#"
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+atomics,+bulk-memory"]
+
+[env]
+CFLAGS_wasm32_unknown_unknown = "-matomics"
+
+[unstable]
+build-std = ["std", "panic_abort"]
+"#,
+    );
+
+    let env_subdir = PlanEnv {
+        target: tmp.path().join("t"),
+        source: source.clone(),
+        cwd: subdir.clone(),
+        cargo_home: cargo_home.clone(),
+        sysroot: None,
+        boot: tmp.path().join("boot"),
+        answers: tmp.path().join("answers"),
+        git_archives: tmp.path().join("git-archives"),
+    };
+    plan::check_config(&env_subdir).unwrap();
+    assert!(registry::config_uses_build_std(&source, &subdir, &cargo_home));
+    assert!(!registry::config_uses_build_std(&source, &source, &cargo_home));
+
+    // Disallowed rustc-wrapper in nested subdirectory config must be rejected when cwd is subdir.
+    write_file(
+        &subdir.join(".cargo/config.toml"),
+        "[build]\nrustc-wrapper = \"custom-wrapper\"\n",
+    );
+    let err = plan::check_config(&env_subdir).unwrap_err();
+    assert!(
+        err.contains("Cargo config supplies a compiler"),
+        "unexpected error: {err}"
+    );
+
+    // Disallowed registry override in nested subdirectory config disables crates.io preload.
+    let checksum = "a".repeat(64);
+    write_file(
+        &source.join("Cargo.lock"),
+        &format!(
+            "[[package]]\nname = \"demo\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{checksum}\"\n"
+        ),
+    );
+    write_file(
+        &subdir.join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = \"mirror\"\n",
+    );
+    assert!(
+        registry::locked_sources_with_sysroot(&source, &subdir, &cargo_home, None)
+            .crates
+            .is_empty()
+    );
+    assert_eq!(
+        registry::locked_sources_with_sysroot(&source, &source, &cargo_home, None)
+            .crates
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn test_build_std_sysroot_and_sysroot_lockfile_detach_cleanly() {
+    let tmp = TempDir::new("build-std-sysroot");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let answers = tmp.path().join("answers");
+    let cargo_home = tmp.path().join("cargo");
+    let sysroot = tmp.path().join("sysroot");
+    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&boot).unwrap();
+    fs::create_dir_all(&answers).unwrap();
+    write_file(&boot.join("launcher-readers"), "");
+
+    let core_dir = sysroot.join("lib/rustlib/src/rust/library/core");
+    let std_dir = sysroot.join("lib/rustlib/src/rust/library/std");
+    let cfg_if_checksum = "b".repeat(64);
+    let cfg_if_dir = cargo_home.join("registry/src/index.crates.io-abc/cfg-if-1.0.4");
+    let app_dir = source.join("crates/web");
+    write_file(&core_dir.join("src/lib.rs"), "");
+    write_file(&std_dir.join("build.rs"), "fn main() {}\n");
+    write_file(&std_dir.join("src/lib.rs"), "");
+    write_file(&cfg_if_dir.join("src/lib.rs"), "");
+    write_file(&app_dir.join("src/bin.rs"), "fn main() {}\n");
+
+    // Workspace Cargo.lock does NOT contain cfg-if; the sysroot Cargo.lock pins it.
+    write_file(&source.join("Cargo.lock"), "version = 4\n");
+    write_file(
+        &sysroot.join("lib/rustlib/src/rust/library/Cargo.lock"),
+        &format!(
+            "[[package]]\nname = \"cfg-if\"\nversion = \"1.0.4\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{cfg_if_checksum}\"\n"
+        ),
+    );
+
+    let core_out = target.join("wasm32-unknown-unknown/release/build/core/111/out");
+    let cfg_if_out = target.join("wasm32-unknown-unknown/release/build/cfg-if/222/out");
+    let std_script_out = target.join("release/build/std/333/out");
+    let std_run_out = target.join("wasm32-unknown-unknown/release/build/std/444/out");
+    let std_out = target.join("wasm32-unknown-unknown/release/build/std/555/out");
+    let app_out = target.join("wasm32-unknown-unknown/release/build/web/666/out");
+    let app_pub = target.join("wasm32-unknown-unknown/release/web.wasm");
+    write_file(&core_out.join("libcore-111.rlib"), "");
+    write_file(&core_out.join("libcore-111.rmeta"), "");
+    write_file(&cfg_if_out.join("libcfg_if-222.rlib"), "");
+    write_file(&cfg_if_out.join("libcfg_if-222.rmeta"), "");
+    write_file(&std_script_out.join("build_script_build"), "stub");
+    fs::create_dir_all(&std_run_out).unwrap();
+    write_file(&std_out.join("libstd-555.rlib"), "");
+    write_file(&std_out.join("libstd-555.rmeta"), "");
+    write_file(&app_out.join("web.wasm"), "stub");
+    write_file(&app_pub, "stub");
+
+    let core_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "core",
+            "--crate-type",
+            "rlib",
+            "--emit=dep-info,metadata,link",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--out-dir",
+            &core_out.to_string_lossy(),
+            &core_dir.join("src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &core_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "core"),
+        ],
+    );
+    write_file(
+        &records.join("core-111.json"),
+        &format!("{}\n", core_spec.to_canonical_json()),
+    );
+
+    let cfg_if_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "cfg_if",
+            "--crate-type",
+            "rlib",
+            "--emit=dep-info,metadata,link",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--extern",
+            &format!("core={}", core_out.join("libcore-111.rmeta").display()),
+            "--out-dir",
+            &cfg_if_out.to_string_lossy(),
+            &cfg_if_dir.join("src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &cfg_if_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "cfg-if"),
+        ],
+    );
+    write_file(
+        &records.join("cfg_if-222.json"),
+        &format!("{}\n", cfg_if_spec.to_canonical_json()),
+    );
+
+    let std_script_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "build_script_build",
+            "--crate-type",
+            "bin",
+            "--emit=dep-info,link",
+            "--out-dir",
+            &std_script_out.to_string_lossy(),
+            &std_dir.join("build.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &std_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "std"),
+        ],
+    );
+    write_file(
+        &records.join("build_script_build-333.json"),
+        &format!("{}\n", std_script_spec.to_canonical_json()),
+    );
+
+    let std_run_spec = make_action_spec(
+        "script",
+        &std_dir.to_string_lossy(),
+        &std_script_out.join("build_script_build").to_string_lossy(),
+        &[],
+        &[
+            ("CARGO_MANIFEST_DIR", &std_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "std"),
+            ("OUT_DIR", &std_run_out.to_string_lossy()),
+        ],
+    );
+    let std_run_key = "stdkey1234";
+    write_file(
+        &records.join("scripts/std-444.json"),
+        &format!("{}\n", std_run_spec.to_canonical_json()),
+    );
+    write_file(&records.join("scripts/std-444.json.key"), &format!("{std_run_key}\n"));
+
+    let std_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "std",
+            "--crate-type",
+            "rlib",
+            "--emit=dep-info,metadata,link",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--extern",
+            &format!("core={}", core_out.join("libcore-111.rmeta").display()),
+            "--extern",
+            &format!("cfg_if={}", cfg_if_out.join("libcfg_if-222.rmeta").display()),
+            "--out-dir",
+            &std_out.to_string_lossy(),
+            &std_dir.join("src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &std_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "std"),
+            ("OUT_DIR", &std_run_out.to_string_lossy()),
+        ],
+    );
+    write_file(
+        &records.join("std-555.json"),
+        &format!("{}\n", std_spec.to_canonical_json()),
+    );
+
+    let app_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "web",
+            "--crate-type",
+            "bin",
+            "--emit=dep-info,link",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--extern",
+            &format!("std={}", std_out.join("libstd-555.rlib").display()),
+            "--out-dir",
+            &app_out.to_string_lossy(),
+            "crates/web/src/bin.rs",
+        ],
+        &[
+            ("CARGO_BIN_NAME", "web"),
+            ("CARGO_MANIFEST_DIR", &app_dir.to_string_lossy()),
+            ("CARGO_PKG_NAME", "web"),
+        ],
+    );
+    write_file(
+        &records.join("web-666.json"),
+        &format!("{}\n", app_spec.to_canonical_json()),
+    );
+
+    let cargo_jsonl = format!(
+        r#"{{"reason":"compiler-artifact","target":{{"kind":["custom-build"]}},"filenames":["{}"]}}"#,
+        std_script_out.join("build_script_build").display()
+    ) + "\n";
+    write_file(&records.join("cargo.jsonl"), &cargo_jsonl);
+
+    let env_cfg = PlanEnv {
+        target: target.clone(),
+        source: source.clone(),
+        cwd: app_dir.clone(),
+        cargo_home: cargo_home.clone(),
+        sysroot: Some(sysroot.clone()),
+        boot: boot.clone(),
+        answers: answers.clone(),
+        git_archives: tmp.path().join("git-archives"),
+    };
+
+    // Wave 1: std's build script is ready as an external sysroot script with empty view/sources.
+    plan::run_wave(&records, true, &env_cfg).unwrap();
+    let wave_val = json::parse(&fs::read_to_string(records.join("wave.json")).unwrap()).unwrap();
+    assert_eq!(wave_val.get("supported").and_then(Value::as_bool), Some(true));
+    let scripts = wave_val.get("scripts").and_then(Value::as_array).unwrap();
+    assert_eq!(scripts.len(), 1);
+    assert_eq!(scripts[0].get("package").and_then(Value::as_str), Some("std"));
+    assert_eq!(scripts[0].get("view").and_then(Value::as_str), Some(""));
+    assert!(scripts[0]
+        .get("sources")
+        .and_then(Value::as_array)
+        .unwrap()
+        .is_empty());
+
+    // Mark std's build script answered and produce the final plan.
+    write_file(&answers.join(std_run_key), "");
+    plan::run_wave(&records, true, &env_cfg).unwrap();
+    let plan_val = json::parse(&fs::read_to_string(records.join("plan.json")).unwrap()).unwrap();
+    assert_eq!(plan_val.get("supported").and_then(Value::as_bool), Some(true));
+    let units = plan_val.get("units").and_then(Value::as_array).unwrap();
+    let by_name: BTreeMap<&str, &Value> = units
+        .iter()
+        .map(|u| (u.get("name").and_then(Value::as_str).unwrap(), u))
+        .collect();
+    for ext in ["core", "cfg_if", "std"] {
+        assert_eq!(
+            by_name[ext].get("detached").and_then(Value::as_bool),
+            Some(true),
+            "{ext} must detach cleanly"
+        );
+        assert_eq!(
+            by_name[ext].get("view").and_then(Value::as_str),
+            Some(""),
+            "{ext} must not produce a view tar"
+        );
+    }
+    // cfg-if resolved from the sysroot Cargo.lock into immutable crate sources.
+    assert_eq!(
+        by_name["cfg_if"]
+            .get("sources")
+            .and_then(Value::as_array)
+            .unwrap()
+            .len(),
+        1
+    );
+    // Sysroot crates require no external source mount.
+    assert!(by_name["core"]
+        .get("sources")
+        .and_then(Value::as_array)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        by_name["web"].get("detached").and_then(Value::as_bool),
+        Some(false)
+    );
+
+    // Without matching sysroot, an external path outside Cargo home still fails closed.
+    let no_sysroot = PlanEnv {
+        sysroot: None,
+        ..env_cfg
+    };
+    let err = plan::run_wave(&records, true, &no_sysroot).unwrap_err();
+    assert!(
+        err.contains("source directory outside the workspace or Cargo home"),
+        "unexpected error: {err}"
+    );
 }
