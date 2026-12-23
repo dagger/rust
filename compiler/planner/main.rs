@@ -1,9 +1,12 @@
 //! Pure-Rust Cargo planning helper binary (`/w/planner`).
 //!
-//! Subcommands: `plan`, `stub`, `fetch`, `registry`, `registry-cache`,
-//! `script-run`, `trace`, `scan-roots`, `scan-member`. Symlinked invocations
-//! named `record` or `record-*` dispatch directly to `record::entry`.
+//! Subcommands: `plan`, `stub`, `fetch`, `unpack-bundle`, `lockfile`,
+//! `git-credential`, `registry`, `registry-cache`, `script-run`, `trace`,
+//! `scan-roots`, `scan-member`. Symlinked invocations named `record` or
+//! `record-*` dispatch directly to `record::entry`; `git-credential-dagger`
+//! dispatches to `git_auth::cmd_git_credential`.
 
+mod git_auth;
 mod graph;
 mod json;
 mod package_files;
@@ -45,14 +48,21 @@ fn main() {
         record::entry();
         return;
     }
+    if prog == "git-credential-dagger" {
+        if let Err(err) = git_auth::cmd_git_credential(&args[1..]) {
+            eprintln!("git-credential-dagger: {err}");
+            exit(1);
+        }
+        return;
+    }
 
     let result = match args.get(1).and_then(|a| a.to_str()) {
         Some("plan") => cmd_plan(&args[2..]),
         Some("stub") => cmd_stub(args.get(2).map(PathBuf::from)),
-        Some("fetch") => {
-            cmd_fetch(&args[2..]);
-            Ok(())
-        }
+        Some("fetch") => cmd_fetch(&args[2..]),
+        Some("unpack-bundle") => cmd_unpack_bundle(&args[2..]),
+        Some("lockfile") => cmd_lockfile(),
+        Some("git-credential") => git_auth::cmd_git_credential(&args[2..]),
         Some("registry") => {
             registry::print_locked_crates_json();
             Ok(())
@@ -63,7 +73,7 @@ fn main() {
         Some("scan-roots") => rust_scan::cmd_scan_roots(&args[2..]),
         Some("scan-member") => rust_scan::cmd_scan_member(&args[2..]),
         _ => {
-            eprintln!("usage: planner <plan|stub|fetch|registry|registry-cache|script-run|trace|scan-roots|scan-member> [args...]");
+            eprintln!("usage: planner <plan|stub|fetch|unpack-bundle|lockfile|git-credential|registry|registry-cache|script-run|trace|scan-roots|scan-member> [args...]");
             exit(2);
         }
     };
@@ -168,16 +178,98 @@ fn collect_manifests(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn cmd_fetch(args: &[OsString]) {
+fn cmd_fetch(args: &[OsString]) -> Result<(), String> {
+    let mut unlocked = false;
+    let mut chunks_dir: Option<PathBuf> = None;
+    let mut cargo_args: Vec<OsString> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].to_str() {
+            Some("--unlocked") => {
+                unlocked = true;
+                i += 1;
+            }
+            Some("--chunks") => {
+                let Some(path) = args.get(i + 1) else {
+                    return Err("fetch --chunks requires a directory path".to_string());
+                };
+                chunks_dir = Some(PathBuf::from(path));
+                i += 2;
+            }
+            _ => {
+                cargo_args.push(args[i].clone());
+                i += 1;
+            }
+        }
+    }
+
     let _ = fs::create_dir_all(plan::DEFAULT_GIT_ARCHIVES);
-    let ok = Command::new("cargo")
-        .arg("fetch")
-        .arg("--locked")
-        .args(args)
-        .status()
-        .is_ok_and(|s| s.success());
+    let env_cfg = PlanEnv::default();
+    let preloaded_cache = if chunks_dir.is_some() {
+        git_auth::snapshot_registry_cache(&env_cfg.cargo_home)
+    } else {
+        std::collections::BTreeSet::new()
+    };
+
+    let auth_home = git_auth::GitAuthHome::setup()?;
+    let mut cmd = Command::new("cargo");
+    cmd.arg("fetch");
+    if !unlocked {
+        cmd.arg("--locked");
+    }
+    cmd.args(&cargo_args);
+    if let Some(ref auth) = auth_home {
+        auth.apply(&mut cmd);
+    }
+    let ok = cmd.status().is_ok_and(|s| s.success());
+    drop(auth_home);
     if !ok {
-        exit(0);
+        if chunks_dir.is_some() {
+            return Err("cargo fetch failed".to_string());
+        }
+        return Ok(());
+    }
+    if let Some(dir) = chunks_dir {
+        git_auth::normalize_git_cache(&env_cfg)?;
+        git_auth::write_fetched_chunks(&env_cfg, &dir, &preloaded_cache, unlocked)?;
+        return Ok(());
+    }
+    if let Err(err) = plan::survey(&env_cfg) {
+        eprintln!("Cargo replay: {err}");
+    }
+    if let Err(err) = plan::archive_git_checkouts(&env_cfg) {
+        eprintln!("Cargo replay: {err}");
+    }
+    Ok(())
+}
+
+fn cmd_unpack_bundle(args: &[OsString]) -> Result<(), String> {
+    let Some(chunks_arg) = args.first() else {
+        return Err("usage: planner unpack-bundle <chunks-dir> [--unlocked] [cargo fetch args...]".to_string());
+    };
+    let mut unlocked = false;
+    let mut cargo_args: Vec<OsString> = Vec::new();
+    for arg in &args[1..] {
+        if arg == "--unlocked" {
+            unlocked = true;
+        } else {
+            cargo_args.push(arg.clone());
+        }
+    }
+
+    git_auth::unpack_fetched_chunks(Path::new(chunks_arg))?;
+    let _ = fs::create_dir_all(plan::DEFAULT_GIT_ARCHIVES);
+    let mut cmd = Command::new("cargo");
+    cmd.args(["fetch", "--offline"]);
+    if !unlocked {
+        cmd.arg("--locked");
+    }
+    cmd.args(&cargo_args);
+    let st = cmd
+        .status()
+        .map_err(|e| format!("cargo fetch --offline: {e}"))?;
+    if !st.success() {
+        return Err(format!("cargo fetch --offline exited with {st}"));
     }
     let env_cfg = PlanEnv::default();
     if let Err(err) = plan::survey(&env_cfg) {
@@ -186,6 +278,25 @@ fn cmd_fetch(args: &[OsString]) {
     if let Err(err) = plan::archive_git_checkouts(&env_cfg) {
         eprintln!("Cargo replay: {err}");
     }
+    Ok(())
+}
+
+fn cmd_lockfile() -> Result<(), String> {
+    let auth_home = git_auth::GitAuthHome::setup()?;
+    let mut cmd = Command::new("cargo");
+    cmd.args(["metadata", "--format-version=1"]);
+    if let Some(ref auth) = auth_home {
+        auth.apply(&mut cmd);
+    }
+    let st = cmd
+        .stdout(Stdio::null())
+        .status()
+        .map_err(|e| format!("cargo metadata: {e}"))?;
+    drop(auth_home);
+    if !st.success() {
+        return Err(format!("cargo metadata exited with {st}"));
+    }
+    Ok(())
 }
 
 fn cmd_registry_cache(args: &[OsString]) -> Result<(), String> {

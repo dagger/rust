@@ -129,6 +129,7 @@ Set these under `[modules.rust.settings]` in `dagger.toml`.
 | `unifyExclude` | `[]` | Extra packages excluded from workspace feature unification upfront (e.g. WASM or `no_std` roots) to skip even the fallback retry. Non-default members omitted from `[workspace].default-members` are also excluded automatically. |
 | `packageEnv` | `[]` | Scoped per-package env vars (`"<package>[@<profile>]:<KEY>=<VALUE>"`, e.g. `["app@release:COMMIT_SHA=abc"]`). Changing a value recompiles only the matching package and skips Cargo planning. |
 | `packageApt` | `[]` | Scoped per-package Debian packages (`"<pkg1>[,<pkg2>]:<apt1>[,<apt2>]"`, e.g. `["proto:protobuf-compiler", "zstd-sys:cmake,pkg-config"]`). Derives one cached `apt-get install` layer per unique sorted package set on top of `toolchain`, leaving sibling and unrelated third-party crates untouched. |
+| `gitCredentials` | unset | `Secret` for private HTTP/HTTPS Git dependencies: standard `git-credentials` lines (`https://user:token@host[/path]`, one per host) or a single bare token (scoped to `https://github.com` as `x-access-token`). Mounted only during dependency fetch and sealed behind a content-addressed archive so rotating short-lived tokens preserves all downstream caches and never exposes credentials to `build.rs`, recorded specs, or tests. |
 
 ### Programmatic scoped tools (`withPackageTool`)
 

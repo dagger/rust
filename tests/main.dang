@@ -124,6 +124,21 @@ type Tests {
   }
 
   """
+  Verify private Git dependency authentication: fetch-only scoping, zero
+  credential leaks into recorded specs/build.rs/tests, and zero downstream
+  cache invalidation on token rotation under both libgit2 and git-fetch-with-cli.
+  """
+  pub gitAuth(
+    repo: Directory! @defaultPath(path: "/")
+      @ignorePatterns(patterns: ["**", "!dagger-module.toml", "!*.dang", "!compiler", "!compiler/**", "!tests", "!tests/harness.py", "!tests/git_auth.py", "!tests/trace_steps.py"]),
+  ): Void @check {
+    client(repo, "git-auth")
+      .withExec(["sh", "-c", "exec python3 /module/tests/git_auth.py --cli /usr/local/bin/dagger --engine tcp://engine:1234 --output /tmp/git-auth 2>&1"])
+      .sync
+    null
+  }
+
+  """
   Look for stale cache results: after each of a random sequence of edits,
   commits and reversions to a generated workspace, a build on the warm engine
   must be what a clean build would give (tests/soundness.py).
