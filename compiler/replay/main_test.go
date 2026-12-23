@@ -538,23 +538,79 @@ func TestIsOptimizedBuildAndShouldPipeline(t *testing.T) {
 		u         unit
 		incKey    string
 		skipped   bool
-		metaCount int
+		metaOnly  bool
 		linkCount int
 		want      bool
 	}{
-		{"opt-1 external lib with rmeta+rlib", optExt, "", false, 1, 1, true},
-		{"opt-2 workspace lib with rmeta+rlib", optWs, "", false, 1, 1, true},
-		{"opt-3 workspace lib with rmeta+finals", optFinals, "", false, 1, 0, true},
-		{"dev opt-0 lib never pipelines", devLib, "", false, 1, 1, false},
-		{"incremental lib skips pipelining", optWs, "rust-inc:app:abc", false, 1, 1, false},
-		{"skipped unit skips pipelining", optWs, "", true, 1, 1, false},
-		{"test binary skips pipelining", optTest, "", false, 1, 1, false},
-		{"no rmeta skips pipelining", optExt, "", false, 0, 1, false},
-		{"no link or finals skips pipelining", optExt, "", false, 1, 0, false},
+		{"opt-1 external lib with rmeta-only consumer + rlib", optExt, "", false, true, 1, true},
+		{"opt-2 workspace lib with rmeta-only consumer + rlib", optWs, "", false, true, 1, true},
+		{"opt-3 workspace lib with rmeta-only consumer + finals", optFinals, "", false, true, 0, true},
+		{"dev opt-0 lib never pipelines", devLib, "", false, true, 1, false},
+		{"incremental lib skips pipelining", optWs, "rust-inc:app:abc", false, true, 1, false},
+		{"skipped unit skips pipelining", optWs, "", true, true, 1, false},
+		{"test binary skips pipelining", optTest, "", false, true, 1, false},
+		{"no rmeta-only consumer skips pipelining", optExt, "", false, false, 1, false},
+		{"no link or finals skips pipelining", optExt, "", false, true, 0, false},
 	}
 	for _, tc := range cases {
-		if got := shouldPipeline(tc.u, tc.incKey, tc.skipped, tc.metaCount, tc.linkCount); got != tc.want {
+		if got := shouldPipeline(tc.u, tc.incKey, tc.skipped, tc.metaOnly, tc.linkCount); got != tc.want {
 			t.Errorf("%s: shouldPipeline = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestMetaOnlyConsumersIgnoresLinkingCompanionRmeta(t *testing.T) {
+	units := []unit{
+		{Out: "/t/shared/out"},
+		{Out: "/t/link-only/out"},
+		{
+			Out: "/t/mid/out",
+			Inputs: []artifact{
+				{Output: "/t/shared/out", Path: "/t/shared/out/libshared.rmeta", Name: "libshared.rmeta"},
+			},
+		},
+		{
+			Out: "/t/bin/out",
+			Inputs: []artifact{
+				{Output: "/t/shared/out", Path: "/t/shared/out/libshared.rlib", Name: "libshared.rlib"},
+				{Output: "/t/shared/out", Path: "/t/shared/out/libshared.rmeta", Name: "libshared.rmeta"},
+				{Output: "/t/link-only/out", Path: "/t/link-only/out/liblink_only.rlib", Name: "liblink_only.rlib"},
+				{Output: "/t/link-only/out", Path: "/t/link-only/out/liblink_only.rmeta", Name: "liblink_only.rmeta"},
+				{Output: "/t/mid/out", Path: "/t/mid/out/libmid.rlib", Name: "libmid.rlib"},
+				{Output: "/t/mid/out", Path: "/t/mid/out/libmid.rmeta", Name: "libmid.rmeta"},
+			},
+		},
+	}
+
+	got := metaOnlyConsumers(units)
+	if !got["/t/shared/out"] {
+		t.Errorf("expected /t/shared/out to have an rmeta-only consumer via /t/mid/out")
+	}
+	if got["/t/link-only/out"] {
+		t.Errorf("/t/link-only/out is only consumed by a linking unit reading rlib+rmeta; must not pipeline")
+	}
+	if got["/t/mid/out"] {
+		t.Errorf("/t/mid/out is only consumed by a linking unit reading rlib+rmeta; must not pipeline")
+	}
+}
+
+func TestLoadCompiledDependenciesPreservesCompanionRmetaAndRlib(t *testing.T) {
+	rlibFile := &dagger.File{}
+	rmetaFile := &dagger.File{}
+	loaded := loadCompiledDependencies(&CompiledDependencies{
+		Outputs:     []string{"/t/dep/out"},
+		Directories: []*dagger.Directory{{}},
+		Paths:       []string{"/t/dep/out/libdep.rlib", "/t/dep/out/libdep.rmeta"},
+		Files:       []*dagger.File{rlibFile, rmetaFile},
+	})
+	r := loaded["/t/dep/out"]
+	if r == nil {
+		t.Fatalf("missing loaded result for /t/dep/out")
+	}
+	if r.files["libdep.rlib"] != rlibFile {
+		t.Errorf("libdep.rlib not preloaded")
+	}
+	if r.files["libdep.rmeta"] != rmetaFile {
+		t.Errorf("libdep.rmeta not preloaded")
 	}
 }

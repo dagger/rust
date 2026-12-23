@@ -202,6 +202,284 @@ fn test_command_links_semantics() {
 }
 
 #[test]
+fn test_select_dependency_files_companion_rmeta_for_linking_units() {
+    let mk = |kind: &str, args: &[&str]| {
+        let spec = make_action_spec(kind, "/src", "rustc", args, &[]);
+        let raw = spec.to_canonical_json();
+        CommandRecord::from_parts(PathBuf::from("command.json"), spec, raw)
+    };
+    let set = |items: &[&str]| -> BTreeSet<String> { items.iter().map(|s| (*s).to_string()).collect() };
+
+    let bin = mk("rustc", &["--emit=dep-info,link", "--crate-type", "bin"]);
+    let proc_macro = mk("rustc", &["--emit=dep-info,link", "--crate-type", "proc-macro"]);
+    let test_bin = mk("rustc", &["--emit=dep-info,metadata,link", "--crate-type", "lib", "--test"]);
+    let doctest = mk("rustdoc", &[]);
+    let lib = mk("rustc", &["--emit=dep-info,metadata,link", "--crate-type", "lib"]);
+    let check = mk("rustc", &["--emit=dep-info,metadata", "--crate-type", "bin"]);
+
+    let split_avail = set(&["libfoo-123.rlib", "libfoo-123.rmeta"]);
+    let rlib_only = set(&["libbar-456.rlib"]);
+    let mixed_avail = set(&["libfoo-123.rlib", "libfoo-123.rmeta", "libpm-789.so", "libnat-012.a"]);
+
+    // Linking units reading `-L dependency=` receive both `.rlib` and companion `.rmeta`.
+    for linker in [&bin, &proc_macro, &test_bin, &doctest] {
+        assert_eq!(
+            plan::select_dependency_files(linker, &graph::PathRole::Search, "/t/foo/out", &split_avail),
+            set(&["libfoo-123.rlib", "libfoo-123.rmeta"])
+        );
+        assert_eq!(
+            plan::select_dependency_files(linker, &graph::PathRole::Search, "/t/bar/out", &rlib_only),
+            set(&["libbar-456.rlib"])
+        );
+        assert_eq!(
+            plan::select_dependency_files(linker, &graph::PathRole::Search, "/t/mix/out", &mixed_avail),
+            set(&["libfoo-123.rlib", "libfoo-123.rmeta", "libpm-789.so", "libnat-012.a"])
+        );
+    }
+
+    // Direct `--extern ...=.rlib` also receives companion `.rmeta` when present.
+    assert_eq!(
+        plan::select_dependency_files(&bin, &graph::PathRole::File, "/t/foo/out/libfoo-123.rlib", &split_avail),
+        set(&["libfoo-123.rlib", "libfoo-123.rmeta"])
+    );
+    assert_eq!(
+        plan::select_dependency_files(&bin, &graph::PathRole::File, "/t/bar/out/libbar-456.rlib", &rlib_only),
+        set(&["libbar-456.rlib"])
+    );
+    assert_eq!(
+        plan::select_dependency_files(&bin, &graph::PathRole::File, "/t/mix/out/libpm-789.so", &mixed_avail),
+        set(&["libpm-789.so"])
+    );
+    // Missing `--extern` file stays outside `available` so caller still fails closed.
+    assert_eq!(
+        plan::select_dependency_files(&bin, &graph::PathRole::File, "/t/foo/out/libmissing.rlib", &split_avail),
+        set(&["libmissing.rlib"])
+    );
+
+    // Non-linking units (lib / check / clippy) preserve `.rmeta`-only pipelining.
+    for non_linker in [&lib, &check] {
+        assert_eq!(
+            plan::select_dependency_files(non_linker, &graph::PathRole::Search, "/t/foo/out", &split_avail),
+            set(&["libfoo-123.rmeta"])
+        );
+        assert_eq!(
+            plan::select_dependency_files(non_linker, &graph::PathRole::Search, "/t/bar/out", &rlib_only),
+            set(&["libbar-456.rlib"])
+        );
+        assert_eq!(
+            plan::select_dependency_files(non_linker, &graph::PathRole::File, "/t/foo/out/libfoo-123.rmeta", &split_avail),
+            set(&["libfoo-123.rmeta"])
+        );
+    }
+}
+
+#[test]
+fn test_final_plan_and_detached_reads_include_companion_rmeta_for_linking_units() {
+    let tmp = TempDir::new("split-rmeta-plan");
+    let target = tmp.path().join("t");
+    let source = tmp.path().join("src");
+    let records = tmp.path().join("rec");
+    let boot = tmp.path().join("boot");
+    let answers = tmp.path().join("answers");
+    let cargo_home = tmp.path().join("cargo");
+    let trans_pkg = cargo_home.join("registry/src/index.crates.io-abc/trans-1.0.0");
+    let direct_pkg = cargo_home.join("registry/src/index.crates.io-abc/direct-1.0.0");
+    fs::create_dir_all(&records).unwrap();
+    fs::create_dir_all(&answers).unwrap();
+    write_file(&boot.join("launcher-readers"), "");
+    write_file(&trans_pkg.join("src/lib.rs"), "pub fn v() -> u32 { 1 }\n");
+    write_file(&direct_pkg.join("src/lib.rs"), "pub fn d() -> u32 { trans::v() }\n");
+    write_file(&source.join("app/src/lib.rs"), "pub fn l() -> u32 { direct::d() }\n");
+    write_file(&source.join("app/src/main.rs"), "fn main() { let _ = direct::d(); }\n");
+    write_file(
+        &source.join("Cargo.lock"),
+        r#"
+[[package]]
+name = "trans"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[[package]]
+name = "direct"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2222222222222222222222222222222222222222222222222222222222222222"
+"#,
+    );
+
+    let trans_out = target.join("debug/build/trans-1/out");
+    let direct_out = target.join("debug/build/direct-1/out");
+    let lib_out = target.join("debug/build/app-lib-1/out");
+    let bin_out = target.join("debug/build/app-bin-1/out");
+    write_file(&trans_out.join("libtrans-111.rlib"), "rlib");
+    write_file(&trans_out.join("libtrans-111.rmeta"), "rmeta");
+    write_file(&direct_out.join("libdirect-222.rlib"), "rlib");
+    write_file(&direct_out.join("libdirect-222.rmeta"), "rmeta");
+    write_file(&lib_out.join("libapp-333.rlib"), "rlib");
+    write_file(&lib_out.join("libapp-333.rmeta"), "rmeta");
+    write_file(&bin_out.join("app-444"), "bin");
+
+    let trans_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "trans",
+            "--crate-type",
+            "lib",
+            "--emit=dep-info,metadata,link",
+            "--out-dir",
+            &trans_out.to_string_lossy(),
+            &trans_pkg.join("src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &trans_pkg.to_string_lossy()),
+            ("CARGO_PKG_NAME", "trans"),
+        ],
+    );
+    let direct_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "direct",
+            "--crate-type",
+            "lib",
+            "--emit=dep-info,metadata,link",
+            "--out-dir",
+            &direct_out.to_string_lossy(),
+            "--extern",
+            &format!("trans={}/libtrans-111.rmeta", trans_out.display()),
+            "-L",
+            &format!("dependency={}", trans_out.display()),
+            &direct_pkg.join("src/lib.rs").to_string_lossy(),
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &direct_pkg.to_string_lossy()),
+            ("CARGO_PKG_NAME", "direct"),
+        ],
+    );
+    let lib_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "app_lib",
+            "--crate-type",
+            "lib",
+            "--emit=dep-info,metadata,link",
+            "--out-dir",
+            &lib_out.to_string_lossy(),
+            "--extern",
+            &format!("direct={}/libdirect-222.rmeta", direct_out.display()),
+            "-L",
+            &format!("dependency={}", trans_out.display()),
+            "app/src/lib.rs",
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+        ],
+    );
+    let bin_spec = make_action_spec(
+        "rustc",
+        &source.to_string_lossy(),
+        "rustc",
+        &[
+            "--crate-name",
+            "app_bin",
+            "--crate-type",
+            "bin",
+            "--emit=dep-info,link",
+            "--out-dir",
+            &bin_out.to_string_lossy(),
+            "--extern",
+            &format!("direct={}/libdirect-222.rlib", direct_out.display()),
+            "-L",
+            &format!("dependency={}", trans_out.display()),
+            "app/src/main.rs",
+        ],
+        &[
+            ("CARGO_MANIFEST_DIR", &source.join("app").to_string_lossy()),
+            ("CARGO_PKG_NAME", "app"),
+        ],
+    );
+
+    write_file(&records.join("trans-1.json"), &format!("{}\n", trans_spec.to_canonical_json()));
+    write_file(&records.join("direct-1.json"), &format!("{}\n", direct_spec.to_canonical_json()));
+    write_file(&records.join("app-lib-1.json"), &format!("{}\n", lib_spec.to_canonical_json()));
+    write_file(&records.join("app-bin-1.json"), &format!("{}\n", bin_spec.to_canonical_json()));
+    write_file(&records.join("cargo.jsonl"), "");
+
+    let env_cfg = PlanEnv {
+        target,
+        source: source.clone(),
+        cwd: source,
+        cargo_home,
+        sysroot: None,
+        boot,
+        answers,
+        git_archives: tmp.path().join("git-archives"),
+    };
+    let cmds = plan::load_commands(&records).unwrap();
+    plan::final_plan(&records, &cmds, &[], &env_cfg).unwrap();
+
+    let plan_val = json::parse(&fs::read_to_string(records.join("plan.json")).unwrap()).unwrap();
+    let units = plan_val.get("units").and_then(Value::as_array).unwrap();
+    let input_names = |unit_name: &str| -> BTreeSet<String> {
+        let u = units
+            .iter()
+            .find(|u| u.get("name").and_then(Value::as_str) == Some(unit_name))
+            .unwrap();
+        u.get("inputs")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .map(|inp| inp.get("name").and_then(Value::as_str).unwrap().to_string())
+            .collect()
+    };
+
+    // Non-linking units receive `.rmeta` only.
+    assert_eq!(
+        input_names("app_lib"),
+        BTreeSet::from(["libdirect-222.rmeta".to_string(), "libtrans-111.rmeta".to_string()])
+    );
+    // Linking binary receives both `.rlib` and companion `.rmeta` for direct & transitive deps.
+    assert_eq!(
+        input_names("app_bin"),
+        BTreeSet::from([
+            "libdirect-222.rlib".to_string(),
+            "libdirect-222.rmeta".to_string(),
+            "libtrans-111.rlib".to_string(),
+            "libtrans-111.rmeta".to_string(),
+        ])
+    );
+
+    // Detached dependency reads publish both `.rlib` and companion `.rmeta` for workspace linking.
+    let det_val = json::parse(&fs::read_to_string(records.join("detached.json")).unwrap()).unwrap();
+    let det_reads: BTreeSet<String> = det_val
+        .get("reads")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|r| r.get("name").and_then(Value::as_str).unwrap().to_string())
+        .collect();
+    assert_eq!(
+        det_reads,
+        BTreeSet::from([
+            "libdirect-222.rlib".to_string(),
+            "libdirect-222.rmeta".to_string(),
+            "libtrans-111.rlib".to_string(),
+            "libtrans-111.rmeta".to_string(),
+        ])
+    );
+}
+
+#[test]
 fn test_script_needed_adversarial_cases() {
     let tmp = TempDir::new("narrow");
     let src = tmp.path().join("src");
