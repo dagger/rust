@@ -1842,3 +1842,292 @@ fn test_contains_launcher_env() {
     assert!(!plan::contains_launcher_env(b"RUSTC RUSTUP RUST_BACKTRACE CLIPPY_ARG"));
     assert!(!plan::contains_launcher_env(b"RUSTC_WORKSPACE_WRAPPE"));
 }
+
+#[test]
+fn test_helper_binaries_skip_unbuilt_required_features_and_fail_closed_on_unowned() {
+    let setup = |label: &str, build_gated: bool, extra_env: &[(&str, &str)]| {
+        let tmp = TempDir::new(label);
+        let target = tmp.path().join("t");
+        let source = tmp.path().join("src");
+        let records = tmp.path().join("rec");
+        let boot = tmp.path().join("boot");
+        let cargo_home = tmp.path().join("cargo");
+        let pkg_dir = source.join("app");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        fs::create_dir_all(&records).unwrap();
+        fs::create_dir_all(&boot).unwrap();
+        write_file(&boot.join("launcher-readers"), "");
+        write_file(&pkg_dir.join("src/bin/always.rs"), "fn main() {}\n");
+        write_file(&pkg_dir.join("src/bin/gated.rs"), "fn main() {}\n");
+        write_file(&pkg_dir.join("tests/it.rs"), "#[test] fn t() {}\n");
+
+        let always_out = target.join("debug/build/app/aaa111/out");
+        let always_pub = target.join("debug/always-bin");
+        write_file(&always_out.join("always_bin"), "stub");
+        write_file(&always_pub, "stub");
+        let always_spec = make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "always_bin",
+                "--crate-type",
+                "bin",
+                "--emit=dep-info,link",
+                "--out-dir",
+                &always_out.to_string_lossy(),
+                "app/src/bin/always.rs",
+            ],
+            &[
+                ("CARGO_BIN_NAME", "always-bin"),
+                ("CARGO_MANIFEST_DIR", &pkg_dir.to_string_lossy()),
+                ("CARGO_PKG_NAME", "app"),
+            ],
+        );
+        write_file(
+            &records.join("always_bin-aaa111.json"),
+            &format!("{}\n", always_spec.to_canonical_json()),
+        );
+
+        let gated_out = target.join("debug/build/app/bbb222/out");
+        let gated_pub = target.join("debug/gated-bin");
+        if build_gated {
+            write_file(&gated_out.join("gated_bin"), "stub");
+            write_file(&gated_pub, "stub");
+            let gated_spec = make_action_spec(
+                "rustc",
+                &source.to_string_lossy(),
+                "rustc",
+                &[
+                    "--crate-name",
+                    "gated_bin",
+                    "--crate-type",
+                    "bin",
+                    "--emit=dep-info,link",
+                    "--out-dir",
+                    &gated_out.to_string_lossy(),
+                    "app/src/bin/gated.rs",
+                ],
+                &[
+                    ("CARGO_BIN_NAME", "gated-bin"),
+                    ("CARGO_MANIFEST_DIR", &pkg_dir.to_string_lossy()),
+                    ("CARGO_PKG_NAME", "app"),
+                ],
+            );
+            write_file(
+                &records.join("gated_bin-bbb222.json"),
+                &format!("{}\n", gated_spec.to_canonical_json()),
+            );
+        }
+
+        let test_out = target.join("debug/build/app/ccc333/out");
+        let test_exe = test_out.join("it-ccc333");
+        write_file(&test_exe, "stub");
+        let mut test_env = vec![
+            ("CARGO_BIN_EXE_always-bin".to_string(), always_pub.to_string_lossy().into_owned()),
+            ("CARGO_BIN_EXE_gated-bin".to_string(), gated_pub.to_string_lossy().into_owned()),
+            ("CARGO_MANIFEST_DIR".to_string(), pkg_dir.to_string_lossy().into_owned()),
+            ("CARGO_PKG_NAME".to_string(), "app".to_string()),
+        ];
+        for (k, v) in extra_env {
+            test_env.push(((*k).to_string(), (*v).to_string()));
+        }
+        let test_env_refs: Vec<(&str, &str)> = test_env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let test_spec = make_action_spec(
+            "rustc",
+            &source.to_string_lossy(),
+            "rustc",
+            &[
+                "--crate-name",
+                "it",
+                "--emit=dep-info,link",
+                "--test",
+                "--out-dir",
+                &test_out.to_string_lossy(),
+                "app/tests/it.rs",
+            ],
+            &test_env_refs,
+        );
+        write_file(
+            &records.join("it-ccc333.json"),
+            &format!("{}\n", test_spec.to_canonical_json()),
+        );
+        let run_spec = make_action_spec(
+            "run",
+            &pkg_dir.to_string_lossy(),
+            &test_exe.to_string_lossy(),
+            &[],
+            &test_env_refs,
+        );
+        write_file(
+            &records.join("run-it-ccc333.json"),
+            &format!("{}\n", run_spec.to_canonical_json()),
+        );
+
+        let mut msgs = vec![json::parse(&format!(
+            r#"{{"reason":"compiler-artifact","target":{{"kind":["test"]}},"profile":{{"test":true}},"executable":"{}","filenames":["{}"]}}"#,
+            test_exe.display(),
+            test_exe.display(),
+        ))
+        .unwrap()];
+        msgs.push(
+            json::parse(&format!(
+                r#"{{"reason":"compiler-artifact","target":{{"kind":["bin"]}},"profile":{{"test":false}},"executable":"{}","filenames":["{}"]}}"#,
+                always_pub.display(),
+                always_pub.display(),
+            ))
+            .unwrap(),
+        );
+        if build_gated {
+            msgs.push(
+                json::parse(&format!(
+                    r#"{{"reason":"compiler-artifact","target":{{"kind":["bin"]}},"profile":{{"test":false}},"executable":"{}","filenames":["{}"]}}"#,
+                    gated_pub.display(),
+                    gated_pub.display(),
+                ))
+                .unwrap(),
+            );
+        }
+
+        let env_cfg = PlanEnv {
+            target: target.clone(),
+            source,
+            cargo_home,
+            boot,
+            answers: tmp.path().join("answers"),
+            git_archives: tmp.path().join("git-archives"),
+        };
+        (tmp, target, records, env_cfg, msgs, always_out, always_pub, gated_out, gated_pub)
+    };
+
+    // 1. Disabled required-features [[bin]] is absent from disk and artifacts: planning succeeds
+    //    and attaches only the built helper binary.
+    {
+        let (_tmp, _target, records, env_cfg, msgs, always_out, always_pub, _gated_out, _gated_pub) =
+            setup("helper-bin-disabled", false, &[]);
+        let cmds = plan::load_commands(&records).unwrap();
+        plan::final_plan(&records, &cmds, &msgs, &env_cfg).unwrap();
+
+        let plan_val = json::parse(&fs::read_to_string(records.join("plan.json")).unwrap()).unwrap();
+        let units = plan_val.get("units").and_then(Value::as_array).unwrap();
+        let it = units
+            .iter()
+            .find(|u| u.get("name").and_then(Value::as_str) == Some("it"))
+            .unwrap();
+        let helpers = it.get("helpers").and_then(Value::as_array).unwrap();
+        assert_eq!(helpers.len(), 1);
+        assert_eq!(
+            helpers[0].get("path").and_then(Value::as_str),
+            Some(always_pub.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            helpers[0].get("output").and_then(Value::as_str),
+            Some(always_out.to_string_lossy().as_ref())
+        );
+        let deps: Vec<&str> = it
+            .get("deps")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(deps, vec![always_out.to_string_lossy().as_ref()]);
+    }
+
+    // 2. Enabled required-features [[bin]] resolves and attaches alongside unconditional binaries.
+    {
+        let (_tmp, _target, records, env_cfg, msgs, always_out, always_pub, gated_out, gated_pub) =
+            setup("helper-bin-enabled", true, &[]);
+        let cmds = plan::load_commands(&records).unwrap();
+        plan::final_plan(&records, &cmds, &msgs, &env_cfg).unwrap();
+
+        let plan_val = json::parse(&fs::read_to_string(records.join("plan.json")).unwrap()).unwrap();
+        let units = plan_val.get("units").and_then(Value::as_array).unwrap();
+        let it = units
+            .iter()
+            .find(|u| u.get("name").and_then(Value::as_str) == Some("it"))
+            .unwrap();
+        let helper_paths: BTreeSet<&str> = it
+            .get("helpers")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|h| h.get("path").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            helper_paths,
+            BTreeSet::from([
+                always_pub.to_string_lossy().as_ref(),
+                gated_pub.to_string_lossy().as_ref(),
+            ])
+        );
+        let deps: BTreeSet<&str> = it
+            .get("deps")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            deps,
+            BTreeSet::from([
+                always_out.to_string_lossy().as_ref(),
+                gated_out.to_string_lossy().as_ref(),
+            ])
+        );
+    }
+
+    // 3a. Truly unowned binary built on disk under target must still fail closed.
+    {
+        let (_tmp, _target, records, env_cfg, msgs, _, _, _, gated_pub) =
+            setup("helper-bin-unowned-disk", false, &[]);
+        write_file(&gated_pub, "built-without-unit");
+        let cmds = plan::load_commands(&records).unwrap();
+        let err = plan::final_plan(&records, &cmds, &msgs, &env_cfg).unwrap_err();
+        assert!(
+            err.contains("unowned Cargo binary") && err.contains(&gated_pub.to_string_lossy().to_string()),
+            "unexpected error: {err}"
+        );
+    }
+
+    // 3b. Binary reported in Cargo's compiler-artifact stream without a plan owner fails closed
+    //     even if absent on disk.
+    {
+        let (_tmp, _target, records, env_cfg, mut msgs, _, _, _, gated_pub) =
+            setup("helper-bin-unowned-artifact", false, &[]);
+        msgs.push(
+            json::parse(&format!(
+                r#"{{"reason":"compiler-artifact","target":{{"kind":["bin"]}},"profile":{{"test":false}},"executable":"{}","filenames":["{}"]}}"#,
+                gated_pub.display(),
+                gated_pub.display(),
+            ))
+            .unwrap(),
+        );
+        let cmds = plan::load_commands(&records).unwrap();
+        let err = plan::final_plan(&records, &cmds, &msgs, &env_cfg).unwrap_err();
+        assert!(
+            err.contains("unowned Cargo binary") && err.contains(&gated_pub.to_string_lossy().to_string()),
+            "unexpected error: {err}"
+        );
+    }
+
+    // 3c. Path outside target fails closed even when absent on disk.
+    {
+        let outside = "/outside/untracked-bin";
+        let (_tmp, _target, records, env_cfg, msgs, _, _, _, _) = setup(
+            "helper-bin-unowned-outside",
+            false,
+            &[("CARGO_BIN_EXE_outside", outside)],
+        );
+        let cmds = plan::load_commands(&records).unwrap();
+        let err = plan::final_plan(&records, &cmds, &msgs, &env_cfg).unwrap_err();
+        assert!(
+            err.contains("unowned Cargo binary") && err.contains(outside),
+            "unexpected error: {err}"
+        );
+    }
+}

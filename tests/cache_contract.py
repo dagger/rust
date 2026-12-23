@@ -57,7 +57,10 @@ class Contract:
         self.ws.write_files({
             "Cargo.toml": (
                 '[workspace]\nmembers = ["a", "b", "c"]\nresolver = "2"\n\n'
-                '[package]\nname = "app"\nversion = "0.0.0"\nedition = "2021"\n\n'
+                '[package]\nname = "app"\nversion = "0.0.0"\nedition = "2021"\ndefault-run = "app"\n\n'
+                '[features]\noptional-tool = []\n\n'
+                '[[bin]]\nname = "optional-tool"\npath = "src/bin/optional_tool.rs"\n'
+                'required-features = ["optional-tool"]\n\n'
                 '[dependencies]\nb = { path = "b", features = ["app-feature"] }\n'
             ),
             ".gitignore": "/target\n",
@@ -86,11 +89,15 @@ class Contract:
                 '        assert!(!b::PRIMARY, "cache contract: primary package");\n'
                 '    }\n}\n'
             ),
+            "src/bin/optional_tool.rs": "fn main() {}\n",
             "expect-dependency.txt": "either\n",
             "tests/launch.rs": (
                 '\n#[test]\nfn launches_cargo_binary() {\n'
                 '    let output = std::process::Command::new(env!("CARGO_BIN_EXE_app")).output().unwrap();\n'
-                '    assert!(output.status.success());\n    assert_eq!(output.stdout, b"42\\n");\n}\n'
+                '    assert!(output.status.success());\n    assert_eq!(output.stdout, b"42\\n");\n'
+                '    if let Some(gated) = option_env!("CARGO_BIN_EXE_optional-tool") {\n'
+                '        assert!(!std::path::Path::new(gated).exists());\n'
+                '    }\n}\n'
             ),
         })
         for name, needs in [("a", ""), ("b", 'a = { path = "../a" }'), ("c", "")]:
